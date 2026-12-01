@@ -6,7 +6,6 @@ const education = [
   {
     degree: "Master of Data Science",
     school: "Monash University",
-    period: "Feb 2024 — Dec 2025",
     gpa: "HD 80.9 | Thesis: 91",
     details: [
       "Thesis: Combining Full Bayesian Inference with Prior-Fitted Networks for Time Series Forecasting",
@@ -14,21 +13,6 @@ const education = [
       "Focus: ML, Deep Learning, Probabilistic Modelling, Data Engineering, Statistical Methods",
     ],
   },
-  {
-    degree: "Bachelor of Commerce (Finance)",
-    school: "University of Melbourne",
-    period: "Aug 2020 — Dec 2023",
-    details: [
-      "Quantitative coursework: Linear Algebra, Calculus, Econometrics, Probability, Statistics, Time Series Analysis",
-    ],
-  },
-];
-
-const qualifications = [
-  { name: "TOEFL", score: "5.5 / 6.0", year: "2026" },
-  { name: "PTE Academic", score: "90 / 90", year: "2025" },
-  { name: "TOEFL", score: "104 / 120", year: "2019" },
-  { name: "IELTS", score: "7.0 / 9", year: "2019" },
 ];
 
 const experience = [
@@ -111,7 +95,7 @@ function TimelineEntry({
 }: {
   title: string;
   subtitle: string;
-  period: string;
+  period?: string;
   badge?: string;
   points?: string[];
 }) {
@@ -122,7 +106,9 @@ function TimelineEntry({
         <span className="text-base font-semibold text-foreground">
           {title}
         </span>
-        <span className="text-sm font-mono text-muted">{period}</span>
+        {period && (
+          <span className="text-sm font-mono text-muted">{period}</span>
+        )}
       </div>
       <div className="flex items-center gap-2 mb-2">
         <span className="text-sm text-muted">{subtitle}</span>
@@ -151,34 +137,19 @@ function TimelineEntry({
 export default function ResumeSection() {
   return (
     <div className="grid lg:grid-cols-2 gap-12 lg:gap-16">
-      {/* ── Left column: Education + Qualifications ── */}
+      {/* ── Left column: Education ── */}
       <div>
         <SectionTitle>Education</SectionTitle>
-        <div className="mb-10">
+        <div>
           {education.map((ed) => (
             <TimelineEntry
               key={ed.degree}
               title={ed.degree}
               subtitle={ed.school}
-              period={ed.period}
               badge={ed.gpa}
               points={ed.details}
 
             />
-          ))}
-        </div>
-
-        <SectionTitle>Qualifications</SectionTitle>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {qualifications.map((q) => (
-            <div
-              key={q.name + q.year}
-              className="card-hover p-4 rounded-xl bg-surface border border-foreground/5 text-center"
-            >
-              <div className="text-base font-bold gradient-text mb-1">{q.score}</div>
-              <div className="text-sm font-medium text-foreground">{q.name}</div>
-              <div className="text-xs text-muted">{q.year}</div>
-            </div>
           ))}
         </div>
       </div>
