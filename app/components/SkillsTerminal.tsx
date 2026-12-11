@@ -17,13 +17,13 @@ const categories: Category[] = [
   {
     name: "languages",
     items: [
+      { name: "C#", desc: "Modern, statically typed language from Microsoft used for backend services, desktop apps, and game development." },
       { name: "JavaScript", desc: "High-level scripting language powering interactive web experiences and server-side applications." },
       { name: "TypeScript", desc: "Typed superset of JavaScript that catches errors at compile time and scales to large codebases." },
       { name: "Python", desc: "Versatile, readable language widely used for data science, ML, automation, and backend services." },
       { name: "SQL", desc: "Standard language for querying, manipulating, and managing relational databases." },
       { name: "R", desc: "Statistical computing language built for data analysis, visualization, and reproducible research." },
       { name: "Rust (learning)", desc: "Systems language focused on memory safety and performance without a garbage collector." },
-      { name: "C#", desc: "Modern, statically typed language from Microsoft used for backend services, desktop apps, and game development." },
     ],
   },
   {
@@ -40,11 +40,11 @@ const categories: Category[] = [
   {
     name: "backend",
     items: [
+      { name: ".NET / ASP.NET Core", desc: "Cross-platform framework for building high-performance web APIs and services in C#." },
       { name: "Node.js", desc: "JavaScript runtime built on V8 for building fast, scalable network applications." },
       { name: "FastAPI", desc: "Modern Python web framework for building high-performance APIs with automatic OpenAPI docs." },
       { name: "REST APIs", desc: "Architectural style for designing networked applications using stateless HTTP requests." },
       { name: "PostgreSQL", desc: "Powerful open-source relational database known for reliability, extensibility, and SQL compliance." },
-      { name: ".NET / ASP.NET Core", desc: "Cross-platform framework for building high-performance web APIs and services in C#." },
     ],
   },
   {
