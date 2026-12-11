@@ -15,7 +15,7 @@ export default function Footer() {
             GitHub
           </a>
           <a
-            href="https://www.linkedin.com/in/oliver-wu-aa40a7215"
+            href="https://www.linkedin.com/in/oliverwu1024"
             className="text-sm text-muted hover:text-foreground transition-colors"
           >
             LinkedIn

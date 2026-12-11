@@ -84,7 +84,7 @@ export default function NavBar() {
             GitHub
           </a>
           <a
-            href="https://www.linkedin.com/in/oliver-wu-aa40a7215"
+            href="https://www.linkedin.com/in/oliverwu1024"
             target="_blank"
             rel="noopener noreferrer"
             className="text-sm font-semibold tracking-widest uppercase gradient-text hover:opacity-80 transition-opacity"
