@@ -6,7 +6,7 @@ import {
   fmtPct,
   fmtPrice,
   fmtQty,
-  fmtUsd,
+  fmtMoney,
   KIND_LABEL,
 } from "@/lib/portfolio/format";
 import type { Holding } from "@/lib/portfolio/types";
@@ -18,7 +18,7 @@ type SortKey = "value" | "change" | "symbol";
 const selectCls =
   "text-xs font-mono px-2 py-1.5 rounded-md bg-surface-2/60 border border-foreground/10 text-foreground";
 
-export default function HoldingsTable({ holdings }: { holdings: Holding[] }) {
+export default function HoldingsTable({ holdings, currency }: { holdings: Holding[]; currency: string }) {
   const [wallet, setWallet] = useState("all");
   const [chain, setChain] = useState("all");
   const [hideDust, setHideDust] = useState(true);
@@ -117,9 +117,9 @@ export default function HoldingsTable({ holdings }: { holdings: Holding[] }) {
                   {h.protocol && <span className="text-xs text-muted block">{h.protocol}</span>}
                 </td>
                 <td className="px-3 py-2.5 text-right">{fmtQty(h.quantity)}</td>
-                <td className="px-3 py-2.5 text-right text-muted">{fmtPrice(h.price)}</td>
+                <td className="px-3 py-2.5 text-right text-muted">{fmtPrice(h.price, currency)}</td>
                 <td className={`px-3 py-2.5 text-right font-medium ${h.value < 0 ? "text-loss" : ""}`}>
-                  {fmtUsd(h.value)}
+                  {fmtMoney(h.value, currency)}
                 </td>
                 <td className="px-3 py-2.5 text-right"><Delta pct={h.change24hPct} /></td>
                 <td className="px-3 py-2.5 text-right text-muted">

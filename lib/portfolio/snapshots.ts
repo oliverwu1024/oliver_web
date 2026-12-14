@@ -1,0 +1,63 @@
+import "server-only";
+import { getPortfolio } from ".";
+import { getCash } from "./cash";
+import { getUsdRates } from "./fx";
+import { readEncrypted, writeEncrypted } from "./secure-store";
+import type { Snapshot } from "./snapshot-shared";
+import { cryptoTotals } from "./totals";
+
+/** Daily net-worth snapshots, stored encrypted like cash (secure-store.ts). */
+
+const MAX_SNAPSHOTS = 5000; // ~13 years of dailies
+
+function melbourneDate(d = new Date()) {
+  // en-CA formats as YYYY-MM-DD
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne" }).format(d);
+}
+
+export async function loadSnapshots(): Promise<Snapshot[]> {
+  const list = await readEncrypted<Snapshot[]>("snapshots");
+  return Array.isArray(list) ? list.sort((a, b) => a.date.localeCompare(b.date)) : [];
+}
+
+export type SnapshotResult =
+  | { status: "saved"; date: string; partial: boolean }
+  | { status: "skipped"; reason: string };
+
+export async function takeSnapshot(): Promise<SnapshotResult> {
+  const [crypto, cash] = await Promise.all([
+    getPortfolio("1d", { history: false }),
+    getCash(),
+  ]);
+  if (crypto.demo) {
+    return { status: "skipped", reason: "No real crypto data configured (demo mode)" };
+  }
+  const rates = await getUsdRates().catch(() => ({ USD: 1 }) as Record<string, number>);
+
+  const c = cryptoTotals(crypto.holdings);
+  const now = new Date();
+  const snap: Snapshot = {
+    date: melbourneDate(now),
+    t: now.getTime(),
+    crypto: c.net,
+    cash: cash.totalUsd,
+    stocks: null,
+    total: c.net + cash.totalUsd,
+    partial: crypto.sources.some((s) => !s.ok) || Boolean(cash.error),
+    rates,
+  };
+
+  const list = await loadSnapshots();
+  const i = list.findIndex((s) => s.date === snap.date);
+  if (i >= 0) {
+    // Never replace a complete snapshot with an incomplete one for the same day.
+    if (snap.partial && !list[i].partial) {
+      return { status: "skipped", reason: "Today's complete snapshot kept (sources failing now)" };
+    }
+    list[i] = snap;
+  } else {
+    list.push(snap);
+  }
+  await writeEncrypted("snapshots", list.slice(-MAX_SNAPSHOTS));
+  return { status: "saved", date: snap.date, partial: snap.partial };
+}

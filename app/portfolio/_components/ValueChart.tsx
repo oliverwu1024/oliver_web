@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { fmtUsd, fmtUsdCompact } from "@/lib/portfolio/format";
+import { fmtMoney, fmtMoneyCompact } from "@/lib/portfolio/format";
 import { RANGES, type Range, type SeriesPoint } from "@/lib/portfolio/types";
 import Delta from "./Delta";
 
@@ -27,10 +27,12 @@ export default function ValueChart({
   history,
   range,
   basePath,
+  currency,
 }: {
   history: SeriesPoint[];
   range: Range;
   basePath: string;
+  currency: string;
 }) {
   const first = history[0]?.v;
   const last = history[history.length - 1]?.v;
@@ -43,7 +45,7 @@ export default function ValueChart({
         <div>
           <h2 className="text-sm font-mono text-muted uppercase tracking-wider">Value over time</h2>
           <div className="mt-1 text-sm">
-            <Delta abs={change} pct={changePct} />
+            <Delta abs={change} pct={changePct} currency={currency} />
             <span className="text-muted"> in {RANGE_LABEL[range]}</span>
           </div>
         </div>
@@ -93,7 +95,7 @@ export default function ValueChart({
               <YAxis
                 dataKey="v"
                 domain={["auto", "auto"]}
-                tickFormatter={(v: number) => fmtUsdCompact(v)}
+                tickFormatter={(v: number) => fmtMoneyCompact(v, currency)}
                 tick={{ fill: "var(--muted)", fontSize: 11 }}
                 tickLine={false}
                 axisLine={false}
@@ -115,7 +117,7 @@ export default function ValueChart({
                           minute: range === "1d" ? "2-digit" : undefined,
                         })}
                       </div>
-                      <div className="font-semibold tabular-nums">{fmtUsd(p.v)}</div>
+                      <div className="font-semibold tabular-nums">{fmtMoney(p.v, currency)}</div>
                     </div>
                   );
                 }}

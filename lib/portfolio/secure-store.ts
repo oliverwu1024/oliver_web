@@ -1,0 +1,82 @@
+import "server-only";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { getRedis } from "./redis";
+
+/**
+ * Encrypted JSON documents for the private portfolio (cash accounts,
+ * snapshots). Storage: Upstash Redis in production (Vercel has no writable
+ * disk), or a gitignored local file under .data/ in development. Values are
+ * AES-256-GCM encrypted with CASH_ENCRYPTION_KEY before they are stored, so
+ * the storage provider only ever sees ciphertext.
+ */
+
+export type Backend = "redis" | "file";
+
+function getKey(): Buffer {
+  const raw = process.env.CASH_ENCRYPTION_KEY;
+  if (!raw) throw new Error("CASH_ENCRYPTION_KEY is not set");
+  const key = Buffer.from(raw, "base64");
+  if (key.length !== 32) throw new Error("CASH_ENCRYPTION_KEY must be 32 bytes (base64)");
+  return key;
+}
+
+function encrypt(plain: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", getKey(), iv);
+  const data = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+  return ["v1", iv.toString("base64"), cipher.getAuthTag().toString("base64"), data.toString("base64")].join(".");
+}
+
+function decrypt(blob: string): string {
+  const [v, iv, tag, data] = blob.split(".");
+  if (v !== "v1" || !iv || !tag || !data) throw new Error("Unrecognised stored data format");
+  const decipher = createDecipheriv("aes-256-gcm", getKey(), Buffer.from(iv, "base64"));
+  decipher.setAuthTag(Buffer.from(tag, "base64"));
+  return Buffer.concat([decipher.update(Buffer.from(data, "base64")), decipher.final()]).toString("utf8");
+}
+
+export function storageBackend(): Backend | null {
+  if (getRedis()) return "redis";
+  if (process.env.NODE_ENV === "development") return "file";
+  return null;
+}
+
+const NOT_CONFIGURED =
+  "Storage not configured (connect Upstash Redis to this project's Production environment)";
+
+/** `name` is a fixed identifier like "cash" — never user input. */
+function localFile(name: string) {
+  return path.join(process.cwd(), ".data", `${name}.json`);
+}
+
+export async function readEncrypted<T>(name: string): Promise<T | null> {
+  const backend = storageBackend();
+  let blob: string | null = null;
+  if (backend === "redis") {
+    blob = (await getRedis()!.get<string>(`portfolio:${name}:v1`)) ?? null;
+  } else if (backend === "file") {
+    try {
+      blob = await fs.readFile(localFile(name), "utf8");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    }
+  } else {
+    throw new Error(NOT_CONFIGURED);
+  }
+  return blob ? (JSON.parse(decrypt(blob)) as T) : null;
+}
+
+export async function writeEncrypted(name: string, value: unknown): Promise<void> {
+  const blob = encrypt(JSON.stringify(value));
+  const backend = storageBackend();
+  if (backend === "redis") {
+    await getRedis()!.set(`portfolio:${name}:v1`, blob);
+  } else if (backend === "file") {
+    await fs.mkdir(path.dirname(localFile(name)), { recursive: true });
+    await fs.writeFile(localFile(name), blob, { mode: 0o600 });
+  } else {
+    throw new Error(NOT_CONFIGURED);
+  }
+}

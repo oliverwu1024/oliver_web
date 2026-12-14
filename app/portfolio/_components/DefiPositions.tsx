@@ -1,8 +1,8 @@
-import { chainName, fmtQty, fmtUsd, KIND_LABEL } from "@/lib/portfolio/format";
+import { chainName, fmtQty, fmtMoney, KIND_LABEL } from "@/lib/portfolio/format";
 import type { Holding } from "@/lib/portfolio/types";
 import TokenIcon from "./TokenIcon";
 
-export default function DefiPositions({ holdings }: { holdings: Holding[] }) {
+export default function DefiPositions({ holdings, currency }: { holdings: Holding[]; currency: string }) {
   const groups = new Map<string, Holding[]>();
   for (const h of holdings) {
     if (h.kind === "wallet") continue;
@@ -26,7 +26,7 @@ export default function DefiPositions({ holdings }: { holdings: Holding[] }) {
             <div key={g.name} className="p-4 rounded-xl bg-surface-2/40 border border-foreground/5">
               <div className="flex items-baseline justify-between gap-2 mb-3">
                 <h3 className="font-semibold truncate">{g.name}</h3>
-                <span className="text-sm tabular-nums font-medium">{fmtUsd(g.net)}</span>
+                <span className="text-sm tabular-nums font-medium">{fmtMoney(g.net, currency)}</span>
               </div>
               <ul className="space-y-2">
                 {g.items.map((h) => (
@@ -43,7 +43,7 @@ export default function DefiPositions({ holdings }: { holdings: Holding[] }) {
                       </div>
                     </div>
                     <span className={`tabular-nums shrink-0 ${h.value < 0 ? "text-loss" : ""}`}>
-                      {fmtUsd(h.value)}
+                      {fmtMoney(h.value, currency)}
                     </span>
                   </li>
                 ))}

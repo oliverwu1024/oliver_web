@@ -1,11 +1,25 @@
-const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
-const usdCompact = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 });
+const formatters = new Map<string, Intl.NumberFormat>();
+function nf(currency: string, compact = false) {
+  const key = `${currency}:${compact}`;
+  let f = formatters.get(key);
+  if (!f) {
+    f = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+      maximumFractionDigits: compact ? 1 : 2,
+      ...(compact ? { notation: "compact" as const } : {}),
+    });
+    formatters.set(key, f);
+  }
+  return f;
+}
 
-export const fmtUsd = (v: number) => usd.format(v);
-export const fmtUsdCompact = (v: number) => usdCompact.format(v);
+/** Money in the display currency, e.g. $1,234.56 / A$1,234.56 / NT$1,234.56. */
+export const fmtMoney = (v: number, currency = "USD") => nf(currency).format(v);
+export const fmtMoneyCompact = (v: number, currency = "USD") => nf(currency, true).format(v);
 
-export function fmtSignedUsd(v: number) {
-  return `${v >= 0 ? "+" : "−"}${usd.format(Math.abs(v))}`;
+export function fmtSignedMoney(v: number, currency = "USD") {
+  return `${v >= 0 ? "+" : "−"}${nf(currency).format(Math.abs(v))}`;
 }
 
 export function fmtPct(v: number, signed = false) {
@@ -20,10 +34,14 @@ export function fmtQty(v: number) {
   return v.toLocaleString("en-US", { maximumFractionDigits: digits });
 }
 
-export function fmtPrice(v: number | null) {
+export function fmtPrice(v: number | null, currency = "USD") {
   if (v == null) return "—";
-  if (v >= 1) return usd.format(v);
-  return `$${v.toPrecision(4)}`;
+  if (v >= 1) return nf(currency).format(v);
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+    maximumSignificantDigits: 4,
+  }).format(v);
 }
 
 const CHAIN_NAMES: Record<string, string> = {

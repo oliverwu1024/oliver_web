@@ -3,6 +3,7 @@
 import { revalidatePath, updateTag } from "next/cache";
 import { isOwner } from "@/lib/portfolio/access";
 import { getRedis, MARKET_DATA_TAG } from "@/lib/portfolio/redis";
+import { takeSnapshot } from "@/lib/portfolio/snapshots";
 
 export interface RefreshState {
   ok: boolean;
@@ -36,4 +37,20 @@ export async function refreshPortfolio(): Promise<RefreshState> {
   updateTag(MARKET_DATA_TAG);
   revalidatePath("/portfolio", "layout");
   return { ok: true, message: "Refreshed" };
+}
+
+/** Save (or update) today's snapshot on demand. */
+export async function snapshotNow(): Promise<RefreshState> {
+  if (!(await isOwner())) return { ok: false, message: "Not found." };
+  try {
+    const r = await takeSnapshot();
+    if (r.status === "skipped") return { ok: false, message: r.reason };
+    revalidatePath("/portfolio", "layout");
+    return {
+      ok: true,
+      message: r.partial ? `Saved ${r.date} (incomplete — some sources failed)` : `Saved ${r.date}`,
+    };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "Could not save snapshot" };
+  }
 }

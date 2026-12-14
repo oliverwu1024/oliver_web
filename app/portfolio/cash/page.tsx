@@ -3,14 +3,15 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { isOwner } from "@/lib/portfolio/access";
 import { getCash } from "@/lib/portfolio/cash";
+import { getDisplayFx } from "@/lib/portfolio/fx";
 import { storageEnvNames } from "@/lib/portfolio/cash-store";
-import { fmtPct, fmtUsd } from "@/lib/portfolio/format";
+import { fmtPct, fmtMoney } from "@/lib/portfolio/format";
 import Tile from "../_components/Tile";
 import CashManager from "./CashManager";
 
 export const metadata: Metadata = { title: "Cash · Portfolio" };
 
-function Breakdown({ title, rows, total }: { title: string; rows: [string, number][]; total: number }) {
+function Breakdown({ title, rows, total, currency }: { title: string; rows: [string, number][]; total: number; currency: string }) {
   return (
     <section className="p-6 rounded-2xl bg-surface border border-foreground/5">
       <h2 className="text-sm font-mono text-muted uppercase tracking-wider mb-5">{title}</h2>
@@ -22,7 +23,7 @@ function Breakdown({ title, rows, total }: { title: string; rows: [string, numbe
               <div className="flex justify-between gap-3 text-sm mb-1">
                 <span className="truncate">{name}</span>
                 <span className="tabular-nums text-muted">
-                  {fmtUsd(v)} <span className="text-foreground font-medium ml-2">{fmtPct(pct)}</span>
+                  {fmtMoney(v, currency)} <span className="text-foreground font-medium ml-2">{fmtPct(pct)}</span>
                 </span>
               </div>
               <div className="h-2 rounded-full bg-surface-2/70 overflow-hidden">
@@ -46,10 +47,11 @@ export default async function CashPage() {
   await connection();
   if (!(await isOwner())) notFound();
 
-  const cash = await getCash();
+  const [cash, fx] = await Promise.all([getCash(), getDisplayFx()]);
+  const { currency, perUsd } = fx;
   const priced = cash.accounts.filter((a) => a.valueUsd != null && a.valueUsd > 0);
-  const byBank = group(priced.map((a) => ({ key: a.bank, v: a.valueUsd! })));
-  const byType = group(priced.map((a) => ({ key: a.type, v: a.valueUsd! })));
+  const byBank = group(priced.map((a) => ({ key: a.bank, v: a.valueUsd! * perUsd })));
+  const byType = group(priced.map((a) => ({ key: a.type, v: a.valueUsd! * perUsd })));
   const byCurrency = new Map<string, number>();
   for (const a of cash.accounts) byCurrency.set(a.currency, (byCurrency.get(a.currency) ?? 0) + a.amount);
   const lastUpdated = cash.accounts.reduce((m, a) => Math.max(m, a.updatedAt), 0);
@@ -73,7 +75,7 @@ export default async function CashPage() {
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Tile label="Total cash" sub={<span className="text-muted">in USD</span>}>{fmtUsd(cash.totalUsd)}</Tile>
+        <Tile label="Total cash" sub={<span className="text-muted">in {currency}</span>}>{fmtMoney(cash.totalUsd * perUsd, currency)}</Tile>
         <Tile label="Accounts">{cash.accounts.length}</Tile>
         <Tile label="By currency">
           <div className="text-base font-semibold space-y-0.5">
@@ -89,14 +91,14 @@ export default async function CashPage() {
 
       {priced.length > 0 && (
         <div className="grid lg:grid-cols-2 gap-6">
-          <Breakdown title="By bank" rows={byBank} total={cash.totalUsd} />
-          <Breakdown title="By account type" rows={byType} total={cash.totalUsd} />
+          <Breakdown title="By bank" rows={byBank} total={cash.totalUsd * perUsd} currency={currency} />
+          <Breakdown title="By account type" rows={byType} total={cash.totalUsd * perUsd} currency={currency} />
         </div>
       )}
 
-      <CashManager accounts={cash.accounts} totalUsd={cash.totalUsd} />
+      <CashManager accounts={cash.accounts} totalUsd={cash.totalUsd} currency={currency} perUsd={perUsd} />
       <p className="text-xs text-muted">
-        Balances are encrypted (AES-256-GCM) before being stored. Non-USD amounts are converted with daily
+        Balances are encrypted (AES-256-GCM) before being stored. Amounts are converted with daily
         European Central Bank reference rates (via frankfurter.dev); currencies the ECB doesn&apos;t publish, such
         as TWD, use{" "}
         <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">

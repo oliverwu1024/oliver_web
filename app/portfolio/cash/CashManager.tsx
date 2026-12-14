@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { fmtUsd } from "@/lib/portfolio/format";
+import { fmtMoney } from "@/lib/portfolio/format";
 import {
   ACCOUNT_TYPES,
   CURRENCIES,
@@ -119,7 +119,19 @@ function EditRow({ a, onDone }: { a: CashRow; onDone: () => void }) {
   );
 }
 
-function ViewRow({ a, total, onEdit }: { a: CashRow; total: number; onEdit: () => void }) {
+function ViewRow({
+  a,
+  total,
+  onEdit,
+  currency,
+  perUsd,
+}: {
+  a: CashRow;
+  total: number;
+  onEdit: () => void;
+  currency: string;
+  perUsd: number;
+}) {
   const [confirming, setConfirming] = useState(false);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string>();
@@ -138,7 +150,7 @@ function ViewRow({ a, total, onEdit }: { a: CashRow; total: number; onEdit: () =
       <div className="text-right tabular-nums">
         <div className="font-semibold">{money(a.amount, a.currency)}</div>
         <div className="text-xs text-muted">
-          {a.currency !== "USD" && (a.valueUsd != null ? `≈ ${fmtUsd(a.valueUsd)} · ` : "no FX rate · ")}
+          {a.currency !== currency && (a.valueUsd != null ? `≈ ${fmtMoney(a.valueUsd * perUsd, currency)} · ` : "no FX rate · ")}
           {a.valueUsd != null && total > 0 ? `${((a.valueUsd / total) * 100).toFixed(1)}%` : ""}
         </div>
       </div>
@@ -173,7 +185,17 @@ function ViewRow({ a, total, onEdit }: { a: CashRow; total: number; onEdit: () =
   );
 }
 
-export default function CashManager({ accounts, totalUsd }: { accounts: CashRow[]; totalUsd: number }) {
+export default function CashManager({
+  accounts,
+  totalUsd,
+  currency,
+  perUsd,
+}: {
+  accounts: CashRow[];
+  totalUsd: number;
+  currency: string;
+  perUsd: number;
+}) {
   const [editing, setEditing] = useState<string | null>(null);
   // Remount the add form after the list grows, which clears its fields.
   return (
@@ -193,7 +215,7 @@ export default function CashManager({ accounts, totalUsd }: { accounts: CashRow[
                 editing === a.id ? (
                   <EditRow key={a.id} a={a} onDone={() => setEditing(null)} />
                 ) : (
-                  <ViewRow key={a.id} a={a} total={totalUsd} onEdit={() => setEditing(a.id)} />
+                  <ViewRow key={a.id} a={a} total={totalUsd} onEdit={() => setEditing(a.id)} currency={currency} perUsd={perUsd} />
                 ),
               )}
           </ul>

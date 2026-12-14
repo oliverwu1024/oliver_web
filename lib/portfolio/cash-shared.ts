@@ -3,7 +3,7 @@
 export const ACCOUNT_TYPES = ["Everyday", "Savings", "Term deposit", "Offset", "Brokerage cash", "Other"] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
 
-export const CURRENCIES = ["AUD", "USD", "NZD", "EUR", "GBP", "CNY", "HKD", "SGD", "JPY", "CAD", "TWD"] as const;
+export const CURRENCIES = ["USD", "AUD", "TWD", "EUR", "GBP", "CNY", "HKD", "SGD", "JPY", "NZD", "CAD"] as const;
 
 export interface CashAccount {
   id: string;

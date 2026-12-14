@@ -3,8 +3,9 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { isOwner } from "@/lib/portfolio/access";
 import { getPortfolio } from "@/lib/portfolio";
+import { convertHoldings, convertSeries, getDisplayFx } from "@/lib/portfolio/fx";
 import { cryptoTotals } from "@/lib/portfolio/totals";
-import { fmtUsd } from "@/lib/portfolio/format";
+import { fmtMoney } from "@/lib/portfolio/format";
 import { isRange } from "@/lib/portfolio/types";
 import AllocationCard from "../_components/AllocationCard";
 import DefiPositions from "../_components/DefiPositions";
@@ -26,8 +27,11 @@ export default async function CryptoPage({
 
   const { range: rawRange } = await searchParams;
   const range = isRange(rawRange) ? rawRange : "1m";
-  const p = await getPortfolio(range);
-  const t = cryptoTotals(p.holdings);
+  const [p, fx] = await Promise.all([getPortfolio(range), getDisplayFx()]);
+  const { currency } = fx;
+  const holdings = convertHoldings(p.holdings, fx.perUsd);
+  const history = convertSeries(p.history, fx.perUsd);
+  const t = cryptoTotals(holdings);
 
   return (
     <>
@@ -36,25 +40,25 @@ export default async function CryptoPage({
       <FailedSources sources={p.sources} />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Tile label="Crypto net" sub={<Delta abs={t.change24h} pct={t.change24hPct} />}>
-          {fmtUsd(t.net)}
+        <Tile label="Crypto net" sub={<Delta abs={t.change24h} pct={t.change24hPct} currency={currency} />}>
+          {fmtMoney(t.net, currency)}
         </Tile>
-        <Tile label="Assets">{fmtUsd(t.assets)}</Tile>
+        <Tile label="Assets">{fmtMoney(t.assets, currency)}</Tile>
         <Tile
           label="In DeFi"
           sub={<span className="text-muted">{t.assets > 0 ? ((t.deployed / t.assets) * 100).toFixed(1) : "0"}% of assets</span>}
         >
-          {fmtUsd(t.deployed)}
+          {fmtMoney(t.deployed, currency)}
         </Tile>
         <Tile label="Debt">
-          <span className={t.debt < 0 ? "text-loss" : ""}>{fmtUsd(t.debt)}</span>
+          <span className={t.debt < 0 ? "text-loss" : ""}>{fmtMoney(t.debt, currency)}</span>
         </Tile>
       </div>
 
-      <ValueChart history={p.history} range={range} basePath="/portfolio/crypto" />
-      <AllocationCard holdings={p.holdings} />
-      <DefiPositions holdings={p.holdings} />
-      <HoldingsTable holdings={p.holdings} />
+      <ValueChart history={history} range={range} basePath="/portfolio/crypto" currency={currency} />
+      <AllocationCard holdings={holdings} currency={currency} />
+      <DefiPositions holdings={holdings} currency={currency} />
+      <HoldingsTable holdings={holdings} currency={currency} />
     </>
   );
 }

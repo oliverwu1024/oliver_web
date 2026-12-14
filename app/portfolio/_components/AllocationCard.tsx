@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { chainName, fmtPct, fmtUsd, KIND_LABEL } from "@/lib/portfolio/format";
+import { chainName, fmtPct, fmtMoney, KIND_LABEL } from "@/lib/portfolio/format";
 import type { Holding } from "@/lib/portfolio/types";
 
 const VIEWS = {
@@ -15,7 +15,7 @@ type View = keyof typeof VIEWS;
 const MAX_ROWS = 8;
 
 /** Share of gross assets (debt excluded), as a bar list — one hue, ranked. */
-export default function AllocationCard({ holdings }: { holdings: Holding[] }) {
+export default function AllocationCard({ holdings, currency }: { holdings: Holding[]; currency: string }) {
   const [view, setView] = useState<View>("asset");
 
   const { rows, gross } = useMemo(() => {
@@ -63,11 +63,11 @@ export default function AllocationCard({ holdings }: { holdings: Holding[] }) {
           {rows.map(([name, value]) => {
             const pct = gross > 0 ? (value / gross) * 100 : 0;
             return (
-              <li key={name} title={`${name}: ${fmtUsd(value)} (${fmtPct(pct)})`}>
+              <li key={name} title={`${name}: ${fmtMoney(value, currency)} (${fmtPct(pct)})`}>
                 <div className="flex items-baseline justify-between gap-3 text-sm mb-1">
                   <span className="truncate">{name}</span>
                   <span className="tabular-nums text-muted shrink-0">
-                    {fmtUsd(value)} <span className="text-foreground font-medium ml-2">{fmtPct(pct)}</span>
+                    {fmtMoney(value, currency)} <span className="text-foreground font-medium ml-2">{fmtPct(pct)}</span>
                   </span>
                 </div>
                 <div className="h-2 rounded-full bg-surface-2/70 overflow-hidden">

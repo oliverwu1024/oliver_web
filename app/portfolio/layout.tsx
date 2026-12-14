@@ -5,6 +5,8 @@ import { signOut } from "@/auth";
 import { isOwner } from "@/lib/portfolio/access";
 import PortfolioNav from "./_components/PortfolioNav";
 import RefreshButton from "./_components/RefreshButton";
+import CurrencySwitcher from "./_components/CurrencySwitcher";
+import { readDisplayCurrency } from "@/lib/portfolio/fx";
 
 export const metadata: Metadata = {
   title: "Portfolio",
@@ -16,6 +18,7 @@ export default async function PortfolioLayout({ children }: { children: React.Re
   // since layouts don't re-run on every client navigation.
   await connection(); // always per request, never prerendered
   if (!(await isOwner())) notFound();
+  const currency = await readDisplayCurrency();
 
   return (
     <div className="pt-28 pb-24 px-6">
@@ -26,6 +29,7 @@ export default async function PortfolioLayout({ children }: { children: React.Re
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">Portfolio</h1>
           </div>
           <div className="flex items-center gap-3">
+            <CurrencySwitcher value={currency} />
             <RefreshButton />
             <form
               action={async () => {

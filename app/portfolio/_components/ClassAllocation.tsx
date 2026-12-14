@@ -1,4 +1,4 @@
-import { fmtPct, fmtUsd } from "@/lib/portfolio/format";
+import { fmtPct, fmtMoney } from "@/lib/portfolio/format";
 
 export interface ClassSlice {
   key: string;
@@ -8,7 +8,7 @@ export interface ClassSlice {
 }
 
 /** Stocks / crypto / cash as one 100% bar, plus a labelled legend with values. */
-export default function ClassAllocation({ slices }: { slices: ClassSlice[] }) {
+export default function ClassAllocation({ slices, currency }: { slices: ClassSlice[]; currency: string }) {
   const live = slices.filter((s) => s.value != null && s.value > 0);
   const total = live.reduce((a, s) => a + (s.value ?? 0), 0);
 
@@ -25,7 +25,7 @@ export default function ClassAllocation({ slices }: { slices: ClassSlice[] }) {
             return (
               <div
                 key={s.key}
-                title={`${s.label}: ${fmtUsd(s.value ?? 0)} (${fmtPct(pct)})`}
+                title={`${s.label}: ${fmtMoney(s.value ?? 0, currency)} (${fmtPct(pct)})`}
                 className="h-full first:rounded-l-full last:rounded-r-full transition-opacity hover:opacity-80"
                 style={{ width: `${pct}%`, background: s.color, minWidth: 4 }}
               />
@@ -49,7 +49,7 @@ export default function ClassAllocation({ slices }: { slices: ClassSlice[] }) {
                 ) : (
                   <div className="text-lg font-semibold tabular-nums">
                     {pct != null ? fmtPct(pct) : "—"}
-                    <span className="text-sm font-normal text-muted ml-2">{fmtUsd(s.value)}</span>
+                    <span className="text-sm font-normal text-muted ml-2">{fmtMoney(s.value, currency)}</span>
                   </div>
                 )}
               </div>

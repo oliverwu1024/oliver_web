@@ -5,9 +5,12 @@ import { connection } from "next/server";
 import { isOwner } from "@/lib/portfolio/access";
 import { getPortfolio } from "@/lib/portfolio";
 import { getCash } from "@/lib/portfolio/cash";
+import { convertHoldings, getDisplayFx } from "@/lib/portfolio/fx";
 import { cryptoTotals } from "@/lib/portfolio/totals";
-import { fmtUsd } from "@/lib/portfolio/format";
+import { fmtMoney } from "@/lib/portfolio/format";
 import ClassAllocation from "./_components/ClassAllocation";
+import NetWorthChart, { type NetWorthPoint } from "./_components/NetWorthChart";
+import { loadSnapshots } from "@/lib/portfolio/snapshots";
 import Delta from "./_components/Delta";
 import { DemoNotice, FailedSources, UpdatedAt } from "./_components/Notices";
 import Tile from "./_components/Tile";
@@ -42,15 +45,36 @@ export default async function OverviewPage() {
   await connection(); // always per request, never prerendered
   if (!(await isOwner())) notFound();
 
-  const crypto = await getPortfolio("1d", { history: false });
-  const cash = await getCash();
-  const c = cryptoTotals(crypto.holdings);
+  const [crypto, cash, fx, snapshots] = await Promise.all([
+    getPortfolio("1d", { history: false }),
+    getCash(),
+    getDisplayFx(),
+    loadSnapshots().catch(() => []),
+  ]);
+  const { currency, perUsd } = fx;
+  const holdings = convertHoldings(crypto.holdings, perUsd);
+  const c = cryptoTotals(holdings);
+  const cashTotal = cash.totalUsd * perUsd;
   const stocksValue: number | null = null; // Schwab not connected yet
 
-  const netWorth = c.net + cash.totalUsd + (stocksValue ?? 0);
+  const netWorth = c.net + cashTotal + (stocksValue ?? 0);
   const prevNet = netWorth - c.change24h;
   const changePct = prevNet !== 0 ? (c.change24h / Math.abs(prevNet)) * 100 : null;
-  const topCrypto = crypto.holdings.filter((h) => h.value > 0).slice(0, 5);
+  // Convert each snapshot with that day's rate when we have it.
+  const history: NetWorthPoint[] = snapshots.map((snap) => {
+    const usdPer = snap.rates[currency];
+    const k = usdPer ? 1 / usdPer : perUsd;
+    return {
+      t: snap.t,
+      date: snap.date,
+      crypto: snap.crypto * k,
+      stocks: (snap.stocks ?? 0) * k,
+      cash: snap.cash * k,
+      total: snap.total * k,
+      partial: snap.partial,
+    };
+  });
+  const topCrypto = holdings.filter((h) => h.value > 0).slice(0, 5);
 
   return (
     <>
@@ -66,31 +90,34 @@ export default async function OverviewPage() {
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Tile label="Net worth" sub={<Delta abs={c.change24h} pct={changePct} />}>
-          {fmtUsd(netWorth)}
+        <Tile label="Net worth" sub={<Delta abs={c.change24h} pct={changePct} currency={currency} />}>
+          {fmtMoney(netWorth, currency)}
         </Tile>
-        <Tile label="Crypto">{fmtUsd(c.net)}</Tile>
+        <Tile label="Crypto">{fmtMoney(c.net, currency)}</Tile>
         <Tile label="Stocks" sub={<span className="text-muted">Not connected</span>}>
           <span className="text-muted">—</span>
         </Tile>
         <Tile label="Cash" sub={<span className="text-muted">{cash.accounts.length} accounts</span>}>
-          {fmtUsd(cash.totalUsd)}
+          {fmtMoney(cashTotal, currency)}
         </Tile>
       </div>
+
+      <NetWorthChart points={history} currency={currency} />
 
       <ClassAllocation
         slices={[
           { key: "crypto", label: "Crypto", value: c.net, color: "var(--series-1)" },
           { key: "stocks", label: "Stocks", value: stocksValue, color: "var(--series-2)" },
-          { key: "cash", label: "Cash", value: cash.totalUsd, color: "var(--series-3)" },
+          { key: "cash", label: "Cash", value: cashTotal, color: "var(--series-3)" },
         ]}
+        currency={currency}
       />
 
       <div className="grid lg:grid-cols-3 gap-6">
         <SectionCard title="Crypto" href="/portfolio/crypto">
-          <div className="text-2xl font-bold tabular-nums">{fmtUsd(c.net)}</div>
+          <div className="text-2xl font-bold tabular-nums">{fmtMoney(c.net, currency)}</div>
           <div className="text-sm mb-4">
-            <Delta abs={c.change24h} pct={c.change24hPct} /> <span className="text-muted">24h</span>
+            <Delta abs={c.change24h} pct={c.change24hPct} currency={currency} /> <span className="text-muted">24h</span>
           </div>
           <ul className="space-y-2 text-sm">
             {topCrypto.map((h) => (
@@ -98,7 +125,7 @@ export default async function OverviewPage() {
                 <span className="truncate">
                   {h.symbol} <span className="text-muted">· {h.walletLabel}</span>
                 </span>
-                <span className="tabular-nums">{fmtUsd(h.value)}</span>
+                <span className="tabular-nums">{fmtMoney(h.value, currency)}</span>
               </li>
             ))}
           </ul>
@@ -127,9 +154,9 @@ export default async function OverviewPage() {
                   </span>
                   <span className="text-right tabular-nums">
                     {a.amount.toLocaleString("en-US", { style: "currency", currency: a.currency, currencyDisplay: "code" })}
-                    {a.currency !== "USD" && (
+                    {a.currency !== currency && (
                       <span className="block text-xs text-muted">
-                        {a.valueUsd != null ? `≈ ${fmtUsd(a.valueUsd)}` : "no FX rate"}
+                        {a.valueUsd != null ? `≈ ${fmtMoney(a.valueUsd * perUsd, currency)}` : "no FX rate"}
                       </span>
                     )}
                   </span>
