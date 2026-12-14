@@ -5,6 +5,7 @@ import NavBar from "./components/NavBar";
 import GlowOrbs from "./components/GlowOrbs";
 import Footer from "./components/Footer";
 import ThemeProvider from "./components/ThemeProvider";
+import { THEME_SCRIPT } from "./theme-script";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -62,7 +63,7 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col noise-overlay grid-pattern">
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('theme');if(!t){t=window.matchMedia('(prefers-color-scheme:light)').matches?'light':'dark'}document.documentElement.setAttribute('data-theme',t)}catch(e){document.documentElement.setAttribute('data-theme','dark')}})()`,
+            __html: THEME_SCRIPT,
           }}
         />
         <ThemeProvider>

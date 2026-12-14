@@ -1,18 +1,54 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { THEME_SCRIPT } from "@/app/theme-script";
 
 /**
- * Optimistic gate for the private portfolio. Anyone without a valid session
- * gets the site's normal 404 page, so the route looks like it doesn't exist.
- * The page re-checks the owner id itself (lib/portfolio/access.ts) — this is
- * not the only line of defence.
+ * Gate + Content-Security-Policy for the private portfolio.
+ *
+ * - Anyone without a valid session gets the site's normal 404 page, so the
+ *   route looks like it doesn't exist. Pages and server actions re-check the
+ *   owner themselves (lib/portfolio/access.ts) — this is not the only defence.
+ * - The owner gets a strict, per-request nonce-based CSP (Next applies the
+ *   nonce to its own scripts). The root layout's inline theme script is
+ *   allowed by its exact SHA-256 hash.
  */
 const devBypass =
   process.env.NODE_ENV === "development" &&
   process.env.PORTFOLIO_DEV_BYPASS === "1";
+const isDev = process.env.NODE_ENV === "development";
+
+const THEME_HASH = `'sha256-${createHash("sha256").update(THEME_SCRIPT).digest("base64")}'`;
+
+function contentSecurityPolicy(nonce: string) {
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${THEME_HASH}${isDev ? " 'unsafe-eval'" : ""}`,
+    // Inline style attributes (charts, bar widths) need 'unsafe-inline'; styles can't run code.
+    "style-src 'self' 'unsafe-inline'",
+    // Token icons come from many hosts (Zerion, Jupiter, GitHub token lists...).
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    `connect-src 'self'${isDev ? " ws: wss:" : ""}`,
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    ...(isDev ? [] : ["upgrade-insecure-requests"]),
+  ].join("; ");
+}
 
 export const proxy = auth((req) => {
-  if (devBypass || req.auth?.user?.githubId) return NextResponse.next();
+  if (devBypass || req.auth?.user?.githubId) {
+    const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+    const policy = contentSecurityPolicy(nonce);
+    const requestHeaders = new Headers(req.headers);
+    requestHeaders.set("x-nonce", nonce);
+    requestHeaders.set("Content-Security-Policy", policy);
+    const res = NextResponse.next({ request: { headers: requestHeaders } });
+    res.headers.set("Content-Security-Policy", policy);
+    return res;
+  }
   // Server Action POSTs get a bare 404. Rewriting them to the not-found page
   // makes Next forward the action back to its owning page (through this proxy
   // again), which never resolves.
