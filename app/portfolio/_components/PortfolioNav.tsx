@@ -8,6 +8,7 @@ const TABS = [
   { href: "/portfolio/crypto", label: "Crypto" },
   { href: "/portfolio/stocks", label: "Stocks" },
   { href: "/portfolio/cash", label: "Cash" },
+  { href: "/portfolio/markets", label: "Markets" },
 ];
 
 export default function PortfolioNav() {
@@ -15,7 +16,7 @@ export default function PortfolioNav() {
   return (
     <nav aria-label="Portfolio sections" className="flex gap-1 p-1 rounded-xl bg-surface border border-foreground/5 w-fit">
       {TABS.map((t) => {
-        const active = path === t.href;
+        const active = path === t.href || (t.href !== "/portfolio" && path.startsWith(`${t.href}/`));
         return (
           <Link
             key={t.href}
