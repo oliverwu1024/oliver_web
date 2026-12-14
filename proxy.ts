@@ -26,8 +26,8 @@ function contentSecurityPolicy(nonce: string) {
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${THEME_HASH}${isDev ? " 'unsafe-eval'" : ""}`,
     // Inline style attributes (charts, bar widths) need 'unsafe-inline'; styles can't run code.
     "style-src 'self' 'unsafe-inline'",
-    // Token icons come from many hosts (Zerion, Jupiter, GitHub token lists...).
-    "img-src 'self' data: blob: https:",
+    // Token icons are proxied through /api/portfolio/icon — no third-party images.
+    "img-src 'self' data: blob:",
     "font-src 'self' data:",
     `connect-src 'self'${isDev ? " ws: wss:" : ""}`,
     "object-src 'none'",

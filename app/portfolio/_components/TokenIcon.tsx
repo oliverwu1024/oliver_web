@@ -1,14 +1,20 @@
+"use client";
+
 /* eslint-disable @next/next/no-img-element */
+import { useState } from "react";
+
+/** Icons load through /api/portfolio/icon so icon hosts never see your IP. */
 export default function TokenIcon({ src, symbol }: { src?: string; symbol: string }) {
-  if (src) {
+  const [failed, setFailed] = useState(false);
+  if (src && !failed) {
     return (
       <img
-        src={src}
+        src={`/api/portfolio/icon?u=${encodeURIComponent(src)}`}
         alt=""
         width={24}
         height={24}
         loading="lazy"
-        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
         className="w-6 h-6 rounded-full bg-surface-2 shrink-0"
       />
     );
