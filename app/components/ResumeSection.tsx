@@ -15,62 +15,30 @@ const education = [
   },
 ];
 
-const experience = [
+const experience: {
+  title: string;
+  company: string;
+  period: string;
+  points: string[];
+}[] = [
   {
-    title: "Research Assistant",
-    company: "Monash Temporal Analytics Lab",
-    period: "Jan 2025 — Present",
+    title: "Full-Stack Developer",
+    company: "Recam Pty Ltd (recam.com.au)",
+    period: "Apr 2025 — Oct 2026",
     points: [
-      "Participating in weekly research group meetings on time-series and machine learning.",
-      "Collaborating with researchers to share feedback and explore interdisciplinary applications.",
-    ],
-  },
-  {
-    title: "Project Intern",
-    company: "Monash University & University of Warwick",
-    period: "Jul 2025 — Aug 2025",
-    points: [
-      "Performed data-driven analysis on fibre-optic infrastructure to inform U.S. market strategy.",
-      "Delivered reports surfacing trends and actionable opportunities for stakeholders.",
-    ],
-  },
-  {
-    title: "Space Utilisation Auditor",
-    company: "Monash University",
-    period: "Mar 2024 — Oct 2025",
-    points: [
-      "Gathered and structured space-usage data to guide classroom planning and scheduling.",
-      "Translated findings into practical, decision-ready insights for stakeholders.",
-    ],
-  },
-  {
-    title: "Research Operations Intern",
-    company: "BCSDA",
-    period: "Dec 2022 — Mar 2023",
-    points: [
-      "Prepared research reports and briefing documents on sustainability and industry developments.",
-      "Collected and analysed news and policy data to support ongoing research initiatives.",
-    ],
-  },
-];
-
-const volunteer = [
-  {
-    title: "Peer Mentor",
-    company: "Monash University",
-    period: "Feb 2025 — Jun 2025",
-    points: [
-      "Led weekly mentoring sessions guiding first-year students.",
-      "Hosted social and networking events to strengthen peer connections.",
-    ],
-  },
-  {
-    title: "Student Ambassador",
-    company: "Monash English Connect",
-    period: "Aug 2024 — Jun 2025",
-    points: [
-      "Hosted outreach programs promoting intercultural engagement and inclusion.",
-      "Facilitated language exchange activities for cross-cultural understanding.",
+      "Developed and maintained a full-stack real estate management system using C#, ASP.NET Core Web API, Entity Framework Core, Azure Functions with API Management and a React front-end, helping agents manage property listings, bookings and client transactions at <250ms p95 API response times.",
+      "Built a microservice-oriented .NET backend following SOLID principles and clean architecture, separating property listing, booking and notification concerns into independently deployable services.",
+      "Developed 15+ REST API endpoints with the repository pattern and Entity Framework Core, implementing advanced pagination, filtering and sorting across properties, agents and bookings on SQL Server, improving query performance by 55%.",
+      "Built responsive React and TypeScript interfaces with Tailwind CSS for property listings, agent dashboards and booking management, consuming the ASP.NET Core APIs and translating Figma designs into accessible, user-friendly screens.",
+      "Documented all API contracts with OpenAPI/Swagger and mapped DTOs with AutoMapper, enforcing request validation through FluentValidation.",
+      "Implemented authentication and authorization with ASP.NET Identity and JWT, supporting role-based and policy-based access control for agents, agency admins and clients.",
+      "Implemented event-driven workflows using Azure Service Bus and Logic Apps for asynchronous booking confirmations, listing status updates and Stripe payment events, reducing downstream coupling between booking and notification services by 70%.",
+      "Added Node.js utilities for webhook testing and integration tooling alongside the .NET services.",
+      "Applied xUnit and Moq to mock injected dependencies, achieving 85% test coverage across service and controller layers with 100+ unit and integration tests, and reducing production defects by 40%.",
+      "Automated builds, tests and deployments with GitHub Actions CI/CD on every pull request across DEV and STAGING environments for the .NET API backend.",
+      "Monitored production reliability with Azure Monitor logs, metrics and alarms across Function Apps and API Management, resolving 95%+ of alerts within SLA and contributing 10+ runbook entries that cut mean time to recovery by 35%.",
+      "Refactored legacy C# code to reduce technical debt, and tuned SQL Server queries and indexes to improve performance, maintainability and reliability.",
+      "Used GitHub Copilot and Claude Code to speed up scaffolding, refactoring and test writing, reviewing all generated code against team standards.",
     ],
   },
 ];
@@ -154,10 +122,10 @@ export default function ResumeSection() {
         </div>
       </div>
 
-      {/* ── Right column: Experience + Volunteer ── */}
+      {/* ── Right column: Experience ── */}
       <div>
         <SectionTitle>Experience</SectionTitle>
-        <div className="mb-10">
+        <div>
           {experience.map((exp) => (
             <TimelineEntry
               key={exp.title + exp.company}
@@ -165,19 +133,6 @@ export default function ResumeSection() {
               subtitle={exp.company}
               period={exp.period}
               points={exp.points}
-            />
-          ))}
-        </div>
-
-        <SectionTitle>Volunteer</SectionTitle>
-        <div>
-          {volunteer.map((vol) => (
-            <TimelineEntry
-              key={vol.title + vol.company}
-              title={vol.title}
-              subtitle={vol.company}
-              period={vol.period}
-              points={vol.points}
             />
           ))}
         </div>
