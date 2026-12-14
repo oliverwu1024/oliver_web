@@ -10,7 +10,7 @@ import { cryptoTotals } from "./totals";
 
 const MAX_SNAPSHOTS = 5000; // ~13 years of dailies
 
-function melbourneDate(d = new Date()) {
+export function melbourneDate(d = new Date()) {
   // en-CA formats as YYYY-MM-DD
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne" }).format(d);
 }

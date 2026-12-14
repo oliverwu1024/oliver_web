@@ -10,7 +10,7 @@ import { cryptoTotals } from "@/lib/portfolio/totals";
 import { fmtMoney } from "@/lib/portfolio/format";
 import ClassAllocation from "./_components/ClassAllocation";
 import NetWorthChart, { type NetWorthPoint } from "./_components/NetWorthChart";
-import { loadSnapshots } from "@/lib/portfolio/snapshots";
+import { loadSnapshots, melbourneDate } from "@/lib/portfolio/snapshots";
 import Delta from "./_components/Delta";
 import { DemoNotice, FailedSources, UpdatedAt } from "./_components/Notices";
 import Tile from "./_components/Tile";
@@ -74,6 +74,16 @@ export default async function OverviewPage() {
       partial: snap.partial,
     };
   });
+  // True change in total net worth vs the latest snapshot from an earlier
+  // day (includes cash edits and deposits, unlike the 24h price move).
+  const now = new Date(crypto.updatedAt);
+  const today = melbourneDate(now);
+  const yesterday = melbourneDate(new Date(now.getTime() - 864e5));
+  const prevSnap = [...history].reverse().find((p) => p.date < today);
+  const prevLabel = prevSnap?.date === yesterday ? "yesterday" : prevSnap?.date;
+  const vsSnap = prevSnap ? netWorth - prevSnap.total : null;
+  const vsSnapPct = prevSnap && prevSnap.total !== 0 ? (vsSnap! / Math.abs(prevSnap.total)) * 100 : null;
+
   const topCrypto = holdings.filter((h) => h.value > 0).slice(0, 5);
 
   return (
@@ -90,7 +100,31 @@ export default async function OverviewPage() {
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Tile label="Net worth" sub={<Delta abs={c.change24h} pct={changePct} currency={currency} />}>
+        <Tile
+          label="Net worth"
+          sub={
+            <div className="space-y-0.5">
+              <div>
+                <Delta abs={c.change24h} pct={changePct} currency={currency} />{" "}
+                <span className="text-muted text-xs" title="Rolling 24h change from crypto price moves only">
+                  24h · crypto prices
+                </span>
+              </div>
+              {prevSnap && (
+                <div>
+                  <Delta abs={vsSnap} pct={vsSnapPct} currency={currency} />{" "}
+                  <span
+                    className="text-muted text-xs"
+                    title="Change in total net worth (crypto, cash, stocks) since that day's snapshot"
+                  >
+                    vs {prevLabel}
+                    {prevSnap.partial && " (incomplete)"}
+                  </span>
+                </div>
+              )}
+            </div>
+          }
+        >
           {fmtMoney(netWorth, currency)}
         </Tile>
         <Tile label="Crypto">{fmtMoney(c.net, currency)}</Tile>
