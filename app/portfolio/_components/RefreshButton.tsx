@@ -1,9 +1,15 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { refreshPortfolio, type RefreshState } from "../actions";
+
+interface RefreshState {
+  ok: boolean;
+  message: string;
+}
 
 export default function RefreshButton() {
+  const router = useRouter();
   const [pending, start] = useTransition();
   const [state, setState] = useState<RefreshState | null>(null);
 
@@ -18,7 +24,17 @@ export default function RefreshButton() {
       <button
         onClick={() =>
           start(async () => {
-            setState(await refreshPortfolio());
+            try {
+              const res = await fetch("/api/portfolio/refresh", { method: "POST" });
+              const body = res.ok
+                ? ((await res.json()) as RefreshState)
+                : { ok: false, message: "Refresh failed" };
+              setState(body);
+              // Re-render the page we're on with the freshly expired data.
+              if (body.ok) router.refresh();
+            } catch {
+              setState({ ok: false, message: "Refresh failed" });
+            }
           })
         }
         disabled={pending}
