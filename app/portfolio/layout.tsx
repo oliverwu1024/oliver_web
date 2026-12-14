@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { signOut } from "@/auth";
 import { isOwner } from "@/lib/portfolio/access";
 import PortfolioNav from "./_components/PortfolioNav";
+import RefreshButton from "./_components/RefreshButton";
 
 export const metadata: Metadata = {
   title: "Portfolio",
@@ -24,16 +25,19 @@ export default async function PortfolioLayout({ children }: { children: React.Re
             <span className="text-sm font-mono text-accent tracking-wider uppercase block mb-2">Private</span>
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">Portfolio</h1>
           </div>
-          <form
-            action={async () => {
-              "use server";
-              await signOut({ redirectTo: "/" });
-            }}
-          >
-            <button className="text-xs font-mono px-3 py-1.5 rounded-md border border-foreground/10 text-muted hover:text-foreground hover:border-foreground/30 transition-colors">
-              Sign out
-            </button>
-          </form>
+          <div className="flex items-center gap-3">
+            <RefreshButton />
+            <form
+              action={async () => {
+                "use server";
+                await signOut({ redirectTo: "/" });
+              }}
+            >
+              <button className="text-xs font-mono px-3 py-1.5 rounded-md border border-foreground/10 text-muted hover:text-foreground hover:border-foreground/30 transition-colors">
+                Sign out
+              </button>
+            </form>
+          </div>
         </header>
         <PortfolioNav />
         {children}

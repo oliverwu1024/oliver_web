@@ -1,5 +1,6 @@
 import "server-only";
 import { loadAccounts, storageBackend } from "./cash-store";
+import { MARKET_DATA_TAG } from "./redis";
 import type { CashAccount, CashRow } from "./cash-shared";
 
 export interface CashSummary {
@@ -21,7 +22,7 @@ async function usdRates(currencies: string[]): Promise<Record<string, number>> {
   if (need.length === 0) return out;
 
   const ecbRes = await fetch("https://api.frankfurter.dev/v1/latest?base=USD", {
-    next: { revalidate: 3600 },
+    next: { revalidate: 3600, tags: [MARKET_DATA_TAG] },
   }).catch(() => null);
   if (ecbRes?.ok) {
     const body = (await ecbRes.json()) as { rates?: Record<string, number> };
@@ -32,7 +33,7 @@ async function usdRates(currencies: string[]): Promise<Record<string, number>> {
 
   if (need.some((c) => out[c] == null)) {
     const res = await fetch("https://open.er-api.com/v6/latest/USD", {
-      next: { revalidate: 3600 },
+      next: { revalidate: 3600, tags: [MARKET_DATA_TAG] },
     }).catch(() => null);
     if (res?.ok) {
       const body = (await res.json()) as { result?: string; rates?: Record<string, number> };

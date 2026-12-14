@@ -1,5 +1,6 @@
 import "server-only";
 import type { LabeledWallet } from "./config";
+import { MARKET_DATA_TAG } from "./redis";
 import type { Holding, PositionKind, Range, SeriesPoint } from "./types";
 
 const BASE = "https://api.zerion.io/v1";
@@ -27,7 +28,7 @@ function headers(key: string): HeadersInit {
 }
 
 async function zerionGet<T>(url: string, key: string): Promise<T> {
-  const init = { headers: headers(key), next: { revalidate: ZERION_REVALIDATE_SECONDS } };
+  const init = { headers: headers(key), next: { revalidate: ZERION_REVALIDATE_SECONDS, tags: [MARKET_DATA_TAG] } };
   let res = await fetch(url, init);
   if (res.status === 429) {
     await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));

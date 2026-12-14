@@ -4,6 +4,7 @@ import { base58check as b58c, bech32 } from "@scure/base";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { ripemd160 } from "@noble/hashes/legacy.js";
 import { REVALIDATE_SECONDS, type LabeledWallet } from "./config";
+import { MARKET_DATA_TAG } from "./redis";
 
 /**
  * Watch-only Bitcoin balance from an extended PUBLIC key (xpub/ypub/zpub).
@@ -77,7 +78,7 @@ interface AddressStats {
 
 async function addressInfo(address: string) {
   const res = await fetch(`https://mempool.space/api/address/${address}`, {
-    next: { revalidate: REVALIDATE_SECONDS },
+    next: { revalidate: REVALIDATE_SECONDS, tags: [MARKET_DATA_TAG] },
   });
   if (!res.ok) throw new Error(`mempool.space responded ${res.status}`);
   const s = (await res.json()) as AddressStats;

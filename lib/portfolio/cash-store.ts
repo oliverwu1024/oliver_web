@@ -2,8 +2,9 @@ import "server-only";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { Redis } from "@upstash/redis";
+import { getRedis } from "./redis";
 import type { CashAccount } from "./cash-shared";
+export { storageEnvNames } from "./redis";
 
 /**
  * Manually entered cash accounts.
@@ -40,39 +41,8 @@ function decrypt(blob: string): string {
   return Buffer.concat([decipher.update(Buffer.from(data, "base64")), decipher.final()]).toString("utf8");
 }
 
-/**
- * Finds the Upstash REST credentials. Vercel's integration may add a custom
- * prefix (e.g. STORAGE_KV_REST_API_URL), so match on the suffix and pair each
- * URL with the token that shares its prefix.
- */
-function redisCredentials(): { url: string; token: string } | null {
-  const env = process.env;
-  const pairs: [string, string][] = [
-    ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"],
-    ["KV_REST_API_URL", "KV_REST_API_TOKEN"],
-  ];
-  for (const [urlSuffix, tokenSuffix] of pairs) {
-    for (const key of Object.keys(env)) {
-      if (!key.endsWith(urlSuffix)) continue;
-      const prefix = key.slice(0, key.length - urlSuffix.length);
-      const url = env[key];
-      const token = env[prefix + tokenSuffix];
-      if (url && token) return { url, token };
-    }
-  }
-  return null;
-}
-
-/** Names (never values) of env vars that look storage-related — for diagnostics. */
-export function storageEnvNames(): string[] {
-  return Object.keys(process.env)
-    .filter((k) => /(KV|REDIS|UPSTASH)/i.test(k))
-    .sort();
-}
-
-function redis(): Redis | null {
-  const creds = redisCredentials();
-  return creds ? new Redis(creds) : null;
+function redis() {
+  return getRedis();
 }
 
 type Backend = "redis" | "file";
