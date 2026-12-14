@@ -1,0 +1,51 @@
+export type PositionKind =
+  | "wallet"
+  | "deposit"
+  | "staked"
+  | "locked"
+  | "reward"
+  | "loan";
+
+export interface Holding {
+  id: string;
+  symbol: string;
+  name: string;
+  iconUrl?: string;
+  chain: string; // e.g. "ethereum", "arbitrum", "solana", "bitcoin"
+  walletLabel: string; // user-chosen label — never the address
+  kind: PositionKind;
+  protocol?: string; // DeFi protocol name for non-wallet positions
+  quantity: number;
+  price: number | null;
+  /** USD value. Negative for debt (kind === "loan"). */
+  value: number;
+  change24hAbs: number | null;
+  change24hPct: number | null;
+}
+
+export const RANGES = ["1d", "1w", "1m", "3m", "1y"] as const;
+export type Range = (typeof RANGES)[number];
+
+export interface SeriesPoint {
+  t: number; // unix ms
+  v: number; // USD
+}
+
+export interface SourceStatus {
+  label: string;
+  ok: boolean;
+  message?: string;
+}
+
+export interface Portfolio {
+  holdings: Holding[];
+  history: SeriesPoint[];
+  range: Range;
+  sources: SourceStatus[];
+  demo: boolean;
+  updatedAt: number;
+}
+
+export function isRange(v: unknown): v is Range {
+  return typeof v === "string" && (RANGES as readonly string[]).includes(v);
+}

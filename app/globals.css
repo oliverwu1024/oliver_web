@@ -8,6 +8,8 @@
   --surface: #14141f;
   --surface-2: #1e1e2e;
   --muted: #71717a;
+  --gain: #53c556;
+  --loss: #eb6263;
 }
 
 [data-theme="light"] {
@@ -18,6 +20,8 @@
   --surface: #dbeafe;
   --surface-2: #bfdbfe;
   --muted: #64748b;
+  --gain: #006c10;
+  --loss: #c62f30;
 }
 
 @theme inline {
@@ -28,6 +32,8 @@
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-muted: var(--muted);
+  --color-gain: var(--gain);
+  --color-loss: var(--loss);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }

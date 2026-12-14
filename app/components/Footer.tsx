@@ -4,6 +4,16 @@ export default function Footer() {
       <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
         <span className="text-sm text-muted">
           © {new Date().getFullYear()} Oliver. All rights reserved.
+          {/* Full page load into the auth flow (not a client-side route). */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a
+            href="/api/auth/signin?callbackUrl=%2Fportfolio"
+            aria-label="Portfolio"
+            rel="nofollow"
+            className="ml-2 opacity-30 hover:opacity-100 transition-opacity"
+          >
+            ·
+          </a>
         </span>
         <div className="flex items-center gap-6">
           <a
