@@ -41,7 +41,11 @@ function mergeSeries(series: SeriesPoint[][], steps = 150): SeriesPoint[] {
   return out;
 }
 
-export async function getPortfolio(range: Range): Promise<Portfolio> {
+export async function getPortfolio(
+  range: Range,
+  opts: { history?: boolean } = {},
+): Promise<Portfolio> {
+  const withHistory = opts.history ?? true;
   const cfg = getConfig();
   const tasks: { label: string; run: () => Promise<SourceResult> }[] = [];
 
@@ -53,7 +57,7 @@ export async function getPortfolio(range: Range): Promise<Portfolio> {
         run: async () => {
           const [holdings, history] = await Promise.all([
             getZerionHoldings(w, key),
-            getZerionHistory(w, key, range).catch(() => []),
+            withHistory ? getZerionHistory(w, key, range).catch(() => []) : [],
           ]);
           return { holdings, history };
         },
@@ -68,7 +72,9 @@ export async function getPortfolio(range: Range): Promise<Portfolio> {
         const [balances, price, priceHistory] = await Promise.all([
           Promise.all(cfg.btcWallets.map((w) => getBtcBalance(w))),
           getBtcPrice(cfg.coingeckoKey),
-          getBtcPriceHistory(range, cfg.coingeckoKey).catch(() => []),
+          withHistory
+            ? getBtcPriceHistory(range, cfg.coingeckoKey).catch(() => [])
+            : [],
         ]);
         const total = balances.reduce((a, b) => a + b, 0);
         const holdings: Holding[] = cfg.btcWallets.map((w, i) => {

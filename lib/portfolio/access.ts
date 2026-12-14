@@ -1,5 +1,4 @@
 import "server-only";
-import { connection } from "next/server";
 import { auth } from "@/auth";
 
 /**
@@ -10,7 +9,6 @@ import { auth } from "@/auth";
  * "production" (always the case on Vercel and in `next build`/`next start`).
  */
 export async function isOwner(): Promise<boolean> {
-  await connection(); // request-time only; never evaluated during prerender
   if (
     process.env.NODE_ENV === "development" &&
     process.env.PORTFOLIO_DEV_BYPASS === "1"

@@ -26,9 +26,11 @@ function fmtTick(t: number, range: Range) {
 export default function ValueChart({
   history,
   range,
+  basePath,
 }: {
   history: SeriesPoint[];
   range: Range;
+  basePath: string;
 }) {
   const first = history[0]?.v;
   const last = history[history.length - 1]?.v;
@@ -49,7 +51,7 @@ export default function ValueChart({
           {RANGES.map((r) => (
             <Link
               key={r}
-              href={`/portfolio?range=${r}`}
+              href={`${basePath}?range=${r}`}
               scroll={false}
               aria-current={r === range ? "page" : undefined}
               className={`px-3 py-1 text-xs font-mono rounded-md transition-colors ${

@@ -1,129 +1,144 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { signOut } from "@/auth";
 import { isOwner } from "@/lib/portfolio/access";
 import { getPortfolio } from "@/lib/portfolio";
+import { getCash } from "@/lib/portfolio/cash";
+import { cryptoTotals } from "@/lib/portfolio/totals";
 import { fmtUsd } from "@/lib/portfolio/format";
-import { isRange } from "@/lib/portfolio/types";
-import AllocationCard from "./_components/AllocationCard";
-import DefiPositions from "./_components/DefiPositions";
+import ClassAllocation from "./_components/ClassAllocation";
 import Delta from "./_components/Delta";
-import HoldingsTable from "./_components/HoldingsTable";
-import ValueChart from "./_components/ValueChart";
+import { DemoNotice, FailedSources, UpdatedAt } from "./_components/Notices";
+import Tile from "./_components/Tile";
 
-export const metadata: Metadata = {
-  title: "Portfolio",
-  robots: { index: false, follow: false, nocache: true },
-};
+export const metadata: Metadata = { title: "Portfolio" };
 
-function Tile({ label, children, sub }: { label: string; children: React.ReactNode; sub?: React.ReactNode }) {
+function SectionCard({
+  title,
+  href,
+  children,
+}: {
+  title: string;
+  href?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="p-5 rounded-2xl bg-surface border border-foreground/5">
-      <div className="text-xs font-mono text-muted uppercase tracking-wider mb-2">{label}</div>
-      <div className="text-2xl font-bold tabular-nums">{children}</div>
-      {sub && <div className="text-sm mt-1">{sub}</div>}
-    </div>
+    <section className="p-6 rounded-2xl bg-surface border border-foreground/5 flex flex-col">
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-sm font-mono text-muted uppercase tracking-wider">{title}</h2>
+        {href && (
+          <Link href={href} className="text-xs font-mono text-accent hover:underline">
+            View →
+          </Link>
+        )}
+      </div>
+      {children}
+    </section>
   );
 }
 
-export default async function PortfolioPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ range?: string }>;
-}) {
-  // Always render per request — this page must never be prerendered/static.
-  await connection();
-  // Second line of defence after proxy.ts — checked right next to the data.
+export default async function OverviewPage() {
+  await connection(); // always per request, never prerendered
   if (!(await isOwner())) notFound();
 
-  const { range: rawRange } = await searchParams;
-  const range = isRange(rawRange) ? rawRange : "1m";
-  const p = await getPortfolio(range);
+  const crypto = await getPortfolio("1d", { history: false });
+  const cash = await getCash();
+  const c = cryptoTotals(crypto.holdings);
+  const stocksValue: number | null = null; // Schwab not connected yet
 
-  const assets = p.holdings.reduce((a, h) => a + Math.max(h.value, 0), 0);
-  const debt = p.holdings.reduce((a, h) => a + Math.min(h.value, 0), 0);
-  const net = assets + debt;
-  const deployed = p.holdings
-    .filter((h) => h.kind !== "wallet" && h.value > 0)
-    .reduce((a, h) => a + h.value, 0);
-  const change24h = p.holdings.reduce((a, h) => a + (h.change24hAbs ?? 0), 0);
-  const change24hPct = net - change24h !== 0 ? (change24h / Math.abs(net - change24h)) * 100 : null;
-  const failed = p.sources.filter((s) => !s.ok);
+  const netWorth = c.net + cash.totalUsd + (stocksValue ?? 0);
+  const prevNet = netWorth - c.change24h;
+  const changePct = prevNet !== 0 ? (c.change24h / Math.abs(prevNet)) * 100 : null;
+  const topCrypto = crypto.holdings.filter((h) => h.value > 0).slice(0, 5);
 
   return (
-    <div className="pt-28 pb-24 px-6">
-      <div className="max-w-6xl mx-auto space-y-6">
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <span className="text-sm font-mono text-accent tracking-wider uppercase block mb-2">Private</span>
-            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">Portfolio</h1>
-            <p className="text-sm text-muted mt-1">
-              Updated {new Date(p.updatedAt).toLocaleString("en-AU", { timeZone: "Australia/Melbourne" })} · data cached up to 5 min
-            </p>
-          </div>
-          <form
-            action={async () => {
-              "use server";
-              await signOut({ redirectTo: "/" });
-            }}
-          >
-            <button className="text-xs font-mono px-3 py-1.5 rounded-md border border-foreground/10 text-muted hover:text-foreground hover:border-foreground/30 transition-colors">
-              Sign out
-            </button>
-          </form>
-        </header>
+    <>
+      <UpdatedAt at={crypto.updatedAt} />
+      {crypto.demo && (
+        <DemoNotice what="Crypto numbers are placeholders until your API keys and wallets are set." />
+      )}
+      <FailedSources sources={crypto.sources} />
+      {cash.error && (
+        <div role="alert" className="px-4 py-3 rounded-xl border border-loss/40 bg-loss/10 text-sm">
+          <strong>⚠ Cash:</strong> {cash.error} — some balances are excluded from totals.
+        </div>
+      )}
 
-        {p.demo && (
-          <div role="status" className="px-4 py-3 rounded-xl border border-accent/30 bg-accent/10 text-sm">
-            <strong>Demo data.</strong> These are placeholder numbers. Add your API keys and wallets to
-            the environment variables to see real holdings.
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <Tile label="Net worth" sub={<Delta abs={c.change24h} pct={changePct} />}>
+          {fmtUsd(netWorth)}
+        </Tile>
+        <Tile label="Crypto">{fmtUsd(c.net)}</Tile>
+        <Tile label="Stocks" sub={<span className="text-muted">Not connected</span>}>
+          <span className="text-muted">—</span>
+        </Tile>
+        <Tile label="Cash" sub={<span className="text-muted">{cash.accounts.length} accounts</span>}>
+          {fmtUsd(cash.totalUsd)}
+        </Tile>
+      </div>
+
+      <ClassAllocation
+        slices={[
+          { key: "crypto", label: "Crypto", value: c.net, color: "var(--series-1)" },
+          { key: "stocks", label: "Stocks", value: stocksValue, color: "var(--series-2)" },
+          { key: "cash", label: "Cash", value: cash.totalUsd, color: "var(--series-3)" },
+        ]}
+      />
+
+      <div className="grid lg:grid-cols-3 gap-6">
+        <SectionCard title="Crypto" href="/portfolio/crypto">
+          <div className="text-2xl font-bold tabular-nums">{fmtUsd(c.net)}</div>
+          <div className="text-sm mb-4">
+            <Delta abs={c.change24h} pct={c.change24hPct} /> <span className="text-muted">24h</span>
           </div>
-        )}
-        {failed.length > 0 && (
-          <div role="alert" className="px-4 py-3 rounded-xl border border-loss/40 bg-loss/10 text-sm">
-            <strong>⚠ Some sources failed, so totals are incomplete:</strong>
-            <ul className="mt-1 list-disc list-inside text-muted">
-              {failed.map((s) => (
-                <li key={s.label}>
-                  {s.label}: {s.message}
+          <ul className="space-y-2 text-sm">
+            {topCrypto.map((h) => (
+              <li key={h.id} className="flex justify-between gap-3">
+                <span className="truncate">
+                  {h.symbol} <span className="text-muted">· {h.walletLabel}</span>
+                </span>
+                <span className="tabular-nums">{fmtUsd(h.value)}</span>
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+
+        <SectionCard title="Stocks" href="/portfolio/stocks">
+          <div className="flex-1 flex flex-col justify-center text-center py-6 rounded-xl border border-dashed border-foreground/15">
+            <p className="font-semibold">Coming soon</p>
+            <p className="text-sm text-muted mt-1">Schwab API access pending</p>
+          </div>
+        </SectionCard>
+
+        <SectionCard title="Cash" href="/portfolio/cash">
+          {cash.accounts.length === 0 ? (
+            <p className="text-sm text-muted">
+              No cash accounts yet.{" "}
+              <Link href="/portfolio/cash" className="text-accent hover:underline">Add one →</Link>
+            </p>
+          ) : (
+            <ul className="space-y-3 text-sm">
+              {cash.accounts.map((a) => (
+                <li key={a.id} className="flex justify-between gap-3">
+                  <span className="truncate">
+                    {a.bank}
+                    {a.name && <span className="text-muted"> · {a.name}</span>}
+                  </span>
+                  <span className="text-right tabular-nums">
+                    {a.amount.toLocaleString("en-US", { style: "currency", currency: a.currency, currencyDisplay: "code" })}
+                    {a.currency !== "USD" && (
+                      <span className="block text-xs text-muted">
+                        {a.valueUsd != null ? `≈ ${fmtUsd(a.valueUsd)}` : "no FX rate"}
+                      </span>
+                    )}
+                  </span>
                 </li>
               ))}
             </ul>
-          </div>
-        )}
-
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <Tile label="Net worth" sub={<Delta abs={change24h} pct={change24hPct} />}>
-            {fmtUsd(net)}
-          </Tile>
-          <Tile label="Assets">{fmtUsd(assets)}</Tile>
-          <Tile label="In DeFi" sub={<span className="text-muted">{assets > 0 ? ((deployed / assets) * 100).toFixed(1) : "0"}% of assets</span>}>
-            {fmtUsd(deployed)}
-          </Tile>
-          <Tile label="Debt">
-            <span className={debt < 0 ? "text-loss" : ""}>{fmtUsd(debt)}</span>
-          </Tile>
-        </div>
-
-        <ValueChart history={p.history} range={range} />
-
-        <div className="grid lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2">
-            <AllocationCard holdings={p.holdings} />
-          </div>
-          <section className="p-6 rounded-2xl bg-surface border border-foreground/5 border-dashed flex flex-col justify-center">
-            <h2 className="text-sm font-mono text-muted uppercase tracking-wider mb-2">Stocks · Schwab</h2>
-            <p className="text-xl font-semibold">Coming soon</p>
-            <p className="text-sm text-muted mt-2">
-              Brokerage holdings will appear here once API access is set up.
-            </p>
-          </section>
-        </div>
-
-        <DefiPositions holdings={p.holdings} />
-        <HoldingsTable holdings={p.holdings} />
+          )}
+        </SectionCard>
       </div>
-    </div>
+    </>
   );
 }

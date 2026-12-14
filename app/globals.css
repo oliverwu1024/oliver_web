@@ -10,6 +10,9 @@
   --muted: #71717a;
   --gain: #53c556;
   --loss: #eb6263;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
 }
 
 [data-theme="light"] {
@@ -22,6 +25,9 @@
   --muted: #64748b;
   --gain: #006c10;
   --loss: #c62f30;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
 }
 
 @theme inline {

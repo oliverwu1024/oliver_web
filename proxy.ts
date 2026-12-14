@@ -13,6 +13,12 @@ const devBypass =
 
 export const proxy = auth((req) => {
   if (devBypass || req.auth?.user?.githubId) return NextResponse.next();
+  // Server Action POSTs get a bare 404. Rewriting them to the not-found page
+  // makes Next forward the action back to its owning page (through this proxy
+  // again), which never resolves.
+  if (req.headers.has("next-action")) {
+    return new NextResponse("Not Found", { status: 404 });
+  }
   return NextResponse.rewrite(new URL("/__not-found", req.url), {
     status: 404,
   });
