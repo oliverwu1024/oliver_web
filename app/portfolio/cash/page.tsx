@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { isOwner } from "@/lib/portfolio/access";
 import { getCash } from "@/lib/portfolio/cash";
+import { storageEnvNames } from "@/lib/portfolio/cash-store";
 import { fmtPct, fmtUsd } from "@/lib/portfolio/format";
 import Tile from "../_components/Tile";
 import CashManager from "./CashManager";
@@ -57,11 +58,15 @@ export default async function CashPage() {
     <>
       {cash.storage === null && (
         <div role="alert" className="px-4 py-3 rounded-xl border border-loss/40 bg-loss/10 text-sm">
-          <strong>⚠ Storage not configured.</strong> Connect Upstash Redis in Vercel (or set
-          UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN) to save cash accounts.
+          <strong>⚠ Storage not configured.</strong> Connect Upstash Redis to this project&apos;s
+          Production environment in Vercel, then redeploy.
+          <div className="mt-1 text-muted">
+            Storage-related env var names found:{" "}
+            <code className="font-mono">{storageEnvNames().join(", ") || "none"}</code>
+          </div>
         </div>
       )}
-      {cash.error && (
+      {cash.storage !== null && cash.error && (
         <div role="alert" className="px-4 py-3 rounded-xl border border-loss/40 bg-loss/10 text-sm">
           <strong>⚠</strong> {cash.error}
         </div>

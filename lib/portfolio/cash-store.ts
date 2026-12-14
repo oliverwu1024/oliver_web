@@ -40,11 +40,39 @@ function decrypt(blob: string): string {
   return Buffer.concat([decipher.update(Buffer.from(data, "base64")), decipher.final()]).toString("utf8");
 }
 
+/**
+ * Finds the Upstash REST credentials. Vercel's integration may add a custom
+ * prefix (e.g. STORAGE_KV_REST_API_URL), so match on the suffix and pair each
+ * URL with the token that shares its prefix.
+ */
+function redisCredentials(): { url: string; token: string } | null {
+  const env = process.env;
+  const pairs: [string, string][] = [
+    ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"],
+    ["KV_REST_API_URL", "KV_REST_API_TOKEN"],
+  ];
+  for (const [urlSuffix, tokenSuffix] of pairs) {
+    for (const key of Object.keys(env)) {
+      if (!key.endsWith(urlSuffix)) continue;
+      const prefix = key.slice(0, key.length - urlSuffix.length);
+      const url = env[key];
+      const token = env[prefix + tokenSuffix];
+      if (url && token) return { url, token };
+    }
+  }
+  return null;
+}
+
+/** Names (never values) of env vars that look storage-related — for diagnostics. */
+export function storageEnvNames(): string[] {
+  return Object.keys(process.env)
+    .filter((k) => /(KV|REDIS|UPSTASH)/i.test(k))
+    .sort();
+}
+
 function redis(): Redis | null {
-  // Accept both Upstash's own names and the ones Vercel's integration injects.
-  const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
-  return url && token ? new Redis({ url, token }) : null;
+  const creds = redisCredentials();
+  return creds ? new Redis(creds) : null;
 }
 
 type Backend = "redis" | "file";
