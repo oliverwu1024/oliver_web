@@ -7,6 +7,9 @@ import { getSolanaHoldings } from "./solana";
 import { getBtcPrice, getBtcPriceHistory } from "./prices";
 import type { Holding, Portfolio, Range, SeriesPoint, SourceStatus } from "./types";
 
+// Built locally from the xpub, so no upstream icon — use CoinGecko's (allowlisted in the icon proxy).
+const BTC_ICON = "https://assets.coingecko.com/coins/images/1/small/bitcoin.png";
+
 interface SourceResult {
   holdings: Holding[];
   history: SeriesPoint[];
@@ -95,6 +98,7 @@ export async function getPortfolio(
             id: `btc:${w.label}`,
             symbol: "BTC",
             name: "Bitcoin",
+            iconUrl: BTC_ICON,
             chain: "bitcoin",
             walletLabel: w.label,
             kind: "wallet",
