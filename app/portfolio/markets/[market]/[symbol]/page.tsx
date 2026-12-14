@@ -6,6 +6,7 @@ import { isOwner } from "@/lib/portfolio/access";
 import { fmtPct, fmtPrice } from "@/lib/portfolio/format";
 import { getCandles, type CandleResult } from "@/lib/market/candles";
 import { technicals } from "@/lib/market/technicals";
+import { LABEL_TEXT, radar } from "@/lib/analysis/radar";
 import {
   CHART_RANGE_LABEL,
   CHART_RANGES,
@@ -20,7 +21,7 @@ import {
   type ChartRange,
   type Interval,
 } from "@/lib/market/types";
-import PriceChart from "../../../_components/PriceChart";
+import PriceChart, { type ChartLine } from "../../../_components/PriceChart";
 import Tile from "../../../_components/Tile";
 import TickerSearch from "../../TickerSearch";
 
@@ -67,6 +68,9 @@ export default async function SymbolPage({
     interval === "1d" ? chart : dailyRes.status === "fulfilled" ? dailyRes.value : null;
   const error = chartRes.status === "rejected" ? errMessage(chartRes.reason) : null;
   const t = daily ? technicals(daily.candles, "1d") : null;
+  const dip = daily ? radar(daily.candles) : null;
+  const buyLines: ChartLine[] =
+    dip?.levels.map((l) => ({ price: l.price, label: `Buy · ${l.sources[0]}`, color: "gain" as const })) ?? [];
 
   const from = rangeStart(range);
   const inRange = chart ? chart.candles.filter((c) => from == null || c.t >= from) : [];
@@ -102,6 +106,15 @@ export default async function SymbolPage({
                 <span className={`text-sm ${signedPctClass(rangeChange)}`}>
                   {fmtPct(rangeChange, true)} {range === "max" ? "all time" : CHART_RANGE_LABEL[range]}
                 </span>
+              )}
+              {dip && (
+                <Link
+                  href="/portfolio/insights"
+                  className="ml-3 text-xs px-2 py-0.5 rounded-full border border-accent/30 bg-accent/10 text-accent align-middle"
+                  title="Buy radar dip score (0–100)"
+                >
+                  Dip {dip.score} · {LABEL_TEXT[dip.label]}
+                </Link>
               )}
             </div>
           )}
@@ -171,10 +184,10 @@ export default async function SymbolPage({
 
       {chart && (
         <section className="p-4 sm:p-6 rounded-2xl bg-surface border border-foreground/5">
-          <PriceChart candles={chart.candles} interval={interval} visibleFrom={from} />
+          <PriceChart candles={chart.candles} interval={interval} visibleFrom={from} lines={buyLines} />
           <p className="mt-3 text-[11px] text-muted">
-            {INTERVAL_LABEL[interval]} bars from {chart.source}. Scroll or drag for earlier history. Not financial
-            advice.
+            {INTERVAL_LABEL[interval]} bars from {chart.source}. Green &ldquo;Buy&rdquo; lines are the radar&apos;s
+            suggested limit levels. Scroll or drag for earlier history. Not financial advice.
           </p>
         </section>
       )}

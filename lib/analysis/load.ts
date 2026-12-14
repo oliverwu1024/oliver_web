@@ -1,0 +1,142 @@
+import "server-only";
+import { getPortfolio } from "@/lib/portfolio";
+import { getCash } from "@/lib/portfolio/cash";
+import { loadSnapshots } from "@/lib/portfolio/snapshots";
+import { getCandles } from "@/lib/market/candles";
+import { chartSymbol, isStablecoin } from "@/lib/market/symbols";
+import type { Candle } from "@/lib/market/types";
+import { CASH_KEY, type AllocationPosition, type Targets } from "./allocation";
+import { radar, type RadarResult } from "./radar";
+import { riskReport, type RiskReport } from "./risk";
+import { loadTargets } from "./targets-store";
+
+/**
+ * Everything the Insights page (and later the AI briefs and alerts) needs,
+ * computed from live holdings + cash + daily candles. Positions are grouped
+ * by the asset they track (WETH and stETH count as ETH); stablecoins and
+ * cash accounts are one CASH position. Debt is reported, not netted.
+ */
+
+export interface RadarRow extends RadarResult {
+  key: string;
+  name: string;
+  iconUrl?: string;
+  valueUsd: number;
+  held: boolean;
+}
+
+export interface InsightsData {
+  positions: AllocationPosition[];
+  radar: RadarRow[];
+  radarErrors: { key: string; message: string }[];
+  risk: RiskReport;
+  targets: Targets;
+  totalUsd: number; // gross assets incl. cash
+  cashUsd: number; // cash accounts + stablecoins
+  debtUsd: number; // ≤ 0
+  netWorthVsPeakPct: number | null;
+  sourcesFailing: string[];
+  demo: boolean;
+}
+
+const MIN_VALUE_USD = 10;
+
+/** Run `fn` over items with at most `limit` in flight (Coinbase allows ~10 req/s; each asset is 4 requests). */
+async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
+  const out: PromiseSettledResult<R>[] = new Array(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const i = next++;
+      try {
+        out[i] = { status: "fulfilled", value: await fn(items[i]) };
+      } catch (reason) {
+        out[i] = { status: "rejected", reason };
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+export async function loadInsights(): Promise<InsightsData> {
+  const [crypto, cash, targets, snapshots] = await Promise.all([
+    getPortfolio("1d", { history: false }),
+    getCash(),
+    loadTargets().catch(() => ({}) as Targets),
+    loadSnapshots().catch(() => []),
+  ]);
+
+  const value = new Map<string, number>();
+  const meta = new Map<string, { name: string; iconUrl?: string }>();
+  let stables = 0;
+  let debtUsd = 0;
+  for (const h of crypto.holdings) {
+    if (h.kind === "loan" || h.value < 0) {
+      debtUsd += Math.min(h.value, 0);
+      continue;
+    }
+    if (isStablecoin(h.symbol)) {
+      stables += h.value;
+      continue;
+    }
+    const key = chartSymbol(h.symbol);
+    if (!key) continue;
+    value.set(key, (value.get(key) ?? 0) + h.value);
+    if (h.symbol.toUpperCase() === key || !meta.has(key)) meta.set(key, { name: h.name, iconUrl: h.iconUrl });
+  }
+  const cashUsd = cash.totalUsd + stables;
+
+  // Score everything held (above dust) plus every targeted asset not yet held.
+  const scored = [...value.entries()].filter(([, v]) => v >= MIN_VALUE_USD).map(([k]) => k);
+  for (const k of Object.keys(targets)) if (k !== CASH_KEY && !scored.includes(k)) scored.push(k);
+
+  const fetched = await mapLimit(scored, 2, (k) => getCandles("crypto", k, "1d"));
+  const candles = new Map<string, Candle[]>();
+  const radarErrors: InsightsData["radarErrors"] = [];
+  const rows: RadarRow[] = [];
+  fetched.forEach((r, i) => {
+    const key = scored[i];
+    if (r.status === "rejected") {
+      radarErrors.push({ key, message: r.reason instanceof Error ? r.reason.message : "No price data" });
+      return;
+    }
+    candles.set(key, r.value.candles);
+    const res = radar(r.value.candles);
+    if (!res) {
+      radarErrors.push({ key, message: "Not enough price history" });
+      return;
+    }
+    const v = value.get(key) ?? 0;
+    rows.push({ ...res, key, name: meta.get(key)?.name ?? key, iconUrl: meta.get(key)?.iconUrl, valueUsd: v, held: v >= MIN_VALUE_USD });
+  });
+  rows.sort((a, b) => b.score - a.score);
+
+  const scoreOf = new Map(rows.map((r) => [r.key, r.score]));
+  const positions: AllocationPosition[] = [...value.entries()]
+    .filter(([, v]) => v > 0)
+    .map(([key, v]) => ({ key, valueUsd: v, dipScore: scoreOf.get(key) ?? null }));
+  if (cashUsd > 0) positions.push({ key: CASH_KEY, valueUsd: cashUsd });
+
+  const risk = riskReport(
+    positions.map((p) => ({ key: p.key, valueUsd: p.valueUsd, daily: candles.get(p.key) })),
+  );
+
+  const totals = snapshots.filter((s) => !s.partial).map((s) => s.total);
+  const peak = totals.length ? Math.max(...totals) : null;
+  const latest = totals.length ? totals[totals.length - 1] : null;
+
+  return {
+    positions,
+    radar: rows,
+    radarErrors,
+    risk,
+    targets,
+    totalUsd: positions.reduce((a, p) => a + p.valueUsd, 0),
+    cashUsd,
+    debtUsd,
+    netWorthVsPeakPct: peak && latest != null ? ((latest - peak) / peak) * 100 : null,
+    sourcesFailing: crypto.sources.filter((s) => !s.ok).map((s) => s.label),
+    demo: crypto.demo,
+  };
+}
