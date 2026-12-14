@@ -3,6 +3,7 @@ import { getConfig } from "./config";
 import { getDemoPortfolio } from "./demo";
 import { getZerionHistory, getZerionHoldings } from "./zerion";
 import { getBtcBalance } from "./bitcoin";
+import { getSolanaHoldings } from "./solana";
 import { getBtcPrice, getBtcPriceHistory } from "./prices";
 import type { Holding, Portfolio, Range, SeriesPoint, SourceStatus } from "./types";
 
@@ -53,7 +54,7 @@ export async function getPortfolio(
 
   if (cfg.zerionKey) {
     const key = cfg.zerionKey;
-    for (const w of [...cfg.evmWallets, ...cfg.solanaWallets]) {
+    for (const w of cfg.evmWallets) {
       tasks.push({
         label: w.label,
         sequential: true,
@@ -66,6 +67,13 @@ export async function getPortfolio(
         },
       });
     }
+  }
+
+  for (const w of cfg.solanaWallets) {
+    tasks.push({
+      label: w.label,
+      run: async () => ({ holdings: await getSolanaHoldings(w), history: [] }),
+    });
   }
 
   if (cfg.btcWallets.length > 0) {

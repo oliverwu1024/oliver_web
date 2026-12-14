@@ -43,15 +43,31 @@ function encodeAddress(pubHash: Uint8Array, type: ScriptType): string {
   }
 }
 
-function parseExtendedKey(key: string) {
-  const prefix = key.slice(0, 4);
-  if (/^[xyz]prv$/.test(prefix)) {
+/**
+ * Accepts a bare extended public key (xpub/ypub/zpub) or an output descriptor
+ * as exported by BlueWallet and others, e.g. wpkh([fp/84'/0'/0']xpub.../0/*)#chk.
+ * For descriptors the script type comes from the wrapper (wpkh = native
+ * segwit, sh(wpkh) = nested segwit, pkh = legacy), not the key prefix.
+ */
+function parseExtendedKey(input: string) {
+  const raw = input.trim();
+  if (/[xyzt]prv[1-9A-HJ-NP-Za-km-z]{20,}/.test(raw)) {
     // Refuse outright: private keys must never be configured here.
     throw new Error("BTC_XPUB contains a PRIVATE key — remove it immediately");
   }
-  const fmt = FORMATS[prefix];
-  if (!fmt) throw new Error(`Unsupported extended key type "${prefix}"`);
-  return { node: HDKey.fromExtendedKey(key, fmt.versions), type: fmt.type };
+  const match = raw.match(/([xyz]pub[1-9A-HJ-NP-Za-km-z]{100,})/);
+  if (!match) throw new Error("BTC_XPUB has no recognisable xpub/ypub/zpub");
+  const key = match[1];
+  const fmt = FORMATS[key.slice(0, 4)];
+
+  let type: ScriptType = fmt.type;
+  const lower = raw.toLowerCase();
+  if (lower.startsWith("sh(wpkh(")) type = "p2sh-p2wpkh";
+  else if (lower.startsWith("wpkh(")) type = "p2wpkh";
+  else if (lower.startsWith("pkh(")) type = "p2pkh";
+  else if (/^[a-z]+\(/.test(lower)) throw new Error("Unsupported descriptor type (use a single-sig wallet)");
+
+  return { node: HDKey.fromExtendedKey(key, fmt.versions), type };
 }
 
 interface AddressStats {
