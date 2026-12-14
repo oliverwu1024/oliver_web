@@ -9,20 +9,43 @@ export interface CashSummary {
   error?: string;
 }
 
-/** USD per 1 unit of each currency, from the ECB via frankfurter (no key). */
+/**
+ * USD per 1 unit of each currency.
+ * Primary: ECB reference rates via frankfurter.dev (no key).
+ * Fallback for currencies the ECB doesn't publish (e.g. TWD):
+ * ExchangeRate-API's open endpoint (no key, daily; attribution required).
+ */
 async function usdRates(currencies: string[]): Promise<Record<string, number>> {
-  const need = currencies.filter((c) => c !== "USD");
-  if (need.length === 0) return { USD: 1 };
-  const res = await fetch(
-    `https://api.frankfurter.dev/v1/latest?base=USD&symbols=${need.join(",")}`,
-    { next: { revalidate: 3600 } },
-  );
-  if (!res.ok) throw new Error(`FX rates unavailable (${res.status})`);
-  const body = (await res.json()) as { rates?: Record<string, number> };
   const out: Record<string, number> = { USD: 1 };
-  for (const [cur, perUsd] of Object.entries(body.rates ?? {})) {
-    if (perUsd > 0) out[cur] = 1 / perUsd;
+  const need = currencies.filter((c) => c !== "USD");
+  if (need.length === 0) return out;
+
+  const ecbRes = await fetch("https://api.frankfurter.dev/v1/latest?base=USD", {
+    next: { revalidate: 3600 },
+  }).catch(() => null);
+  if (ecbRes?.ok) {
+    const body = (await ecbRes.json()) as { rates?: Record<string, number> };
+    for (const [cur, perUsd] of Object.entries(body.rates ?? {})) {
+      if (perUsd > 0) out[cur] = 1 / perUsd;
+    }
   }
+
+  if (need.some((c) => out[c] == null)) {
+    const res = await fetch("https://open.er-api.com/v6/latest/USD", {
+      next: { revalidate: 3600 },
+    }).catch(() => null);
+    if (res?.ok) {
+      const body = (await res.json()) as { result?: string; rates?: Record<string, number> };
+      if (body.result === "success") {
+        for (const c of need) {
+          const perUsd = body.rates?.[c];
+          if (out[c] == null && perUsd && perUsd > 0) out[c] = 1 / perUsd;
+        }
+      }
+    }
+  }
+
+  if (need.every((c) => out[c] == null)) throw new Error("FX rates unavailable");
   return out;
 }
 

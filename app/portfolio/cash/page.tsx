@@ -96,7 +96,13 @@ export default async function CashPage() {
 
       <CashManager accounts={cash.accounts} totalUsd={cash.totalUsd} />
       <p className="text-xs text-muted">
-        Balances are encrypted (AES-256-GCM) before being stored. Non-USD amounts are converted with daily ECB rates.
+        Balances are encrypted (AES-256-GCM) before being stored. Non-USD amounts are converted with daily
+        European Central Bank reference rates (via frankfurter.dev); currencies the ECB doesn&apos;t publish, such
+        as TWD, use{" "}
+        <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">
+          Rates By Exchange Rate API
+        </a>
+        .
       </p>
     </>
   );
