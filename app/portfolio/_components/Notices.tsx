@@ -28,7 +28,7 @@ export function FailedSources({ sources }: { sources: SourceStatus[] }) {
 export function UpdatedAt({ at }: { at: number }) {
   return (
     <p className="text-sm text-muted">
-      Updated {new Date(at).toLocaleString("en-AU", { timeZone: "Australia/Melbourne" })} · data cached up to 5 min
+      Updated {new Date(at).toLocaleString("en-AU", { timeZone: "Australia/Melbourne" })} · data cached up to 15 min
     </p>
   );
 }

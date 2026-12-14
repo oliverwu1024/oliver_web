@@ -47,18 +47,21 @@ export async function getPortfolio(
 ): Promise<Portfolio> {
   const withHistory = opts.history ?? true;
   const cfg = getConfig();
-  const tasks: { label: string; run: () => Promise<SourceResult> }[] = [];
+  // Zerion tasks run one at a time (free-plan rate limits); others in parallel.
+  type Task = { label: string; run: () => Promise<SourceResult>; sequential?: boolean };
+  const tasks: Task[] = [];
 
   if (cfg.zerionKey) {
     const key = cfg.zerionKey;
     for (const w of [...cfg.evmWallets, ...cfg.solanaWallets]) {
       tasks.push({
         label: w.label,
+        sequential: true,
         run: async () => {
-          const [holdings, history] = await Promise.all([
-            getZerionHoldings(w, key),
-            withHistory ? getZerionHistory(w, key, range).catch(() => []) : [],
-          ]);
+          const holdings = await getZerionHoldings(w, key);
+          const history = withHistory
+            ? await getZerionHistory(w, key, range).catch(() => [])
+            : [];
           return { holdings, history };
         },
       });
@@ -103,7 +106,23 @@ export async function getPortfolio(
 
   if (tasks.length === 0) return getDemoPortfolio(range);
 
-  const settled = await Promise.allSettled(tasks.map((t) => t.run()));
+  const settle = (p: Promise<SourceResult>) =>
+    p.then(
+      (value): PromiseSettledResult<SourceResult> => ({ status: "fulfilled", value }),
+      (reason): PromiseSettledResult<SourceResult> => ({ status: "rejected", reason }),
+    );
+  const results = new Map<Task, Promise<PromiseSettledResult<SourceResult>>>();
+  for (const t of tasks) if (!t.sequential) results.set(t, settle(t.run()));
+  const sequentialDone = (async () => {
+    for (const t of tasks) {
+      if (!t.sequential) continue;
+      const r = settle(t.run());
+      results.set(t, r);
+      await r;
+    }
+  })();
+  await sequentialDone;
+  const settled = await Promise.all(tasks.map((t) => results.get(t)!));
   const holdings: Holding[] = [];
   const histories: SeriesPoint[][] = [];
   const sources: SourceStatus[] = settled.map((r, i) => {

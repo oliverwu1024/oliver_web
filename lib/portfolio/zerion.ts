@@ -1,8 +1,15 @@
 import "server-only";
-import { REVALIDATE_SECONDS, type LabeledWallet } from "./config";
+import type { LabeledWallet } from "./config";
 import type { Holding, PositionKind, Range, SeriesPoint } from "./types";
 
 const BASE = "https://api.zerion.io/v1";
+
+/**
+ * Zerion's free plan allows ~300 requests/day, so cache responses for 15 min
+ * (balances barely move minute to minute) and retry once on rate limiting.
+ */
+const ZERION_REVALIDATE_SECONDS = 900;
+const RETRY_DELAY_MS = 1500;
 
 const CHART_PERIOD: Record<Range, string> = {
   "1d": "day",
@@ -20,10 +27,15 @@ function headers(key: string): HeadersInit {
 }
 
 async function zerionGet<T>(url: string, key: string): Promise<T> {
-  const res = await fetch(url, {
-    headers: headers(key),
-    next: { revalidate: REVALIDATE_SECONDS },
-  });
+  const init = { headers: headers(key), next: { revalidate: ZERION_REVALIDATE_SECONDS } };
+  let res = await fetch(url, init);
+  if (res.status === 429) {
+    await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+    res = await fetch(url, init);
+  }
+  if (res.status === 429) {
+    throw new Error("Zerion rate limit reached (free plan: ~300 requests/day) — try again later");
+  }
   if (!res.ok) {
     // Deliberately omit the URL (it contains the wallet address).
     throw new Error(`Zerion responded ${res.status}`);
