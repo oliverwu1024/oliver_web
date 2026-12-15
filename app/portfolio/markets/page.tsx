@@ -6,14 +6,19 @@ import { isOwner } from "@/lib/portfolio/access";
 import { getPortfolio } from "@/lib/portfolio";
 import { getDisplayFx } from "@/lib/portfolio/fx";
 import { fmtMoney, fmtPct, fmtPrice } from "@/lib/portfolio/format";
+import { loadWatchlist } from "@/lib/journal/store";
+import { LABEL_TEXT, radar } from "@/lib/analysis/radar";
+import { getDailyCandles } from "@/lib/market/daily";
 import { chartSymbol } from "@/lib/market/symbols";
 import { isMarket, type Market } from "@/lib/market/types";
 import TokenIcon from "../_components/TokenIcon";
+import { unwatch } from "../journal/actions";
 import TickerSearch from "./TickerSearch";
+import WatchForm from "./WatchForm";
 
 export const metadata: Metadata = { title: "Markets · Portfolio" };
 
-/** Shortcuts until Schwab positions and the watchlist exist. No prices, to spare the free stock-data quota. */
+/** Shortcuts until Schwab positions exist. No prices, to spare the free stock-data quota. */
 const POPULAR_STOCKS: { group: string; items: [string, string][] }[] = [
   {
     group: "Index ETFs",
@@ -83,8 +88,48 @@ export default async function MarketsPage({ searchParams }: { searchParams: Prom
         <TickerSearch key={tab} market={tab} />
       </section>
 
+      <Watchlist market={tab} />
       {tab === "crypto" ? <CryptoList /> : <StockList />}
     </>
+  );
+}
+
+async function Watchlist({ market }: { market: Market }) {
+  const list = (await loadWatchlist()).filter((w) => w.market === market);
+  const rows = await Promise.all(
+    list.map(async (w) => {
+      const c = await getDailyCandles(market, w.symbol).catch(() => null);
+      return { symbol: w.symbol, price: c?.candles[c.candles.length - 1]?.c ?? null, dip: c ? radar(c.candles) : null };
+    }),
+  );
+  return (
+    <section className="rounded-2xl bg-surface border border-foreground/5 overflow-hidden">
+      <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-mono text-muted uppercase tracking-wider">Watchlist</h2>
+          <p className="text-xs text-muted mt-1">Included in your buy radar, alerts and briefs.</p>
+        </div>
+        <WatchForm key={list.length} market={market} />
+      </div>
+      {rows.length > 0 && (
+        <ul className="divide-y divide-foreground/5 border-t border-foreground/5">
+          {rows.map((r) => (
+            <li key={r.symbol} className="flex items-center gap-4 px-6 py-3 text-sm hover:bg-surface-2/40">
+              <Link href={`/portfolio/markets/${market}/${encodeURIComponent(r.symbol)}`} className="flex-1 flex items-center justify-between gap-4">
+                <span className="font-semibold">{r.symbol}</span>
+                <span className="text-right tabular-nums">
+                  {r.price == null ? <span className="text-muted">No price right now</span> : fmtPrice(r.price)}
+                  {r.dip && <span className="block text-xs text-muted">Dip {r.dip.score} · {LABEL_TEXT[r.dip.label]}</span>}
+                </span>
+              </Link>
+              <form action={unwatch.bind(null, market, r.symbol)}>
+                <button aria-label={`Stop watching ${r.symbol}`} className="text-xs text-muted hover:text-loss">Remove</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

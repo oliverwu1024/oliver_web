@@ -8,10 +8,14 @@ import { loadSettings } from "@/lib/alerts/store";
 import { planDeploy } from "@/lib/analysis/allocation";
 import { loadInsights } from "@/lib/analysis/load";
 import { FLAG_TEXT, LABEL_TEXT, radar } from "@/lib/analysis/radar";
-import { getCandles } from "@/lib/market/candles";
+import { cleanSymbol, costBasis, parseBuy } from "@/lib/journal/journal";
+import { latestPrices, loadBuys, loadWatchlist, putBuy, saveWatchlist } from "@/lib/journal/store";
+import { addWatch } from "@/lib/journal/watchlist";
+import { getDailyCandles } from "@/lib/market/daily";
 import { technicals } from "@/lib/market/technicals";
 import { normalizeSymbol, type Market } from "@/lib/market/types";
 import { fmtMoney, fmtPct, fmtPrice } from "@/lib/portfolio/format";
+import { melbourneDate } from "@/lib/portfolio/snapshots";
 import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
 import { ownerTelegramId, sendToOwner, setCommands, whileTyping } from "./api";
 import { sendBrief } from "./briefs";
@@ -25,6 +29,9 @@ const COMMANDS = [
   { command: "radar", description: "Dip scores and buy levels" },
   { command: "price", description: "/price BTC or /price AAPL" },
   { command: "deploy", description: "/deploy 1000 splits new money (USD)" },
+  { command: "bought", description: "/bought 0.01 BTC 45000 why I bought (USD)" },
+  { command: "journal", description: "Average cost and profit per asset" },
+  { command: "watch", description: "/watch NVDA follows it, /unwatch stops" },
   { command: "networth", description: "Net worth and recent change" },
   { command: "alerts", description: "What I'm watching" },
   { command: "new", description: "Start a fresh conversation" },
@@ -67,7 +74,7 @@ async function priceText(args: string[]): Promise<string> {
   const symbol = raw.includes("%") ? null : normalizeSymbol(raw);
   if (!symbol) return "Try /price BTC, /price AAPL or /price stock COIN";
   for (const market of explicit ? [explicit] : (["crypto", "stock"] as const)) {
-    const c = await getCandles(market, symbol, "1d").catch(() => null);
+    const c = await getDailyCandles(market, symbol).catch(() => null);
     const t = c && technicals(c.candles, "1d");
     if (!c || !t) continue;
     const dip = radar(c.candles);
@@ -109,11 +116,70 @@ async function networthText(): Promise<string> {
     .join("\n");
 }
 
+/** Splits "stock" / "crypto" out of the arguments; otherwise finds which market knows the ticker. */
+async function findMarket(args: string[]): Promise<{ market: Market; rest: string[] } | null> {
+  const explicit = args.find((a) => /^(stock|crypto)$/i.test(a))?.toLowerCase() as Market | undefined;
+  const rest = args.filter((a) => !/^(stock|crypto)$/i.test(a));
+  if (explicit) return { market: explicit, rest };
+  const symbol = rest[0] ?? "";
+  for (const market of ["crypto", "stock"] as const) {
+    const s = cleanSymbol(market, symbol);
+    if (s && (await getDailyCandles(market, s).catch(() => null))) return { market, rest };
+  }
+  return null;
+}
+
+async function boughtText(args: string[]): Promise<string> {
+  const usage = "Try /bought 0.01 BTC 45000 why I bought. The price is per unit in USD; for another currency or date, use the Journal tab.";
+  const explicit = /^(stock|crypto)$/i.test(args[0] ?? "") ? [args[0]] : [];
+  const [qty, symbol, price, ...why] = args.slice(explicit.length);
+  if (!qty || !symbol || !price) return usage;
+  const found = await findMarket([...explicit, symbol]);
+  if (!found) return `I couldn't find ${symbol.toUpperCase()}. Nothing was logged.`;
+  const today = melbourneDate();
+  const buy = parseBuy({ market: found.market, symbol, qty, price, fees: "", currency: "USD", date: today, thesis: why.join(" ") }, today);
+  if (typeof buy === "string") return `${buy} Nothing was logged.\n\n${usage}`;
+  const error = await putBuy(buy);
+  if (error) return error;
+  return `✅ Logged: ${buy.qty} ${buy.symbol} (${buy.market}) at ${fmtPrice(buy.price)}, ${fmtMoney(buy.qty * buy.price)} in total.`;
+}
+
+async function journalText(): Promise<string> {
+  const buys = await loadBuys();
+  if (!buys.length) return "Your journal is empty. Log a buy with /bought 0.01 BTC 45000 why I bought";
+  return costBasis(buys, await latestPrices(buys))
+    .map(
+      (r) =>
+        `**${r.symbol}** avg ${fmtPrice(r.avgUsd)}` +
+        (r.pnlPct == null ? " (no current price)" : `, now ${fmtPrice(r.priceUsd)}: ${fmtPct(r.pnlPct, true)} (${fmtMoney(r.pnlUsd!)})`),
+    )
+    .join("\n");
+}
+
+async function watchText(args: string[]): Promise<string> {
+  const list = await loadWatchlist();
+  if (!args.length) return list.length ? `Watching: ${list.map((w) => w.symbol).join(", ")}` : "Your watchlist is empty. Try /watch NVDA";
+  const found = await findMarket(args);
+  if (!found) return `I couldn't find ${args[0].toUpperCase()}.`;
+  const next = addWatch(list, found.market, found.rest[0] ?? "");
+  if (typeof next === "string") return next;
+  await saveWatchlist(next);
+  return `👀 Watching ${next[next.length - 1].symbol} (${found.market}). It's now in your radar, alerts and briefs.`;
+}
+
+async function unwatchText(arg = ""): Promise<string> {
+  const list = await loadWatchlist();
+  const next = list.filter((w) => w.symbol !== cleanSymbol(w.market, arg));
+  if (next.length === list.length) return `${arg.toUpperCase() || "That"} isn't on your watchlist.`;
+  await saveWatchlist(next);
+  return `Stopped watching ${arg.toUpperCase()}.`;
+}
+
 async function alertsText(): Promise<string> {
   const s = await loadSettings();
   const on = [
     s.buyZone && "an asset entering the strong buy zone",
-    s.bigDip && `BTC or ETH down ${s.majorsDipPct}% in 7 days (others ${s.othersDipPct}%)`,
+    s.bigDip && `BTC, ETH or a stock down ${s.majorsDipPct}% in 7 days (other coins ${s.othersDipPct}%)`,
     s.loan && `a DeFi loan above ${s.loanLtvPct}% of its collateral`,
     s.depeg && `a stablecoin below $${s.depegBelow}`,
     s.housekeeping && "data sources failing, or AI spend near the cap",
@@ -154,6 +220,14 @@ async function respond(text: string): Promise<void> {
       return sendToOwner(await priceText(args));
     case "deploy":
       return sendToOwner(await deployText(args[0]));
+    case "bought":
+      return sendToOwner(await boughtText(args));
+    case "journal":
+      return sendToOwner(await journalText(), { link: { text: "Open journal", path: "/portfolio/journal" } });
+    case "watch":
+      return sendToOwner(await watchText(args));
+    case "unwatch":
+      return sendToOwner(await unwatchText(args[0]));
     case "networth":
       return sendToOwner(await networthText());
     case "alerts":

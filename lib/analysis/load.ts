@@ -3,9 +3,10 @@ import { getPortfolio } from "@/lib/portfolio";
 import { getCachedPortfolio } from "@/lib/portfolio/cached";
 import { getCash } from "@/lib/portfolio/cash";
 import { loadSnapshots } from "@/lib/portfolio/snapshots";
-import { getCandles } from "@/lib/market/candles";
+import { loadWatchlist } from "@/lib/journal/store";
+import { getDailyCandles } from "@/lib/market/daily";
 import { chartSymbol, isStablecoin } from "@/lib/market/symbols";
-import type { Candle } from "@/lib/market/types";
+import type { Candle, Market } from "@/lib/market/types";
 import { CASH_KEY, type AllocationPosition, type Targets } from "./allocation";
 import { loanPositions, type LoanPosition } from "./loans";
 import { radar, type RadarResult } from "./radar";
@@ -21,10 +22,13 @@ import { loadTargets } from "./targets-store";
 
 export interface RadarRow extends RadarResult {
   key: string;
+  market: Market;
   name: string;
   iconUrl?: string;
   valueUsd: number;
   held: boolean;
+  /** On the watchlist. */
+  watched: boolean;
 }
 
 export interface InsightsData {
@@ -65,11 +69,12 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R
 
 /** `maxAgeMs` lets background jobs reuse stored holdings (see cached.ts); prices are still live. */
 export async function loadInsights(opts: { maxAgeMs?: number } = {}): Promise<InsightsData> {
-  const [crypto, cash, targets, snapshots] = await Promise.all([
+  const [crypto, cash, targets, snapshots, watchlist] = await Promise.all([
     opts.maxAgeMs ? getCachedPortfolio(opts.maxAgeMs) : getPortfolio("1d", { history: false }),
     getCash(),
     loadTargets().catch(() => ({}) as Targets),
     loadSnapshots().catch(() => []),
+    loadWatchlist().catch(() => []),
   ]);
 
   const value = new Map<string, number>();
@@ -99,40 +104,56 @@ export async function loadInsights(opts: { maxAgeMs?: number } = {}): Promise<In
   }
   const cashUsd = cash.totalUsd + stables;
 
-  // Score everything held (above dust) plus every targeted asset not yet held.
+  // Score everything held (above dust), every targeted asset, and the watchlist.
   const scored = [...value.entries()].filter(([, v]) => v >= MIN_VALUE_USD).map(([k]) => k);
   for (const k of Object.keys(targets)) if (k !== CASH_KEY && !scored.includes(k)) scored.push(k);
 
-  const fetched = await mapLimit(scored, 2, (k) => getCandles("crypto", k, "1d"));
+  const watched = new Set(watchlist.map((w) => `${w.market}:${w.symbol}`));
+  const assets: { market: Market; key: string }[] = [
+    ...new Set([...scored, ...watchlist.filter((w) => w.market === "crypto").map((w) => w.symbol)]),
+  ].map((key) => ({ market: "crypto", key }));
+  for (const w of watchlist) if (w.market === "stock") assets.push({ market: "stock", key: w.symbol });
+
+  const fetched = await mapLimit(assets, 2, (a) => getDailyCandles(a.market, a.key));
   const candles = new Map<string, Candle[]>();
   const radarErrors: InsightsData["radarErrors"] = [];
   const rows: RadarRow[] = [];
   fetched.forEach((r, i) => {
-    const key = scored[i];
+    const { key, market } = assets[i];
     if (r.status === "rejected") {
       radarErrors.push({ key, message: r.reason instanceof Error ? r.reason.message : "No price data" });
       return;
     }
     // Two tokens can share a ticker. If the exchange's price is far from the
     // wallet's, it is a different asset and its chart would mislead.
-    const held = crypto.demo ? undefined : walletPrice.get(key);
+    const held = crypto.demo || market === "stock" ? undefined : walletPrice.get(key);
     const close = r.value.candles[r.value.candles.length - 1]?.c;
     if (held && close && Math.abs(close / held - 1) > 0.25) {
       radarErrors.push({ key, message: "Exchange price doesn't match your token (probably another asset with the same ticker)" });
       return;
     }
-    candles.set(key, r.value.candles);
+    if (market === "crypto") candles.set(key, r.value.candles);
     const res = radar(r.value.candles);
     if (!res) {
       radarErrors.push({ key, message: "Not enough price history" });
       return;
     }
-    const v = value.get(key) ?? 0;
-    rows.push({ ...res, key, name: meta.get(key)?.name ?? key, iconUrl: meta.get(key)?.iconUrl, valueUsd: v, held: v >= MIN_VALUE_USD });
+    const v = market === "crypto" ? (value.get(key) ?? 0) : 0;
+    const info = market === "crypto" ? meta.get(key) : undefined;
+    rows.push({
+      ...res,
+      key,
+      market,
+      name: info?.name ?? key,
+      iconUrl: info?.iconUrl,
+      valueUsd: v,
+      held: v >= MIN_VALUE_USD,
+      watched: watched.has(`${market}:${key}`),
+    });
   });
   rows.sort((a, b) => b.score - a.score);
 
-  const scoreOf = new Map(rows.map((r) => [r.key, r.score]));
+  const scoreOf = new Map(rows.filter((r) => r.market === "crypto").map((r) => [r.key, r.score]));
   const positions: AllocationPosition[] = [...value.entries()]
     .filter(([, v]) => v > 0)
     .map(([key, v]) => ({ key, valueUsd: v, dipScore: scoreOf.get(key) ?? null }));

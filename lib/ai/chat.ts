@@ -4,12 +4,14 @@ import { planDeploy, type Targets } from "@/lib/analysis/allocation";
 import { loadInsights, type InsightsData } from "@/lib/analysis/load";
 import { buyLevels, radar } from "@/lib/analysis/radar";
 import { getCandles } from "@/lib/market/candles";
+import { getDailyCandles } from "@/lib/market/daily";
 import { technicals } from "@/lib/market/technicals";
 import { isInterval, isMarket, normalizeSymbol } from "@/lib/market/types";
 import { loadSnapshots } from "@/lib/portfolio/snapshots";
 import { loadBriefs } from "./briefs";
 import { callClaude, deadline, sourcesOf, textOf } from "./client";
 import { shapeContext } from "./context";
+import { loadJournalData } from "./load-context";
 import { getHeadlines } from "./news";
 
 /**
@@ -54,7 +56,7 @@ export const CHAT_TOOLS: BetaToolUnion[] = [
   {
     name: "get_portfolio",
     description:
-      "Net worth, recent changes, allocation vs target, buy radar for held and targeted assets, and risk stats. Call this first for any question about the portfolio.",
+      "Net worth, recent changes, allocation vs target, buy radar for held, targeted and watchlist assets, the buy journal (average cost, P&L, reasons for past buys), and risk stats. Call this first for any question about the portfolio.",
     input_schema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -104,15 +106,15 @@ export function makeToolRunner(maxAgeMs?: number) {
     const input = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
     switch (name) {
       case "get_portfolio":
-        return shapeContext(await getInsights(), await loadSnapshots().catch(() => []));
+        return shapeContext(await getInsights(), await loadSnapshots().catch(() => []), new Date(), await loadJournalData());
       case "get_indicators": {
         const symbol = normalizeSymbol(String(input.symbol ?? ""));
         const market = String(input.market ?? "");
         const interval = input.interval == null ? "1d" : String(input.interval);
         if (!symbol || !isMarket(market) || !isInterval(interval)) throw new Error("Invalid symbol, market or interval");
         const [chart, daily] = await Promise.all([
-          getCandles(market, symbol, interval),
-          interval === "1d" ? null : getCandles(market, symbol, "1d"),
+          interval === "1d" ? getDailyCandles(market, symbol) : getCandles(market, symbol, interval),
+          interval === "1d" ? null : getDailyCandles(market, symbol),
         ]);
         const d = (daily ?? chart).candles;
         const dip = radar(d);

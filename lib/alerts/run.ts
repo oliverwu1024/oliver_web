@@ -2,6 +2,7 @@ import "server-only";
 import { loadInsights } from "@/lib/analysis/load";
 import { spendStatus } from "@/lib/ai/usage-store";
 import { getCandles } from "@/lib/market/candles";
+import { getDailyCandles } from "@/lib/market/daily";
 import type { Market } from "@/lib/market/types";
 import { sendToOwner } from "@/lib/telegram/api";
 import { evaluateAlerts, type AlertSettings } from "./rules";
@@ -12,7 +13,7 @@ const HOLDINGS_MAX_AGE = 2 * 60 * 60_000;
 
 async function lastPrice(market: Market, symbol: string): Promise<number | null> {
   try {
-    const { candles } = await getCandles(market, symbol, market === "crypto" ? "1h" : "1d");
+    const { candles } = market === "crypto" ? await getCandles(market, symbol, "1h") : await getDailyCandles(market, symbol);
     return candles[candles.length - 1]?.c ?? null;
   } catch {
     return null;

@@ -8,7 +8,7 @@ export const insights: InsightsData = {
   ],
   radar: [
     {
-      key: "BTC", name: "Bitcoin", valueUsd: 6000, held: true, score: 78.6, label: "strong", price: 50000.123,
+      key: "BTC", market: "crypto", watched: false, name: "Bitcoin", valueUsd: 6000, held: true, score: 78.6, label: "strong", price: 50000.123,
       components: [], levels: [{ price: 48000, distancePct: -4, sources: ["Support ×2", "Fib 0.618"] }],
       flags: ["downtrend"], rsiDaily: 28.44, rsiWeekly: 33, vsSma200Pct: -30, drawdown1yPct: -53, change7dPct: -12,
     },

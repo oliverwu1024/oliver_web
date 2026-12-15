@@ -5,6 +5,10 @@ import { connection } from "next/server";
 import { isOwner } from "@/lib/portfolio/access";
 import { fmtPct, fmtPrice } from "@/lib/portfolio/format";
 import { getCandles, type CandleResult } from "@/lib/market/candles";
+import { costBasis } from "@/lib/journal/journal";
+import { loadBuys, loadWatchlist } from "@/lib/journal/store";
+import { isWatched } from "@/lib/journal/watchlist";
+import { getDailyCandles } from "@/lib/market/daily";
 import { technicals } from "@/lib/market/technicals";
 import { LABEL_TEXT, radar } from "@/lib/analysis/radar";
 import {
@@ -21,9 +25,11 @@ import {
   type ChartRange,
   type Interval,
 } from "@/lib/market/types";
-import PriceChart, { type ChartLine } from "../../../_components/PriceChart";
+import PriceChart, { type ChartLine, type ChartMarker } from "../../../_components/PriceChart";
 import Tile from "../../../_components/Tile";
+import { unwatch } from "../../../journal/actions";
 import TickerSearch from "../../TickerSearch";
+import WatchForm from "../../WatchForm";
 
 type Params = Promise<{ market: string; symbol: string }>;
 
@@ -60,9 +66,13 @@ export default async function SymbolPage({
   // Chart candles at the chosen bar size; tiles always use daily candles so
   // their meaning (daily RSI, 200-day MA, 1y high) doesn't change with the view.
   const [chartRes, dailyRes] = await Promise.allSettled([
-    getCandles(market, symbol, interval),
-    interval === "1d" ? Promise.resolve(null) : getCandles(market, symbol, "1d"),
+    interval === "1d" ? getDailyCandles(market, symbol) : getCandles(market, symbol, interval),
+    interval === "1d" ? Promise.resolve(null) : getDailyCandles(market, symbol),
   ]);
+  const [allBuys, watchlist] = await Promise.all([loadBuys().catch(() => []), loadWatchlist().catch(() => [])]);
+  const buys = allBuys.filter((b) => b.market === market && b.symbol === symbol);
+  const cost = costBasis(buys, {})[0];
+  const watched = isWatched(watchlist, market, symbol);
   const chart: CandleResult | null = chartRes.status === "fulfilled" ? chartRes.value : null;
   const daily =
     interval === "1d" ? chart : dailyRes.status === "fulfilled" ? dailyRes.value : null;
@@ -71,6 +81,9 @@ export default async function SymbolPage({
   const dip = daily ? radar(daily.candles) : null;
   const buyLines: ChartLine[] =
     dip?.levels.map((l) => ({ price: l.price, label: `Buy · ${l.sources[0]}`, color: "gain" as const })) ?? [];
+
+  if (cost) buyLines.push({ price: cost.avgUsd, label: "Your average", color: "accent", dashed: false });
+  const buyMarkers: ChartMarker[] = buys.map((b) => ({ t: Date.parse(b.date) / 1000, label: "Bought" }));
 
   const from = rangeStart(range);
   const inRange = chart ? chart.candles.filter((c) => from == null || c.t >= from) : [];
@@ -121,6 +134,23 @@ export default async function SymbolPage({
         </div>
         <div className="flex flex-col items-end gap-2">
           <TickerSearch key={`${market}:${symbol}`} market={market} />
+          <div className="flex items-center gap-2">
+            {watched ? (
+              <form action={unwatch.bind(null, market, symbol)}>
+                <button className="text-xs font-mono px-3 py-1.5 rounded-md border border-accent/40 text-accent hover:border-loss/40 hover:text-loss">
+                  Watching · remove
+                </button>
+              </form>
+            ) : (
+              <WatchForm market={market} symbol={symbol} />
+            )}
+            <Link
+              href={`/portfolio/journal?market=${market}&symbol=${encodeURIComponent(symbol)}`}
+              className="text-xs font-mono px-3 py-1.5 rounded-md border border-foreground/10 text-muted hover:text-foreground hover:border-foreground/30"
+            >
+              Log a buy
+            </Link>
+          </div>
           <nav aria-label="Range" className="flex flex-wrap gap-1 p-1 rounded-lg bg-surface border border-foreground/5">
             {CHART_RANGES.map((r) => (
               <Link key={r} href={href(r, null)} scroll={false} aria-current={r === range ? "page" : undefined} className={tab(r === range)}>
@@ -184,10 +214,10 @@ export default async function SymbolPage({
 
       {chart && (
         <section className="p-4 sm:p-6 rounded-2xl bg-surface border border-foreground/5">
-          <PriceChart candles={chart.candles} interval={interval} visibleFrom={from} lines={buyLines} />
+          <PriceChart candles={chart.candles} interval={interval} visibleFrom={from} lines={buyLines} markers={buyMarkers} />
           <p className="mt-3 text-[11px] text-muted">
             {INTERVAL_LABEL[interval]} bars from {chart.source}. Green &ldquo;Buy&rdquo; lines are the radar&apos;s
-            suggested limit levels. Scroll or drag for earlier history. Not financial advice.
+            suggested limit levels.{buys.length > 0 && " Arrows mark your logged buys."} Scroll or drag for earlier history. Not financial advice.
           </p>
         </section>
       )}
