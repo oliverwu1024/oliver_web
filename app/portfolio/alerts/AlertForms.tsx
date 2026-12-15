@@ -46,7 +46,7 @@ export function SettingsForm({ s }: { s: AlertSettings }) {
         <Toggle name="depeg" on={s.depeg} title="Stablecoin off its peg">
           A stablecoin you hold falls below $<Num name="depegBelow" value={s.depegBelow} step="0.001" label="Stablecoin price limit" />
         </Toggle>
-        <Toggle name="housekeeping" on={s.housekeeping} title="Housekeeping">A wallet keeps failing to load, or AI spend reaches 80% of the cap.</Toggle>
+        <Toggle name="housekeeping" on={s.housekeeping} title="Housekeeping">A source keeps failing to load, your Schwab login is about to expire, or AI spend reaches 80% of the cap.</Toggle>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <button disabled={pending} className={buttonCls}>{pending ? "Saving…" : "Save alerts"}</button>

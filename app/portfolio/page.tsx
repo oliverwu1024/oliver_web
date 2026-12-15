@@ -6,6 +6,7 @@ import { connection } from "next/server";
 import { isOwner } from "@/lib/portfolio/access";
 import { loadInsights } from "@/lib/analysis/load";
 import { assetsOf, getNews } from "@/lib/news/load";
+import { getBrokerage } from "@/lib/schwab/brokerage";
 import { getPortfolio } from "@/lib/portfolio";
 import { getCash } from "@/lib/portfolio/cash";
 import { convertHoldings, getDisplayFx } from "@/lib/portfolio/fx";
@@ -56,17 +57,19 @@ export default async function OverviewPage() {
   await connection(); // always per request, never prerendered
   if (!(await isOwner())) notFound();
 
-  const [crypto, cash, fx, snapshots] = await Promise.all([
+  const [crypto, cash, fx, snapshots, brokerage] = await Promise.all([
     getPortfolio("1d", { history: false }),
     getCash(),
     getDisplayFx(),
     loadSnapshots().catch(() => []),
+    getBrokerage(),
   ]);
   const { currency, perUsd } = fx;
   const holdings = convertHoldings(crypto.holdings, perUsd);
   const c = cryptoTotals(holdings);
   const cashTotal = cash.totalUsd * perUsd;
-  const stocksValue: number | null = null; // Schwab not connected yet
+  // The whole brokerage account, including its uninvested cash.
+  const stocksValue = brokerage.data ? brokerage.data.totalUsd * perUsd : null;
 
   const netWorth = c.net + cashTotal + (stocksValue ?? 0);
   const prevNet = netWorth - c.change24h;
@@ -92,7 +95,9 @@ export default async function OverviewPage() {
   const yesterday = melbourneDate(new Date(now.getTime() - 864e5));
   const prevSnap = [...history].reverse().find((p) => p.date < today);
   const prevLabel = prevSnap?.date === yesterday ? "yesterday" : prevSnap?.date;
-  const vsSnap = prevSnap ? netWorth - prevSnap.total : null;
+  // The day Schwab is first connected isn't a gain: compare without stocks.
+  const prevHadStocks = snapshots.find((s) => s.date === prevSnap?.date)?.stocks != null;
+  const vsSnap = prevSnap ? netWorth - (prevHadStocks ? 0 : (stocksValue ?? 0)) - prevSnap.total : null;
   const vsSnapPct = prevSnap && prevSnap.total !== 0 ? (vsSnap! / Math.abs(prevSnap.total)) * 100 : null;
 
   const topCrypto = holdings.filter((h) => h.value > 0).slice(0, 5);
@@ -139,8 +144,15 @@ export default async function OverviewPage() {
           {fmtMoney(netWorth, currency)}
         </Tile>
         <Tile label="Crypto">{fmtMoney(c.net, currency)}</Tile>
-        <Tile label="Stocks" sub={<span className="text-muted">Not connected</span>}>
-          <span className="text-muted">—</span>
+        <Tile
+          label="Stocks"
+          sub={
+            <span className="text-muted">
+              {stocksValue == null ? "Not connected" : brokerage.status === "ok" ? "Schwab, incl. cash" : "Last known, reconnect Schwab"}
+            </span>
+          }
+        >
+          {stocksValue == null ? <span className="text-muted">—</span> : fmtMoney(stocksValue, currency)}
         </Tile>
         <Tile label="Cash" sub={<span className="text-muted">{cash.accounts.length} accounts</span>}>
           {fmtMoney(cashTotal, currency)}
@@ -177,10 +189,24 @@ export default async function OverviewPage() {
         </SectionCard>
 
         <SectionCard title="Stocks" href="/portfolio/stocks">
-          <div className="flex-1 flex flex-col justify-center text-center py-6 rounded-xl border border-dashed border-foreground/15">
-            <p className="font-semibold">Coming soon</p>
-            <p className="text-sm text-muted mt-1">Schwab API access pending</p>
-          </div>
+          {brokerage.data ? (
+            <>
+              <div className="text-2xl font-bold tabular-nums mb-4">{fmtMoney(stocksValue!, currency)}</div>
+              <ul className="space-y-2 text-sm">
+                {brokerage.data.positions.slice(0, 5).map((p) => (
+                  <li key={p.symbol} className="flex justify-between gap-3">
+                    <span className="truncate">{p.symbol}</span>
+                    <span className="tabular-nums">{fmtMoney(p.valueUsd * perUsd, currency)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="text-sm text-muted">
+              Not connected.{" "}
+              <Link href="/portfolio/stocks" className="text-accent hover:underline">Set up Schwab →</Link>
+            </p>
+          )}
         </SectionCard>
 
         <SectionCard title="Cash" href="/portfolio/cash">

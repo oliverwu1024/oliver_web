@@ -6,7 +6,7 @@ export interface Snapshot {
   t: number; // unix ms when taken
   crypto: number; // USD, net of debt
   cash: number; // USD
-  stocks: number | null; // USD, null while not connected
+  stocks: number | null; // USD, whole brokerage account incl. its cash; null while not connected
   total: number; // USD
   /** True if any source failed, so the totals are incomplete. */
   partial: boolean;

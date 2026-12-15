@@ -8,7 +8,7 @@ const HOUR = 3_600_000;
 const t0 = Date.parse("2026-12-15T00:00:00Z");
 const btc = insights.radar[0];
 const input = (over: Partial<AlertInput["insights"]> = {}, rest: Partial<AlertInput> = {}): AlertInput => ({
-  insights: { radar: [], loans: [], sourcesFailing: [], ...over },
+  insights: { radar: [], loans: [], sourcesFailing: [], schwabExpires: null, ...over },
   stablePrices: {}, levelPrices: {}, spend: { month: "2026-12", usd: 0, budget: 40 }, ...rest,
 });
 const scored = (score: number) => input({ radar: [{ ...btc, score, change7dPct: 0 }] });
@@ -95,4 +95,15 @@ it("cleans bad settings and rejects bad levels", () => {
   for (const bad of [{ symbol: "%zz" }, { symbol: "../x" }, { market: "fx" }, { direction: "near" }, { price: "-1" }, { price: "x" }]) {
     expect(parseLevel({ ...ok, ...bad }, "i")).toBeNull();
   }
+});
+
+it("reminds about the weekly Schwab login before and after it runs out", () => {
+  const at = (hours: number, failing: string[] = []) => input({ schwabExpires: t0 + hours * HOUR, sourcesFailing: failing });
+  expect(run(at(48)).alerts).toEqual([]);
+  const soon = run(at(20));
+  expect(soon.alerts.map((a) => a.key)).toEqual(["schwab:soon"]);
+  expect(run(at(10), soon.state, t0 + HOUR).alerts).toEqual([]);
+  const gone = run(at(-1, ["Schwab"]), soon.state);
+  expect(gone.alerts.map((a) => a.key)).toEqual(["schwab:expired"]);
+  expect(gone.state.failing).toEqual({});
 });

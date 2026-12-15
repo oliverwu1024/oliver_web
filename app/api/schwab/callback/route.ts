@@ -1,0 +1,28 @@
+import { cookies } from "next/headers";
+import { connection } from "next/server";
+import { isOwner } from "@/lib/portfolio/access";
+import { exchangeCode } from "@/lib/schwab/oauth";
+import { STATE_COOKIE, stateMatches } from "@/lib/schwab/state";
+
+/** Where Schwab returns after login. Owner only, and only for a login this browser started. */
+export async function GET(req: Request) {
+  await connection();
+  if (!(await isOwner())) return new Response("Not Found", { status: 404 });
+  const q = new URL(req.url).searchParams;
+  const jar = await cookies();
+  const expected = jar.get(STATE_COOKIE)?.value;
+  jar.delete(STATE_COOKIE);
+
+  let ok = false;
+  const code = q.get("code");
+  if (code && stateMatches(expected, q.get("state"))) {
+    ok = await exchangeCode(code).catch((e) => {
+      console.error("[schwab]", e instanceof Error ? e.message : e);
+      return false;
+    });
+  }
+  return new Response(null, {
+    status: 303,
+    headers: { location: `/portfolio/stocks${ok ? "" : "?connect=failed"}`, "cache-control": "no-store", "referrer-policy": "no-referrer" },
+  });
+}
