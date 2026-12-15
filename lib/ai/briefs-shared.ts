@@ -89,8 +89,8 @@ export const TELEGRAM_MARK = "=== TELEGRAM ===";
 const money = (v: number) => `${v < 0 ? "-" : ""}$${Math.abs(Math.round(v)).toLocaleString("en-US")}`;
 const pct = (v: number | null) => (v == null ? "n/a" : `${v > 0 ? "+" : ""}${v}%`);
 
-/** How much of the news should be about stocks, 0–1: half on weekdays. Markets are shut at weekends, so only big stock news then. */
-export const stockShareFor = (kind: BriefKind) => (kind === "weekend" ? 0.15 : 0.5);
+/** How much of the news should be about stocks, 0–1: two thirds on weekdays (companies and ETFs get one each, crypto the last). Markets are shut at weekends, so only big stock news then. */
+export const stockShareFor = (kind: BriefKind) => (kind === "weekend" ? 0.15 : 2 / 3);
 
 /** Split the model's reply into title, site markdown and Telegram text. */
 export function splitBriefText(text: string, fallbackTitle: string): Pick<Brief, "title" | "body" | "telegram"> {
@@ -162,12 +162,12 @@ Numbers:
 - If a source conflicts with the JSON on a held asset's price, trust the JSON.
 
 Balance (every brief except the weekend one, which is about crypto):
-- Give stocks and crypto equal space, each under its own "## " heading, whatever the balances are.
-- Stocks: the overall market first, then the investor's own stocks and ETFs (stockPositions and watched stocks in the radar). Cover the biggest movers and any with real news, each with the reason. Group the quiet ones in one line so nothing they own is forgotten. For an ETF, talk about what it holds.
-- Space within stocks: treat every individual company equally. How much of it is owned is never a reason to write more or less about it; only its news and move are. Give ETFs space in line with their pctOfStocks, so a large one gets real coverage and a small one a brief mention.
+- Three parts get equal space, a third each, whatever the balances are: companies (individual stocks), ETFs, and crypto. Each has its own "## " heading. If they follow no ETFs, or no companies, the other one takes that third too.
+- Companies: the ones in stockPositions (type "company") and the watched ones in the radar. Treat every company equally: how much of it is owned is never a reason to write more or less about it, only its news and move are. Give the reason for each move. Group the quiet ones in one line so nothing they own is forgotten.
+- ETFs: the overall market first, since that is what most of them hold, then each ETF and what moved inside it. Give each one space in line with its pctOfEtfs, so a large one gets real coverage and a small one a brief mention.
 - Crypto: one line each on BTC, ETH, SOL, AVAX and HYPE (price, move, and what matters about it), then general crypto news. Other coins only if something unusual happened.
 - The supplied headlines don't cover every asset. Use a web search for what is missing, AVAX and HYPE in particular.
-- The Telegram version covers both halves too.
+- The Telegram version covers all three parts too.
 
 Judgement:
 - Be specific and take a view: say which asset looks most worth adding to and why, or say plainly that nothing stands out and waiting is fine. Waiting is a normal answer.

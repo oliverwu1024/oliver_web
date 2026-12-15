@@ -42,7 +42,7 @@ export interface AiContext {
     change30dPct: number | null;
   };
   allocation: { asset: string; valueUsd: number; weightPct: number; targetPct: number | null; driftPts: number | null }[];
-  stockPositions: { symbol: string; name: string; type: "ETF" | "company"; pctOfStocks: number | null; changeTodayPct: number | null; shares: number; avgCostUsd: number | null; valueUsd: number; pnlPct: number | null }[];
+  stockPositions: { symbol: string; name: string; type: "ETF" | "company"; pctOfEtfs: number | null; changeTodayPct: number | null; shares: number; avgCostUsd: number | null; valueUsd: number; pnlPct: number | null }[];
   /** An automated strategy on Hyperliquid; null when there is none or it is unused. */
   tradingBot: { accountUsd: number; pnl24hUsd: number; pnl7dUsd: number; pnl30dUsd: number; return30dPct: number | null; openPositions: string[] } | null;
   defiLoans: { protocol: string; debtUsd: number; collateralUsd: number; loanToCollateralPct: number | null }[];
@@ -94,7 +94,7 @@ export function shapeContext(
 ): AiContext {
   const t = now.getTime();
   const rows = drift(d.positions, d.targets);
-  const stocksUsd = (d.stocks ?? []).reduce((a, p) => a + Math.max(p.valueUsd, 0), 0);
+  const etfsUsd = (d.stocks ?? []).filter(isEtf).reduce((a, p) => a + Math.max(p.valueUsd, 0), 0);
   return {
     asOf: now.toISOString(),
     melbourneTime: now.toLocaleString("en-AU", { timeZone: "Australia/Melbourne", dateStyle: "full", timeStyle: "short" }),
@@ -120,7 +120,7 @@ export function shapeContext(
       symbol: p.symbol,
       name: p.name,
       type: isEtf(p) ? "ETF" : "company",
-      pctOfStocks: stocksUsd > 0 ? r((p.valueUsd / stocksUsd) * 100, 1) : null,
+      pctOfEtfs: isEtf(p) && etfsUsd > 0 ? r((p.valueUsd / etfsUsd) * 100, 1) : null,
       changeTodayPct: p.dayChangeUsd != null && p.valueUsd - p.dayChangeUsd > 0 ? r((p.dayChangeUsd / (p.valueUsd - p.dayChangeUsd)) * 100, 1) : null,
       shares: r(p.qty, 4)!,
       avgCostUsd: r(p.avgUsd, 2),
