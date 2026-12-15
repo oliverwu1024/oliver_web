@@ -10,12 +10,13 @@ const TABS = [
   { href: "/portfolio/cash", label: "Cash" },
   { href: "/portfolio/markets", label: "Markets" },
   { href: "/portfolio/insights", label: "Insights" },
+  { href: "/portfolio/briefs", label: "Briefs" },
 ];
 
 export default function PortfolioNav() {
   const path = usePathname();
   return (
-    <nav aria-label="Portfolio sections" className="flex gap-1 p-1 rounded-xl bg-surface border border-foreground/5 w-fit">
+    <nav aria-label="Portfolio sections" className="flex gap-1 p-1 rounded-xl bg-surface border border-foreground/5 w-fit max-w-full overflow-x-auto">
       {TABS.map((t) => {
         const active = path === t.href || (t.href !== "/portfolio" && path.startsWith(`${t.href}/`));
         return (
@@ -23,7 +24,7 @@ export default function PortfolioNav() {
             key={t.href}
             href={t.href}
             aria-current={active ? "page" : undefined}
-            className={`px-4 py-1.5 text-sm rounded-lg transition-colors ${
+            className={`shrink-0 px-4 py-1.5 text-sm rounded-lg transition-colors ${
               active ? "bg-accent text-white" : "text-muted hover:text-foreground"
             }`}
           >

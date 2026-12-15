@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { ask, type ChatTurn } from "@/lib/ai/chat";
+import { AiUnavailable } from "@/lib/ai/client";
 import { isOwner } from "@/lib/portfolio/access";
 import { validateTargets } from "@/lib/analysis/allocation";
 import { saveTargets } from "@/lib/analysis/targets-store";
@@ -28,4 +30,22 @@ export async function updateTargets(_: ActionState, fd: FormData): Promise<Actio
   await saveTargets(v.targets);
   revalidatePath("/portfolio/insights");
   return { ok: true, message: Object.keys(v.targets).length ? "Targets saved." : "Targets cleared." };
+}
+
+export type AskResult =
+  | { ok: true; text: string; sources: { title: string; url: string }[] }
+  | { ok: false; message: string };
+
+/** One question to Claude, with the earlier turns of this conversation. */
+export async function askClaude(turns: ChatTurn[]): Promise<AskResult> {
+  if (!(await isOwner())) return { ok: false, message: "Not found." };
+  if (!Array.isArray(turns) || turns.length > 100) return { ok: false, message: "Invalid question." };
+  try {
+    const a = await ask(turns);
+    return { ok: true, text: a.text, sources: a.sources };
+  } catch (e) {
+    if (e instanceof AiUnavailable) return { ok: false, message: `${e.message}.` };
+    console.error("[ask]", e);
+    return { ok: false, message: "Something went wrong. Try again." };
+  }
 }
