@@ -23,3 +23,42 @@ export function differences(a: unknown, b: unknown, path = "", out: Difference[]
   } else if (a !== b) out.push({ path, a, b, gap: Infinity });
   return out;
 }
+
+/** What a row is about, whatever its place in the list. Null when it doesn't say. */
+function identity(v: unknown): string | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  if (typeof o.url === "string") return o.url;
+  if (typeof o.symbol === "string") return [o.market, o.symbol, o.walletLabel ?? o.wallet, o.chain, o.kind, o.protocol].join("|");
+  if (typeof o.key === "string") return o.key;
+  return null;
+}
+
+/** Puts both sides' rows in the same order, with a gap where only one side has a row. */
+export function align(a: unknown, b: unknown): [unknown, unknown] {
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length + b.length > 0 && [...a, ...b].every((v) => identity(v) !== null)) {
+      const named = (rows: unknown[]) => {
+        const seen = new Map<string, number>();
+        return new Map(rows.map((v) => {
+          const id = identity(v)!;
+          const n = seen.get(id) ?? 0;
+          seen.set(id, n + 1);
+          return [`${id}#${n}`, v];
+        }));
+      };
+      const [x, y] = [named(a), named(b)];
+      const pairs = [...new Set([...x.keys(), ...y.keys()])].map((k) => align(x.get(k), y.get(k)));
+      return [pairs.map((p) => p[0]), pairs.map((p) => p[1])];
+    }
+    if ([...a, ...b].every((v) => typeof v === "string")) return [[...a].sort(), [...b].sort()];
+    return [a, b];
+  }
+  if (a && b && typeof a === "object" && typeof b === "object" && !Array.isArray(a) && !Array.isArray(b)) {
+    const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];
+    const [p, q]: Record<string, unknown>[] = [{ ...x }, { ...y }];
+    for (const k of Object.keys(x)) if (k in y) [p[k], q[k]] = align(x[k], y[k]);
+    return [p, q];
+  }
+  return [a, b];
+}

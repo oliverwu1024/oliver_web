@@ -1,6 +1,6 @@
 import { revalidateTag } from "next/cache";
 import { cookies } from "next/headers";
-import { differences, ROOM } from "@/lib/desk/compare";
+import { align, differences, ROOM } from "@/lib/desk/compare";
 import { respond } from "@/lib/desk/respond";
 import { shareSettings } from "@/lib/desk/server-settings";
 import type { DeskNewsPage } from "@/lib/desk/types";
@@ -27,9 +27,11 @@ const QUESTIONS: [string, Ask][] = [
   ["bot", bot], ["briefs", briefs], ["alerts", alerts], ["news?all=1", news], ["asset?market=crypto&symbol=BTC", asset], ["asset?market=stock&symbol=VOO", asset],
 ];
 /** What the Rust server isn't told yet, and the time of asking. */
-const SKIP = /^(ai|telegram|spend\.budget|updatedAt|candles\.\d+\.v)$/;
+const SKIP = /^(ai|telegram|spend\.budget|updatedAt|holdings\.\d+\.id|candles\.\d+\.v)$/;
 /** Whole points, and the small result of two large numbers: a tiny price move changes these by more. */
-const JUMPY = /(score|pnlUsd|pnlPct|move|change|fundingUsd)$/i;
+const JUMPY = /(score|pnlUsd|pnlPct|change|fundingUsd)$/i;
+/** The day's move is what is left between two large numbers, so a live price shifts it most. */
+const MOVE = /(^|\.)(move|change24hAbs)$/;
 const AT_ONCE = 3;
 /** Vercel stops the whole page after 60 seconds, so no question may hold up the rest. */
 const EACH_MS = 20_000;
@@ -42,6 +44,13 @@ function server(): { url: string; secret: string } {
   const local = process.env.NODE_ENV === "development" && url.startsWith("http://localhost:");
   if (!local && !/^https:\/\/[a-z0-9.-]+$/i.test(url)) throw new Error("DESK_SERVER_URL must be https:// and the host name, nothing else");
   return { url, secret };
+}
+
+/** Says that a wallet failed without naming it. */
+function unloaded(body: unknown, side: string): string | null {
+  const notices = (body as { notices?: unknown } | null)?.notices;
+  const failed = Array.isArray(notices) && notices.some((n) => typeof n === "string" && n.includes("didn't load"));
+  return failed ? `a wallet or account didn't load ${side}` : null;
 }
 
 const hasStories = (v: unknown): v is DeskNewsPage => Array.isArray((v as Partial<DeskNewsPage> | null)?.stories);
@@ -88,15 +97,17 @@ async function check(question: string, ask: Ask, rust: { url: string; secret: st
   if (site.status !== theirs.status) return { ...line, result: `The site answered ${site.status}, Rust ${theirs.status}` };
   if (site.status !== 200) return { ...line, result: `Both answered ${site.status}` };
   const [a, b, note] = question.startsWith("news") && hasStories(site.body) && hasStories(theirs.body) ? sameStories(site.body, theirs.body) : [site.body, theirs.body, null];
-  const found = differences(a, b).filter((d) => d.gap > (JUMPY.test(d.path) ? 0.03 : ROOM) && !SKIP.test(d.path) && !sameWords(d.a, d.b));
-  if (!found.length) return { ...line, result: "same", ...(note ? { note } : {}) };
+  const found = differences(...align(a, b)).filter((d) => d.gap > (MOVE.test(d.path) ? 0.2 : JUMPY.test(d.path) ? 0.03 : ROOM) && !SKIP.test(d.path) && !sameWords(d.a, d.b));
+  const extra = [note, unloaded(site.body, "here"), unloaded(theirs.body, "in Rust")].filter((x) => x !== null);
+  const notes = extra.length ? { notes: extra } : {};
+  if (!found.length) return { ...line, result: "same", ...notes };
   // Only where they differ and by how much. Never the amounts, so the owner can share this.
-  const where = found.slice(0, 12).map((d) => {
+  const where = found.slice(0, 25).map((d) => {
     // Some answers are keyed by asset name. Keep the field, hide the asset.
     const path = d.path.replace(/^(prices|targets)\..*/, "$1");
     return `${path}: ${Number.isFinite(d.gap) ? `${(d.gap * 100).toFixed(1)}% apart` : `${kind(d.a)} here, ${kind(d.b)} in Rust`}`;
   });
-  return { ...line, result: `${found.length} different`, where };
+  return { ...line, result: `${found.length} different`, ...notes, where };
 }
 
 /** Asks this site and the Rust server the same questions about the real holdings. */
@@ -114,6 +125,9 @@ export const GET = () =>
     const worker = async () => {
       for (let x = left.shift(); x; x = left.shift()) answers[x.i] = await check(...x.q, rust, currency, deadline);
     };
+    // The first one alone: it reads every wallet, and asking for them all three times at once runs into Zerion's limit.
+    const first = left.shift()!;
+    answers[first.i] = await check(...first.q, rust, currency, deadline);
     await Promise.all(Array.from({ length: AT_ONCE }, worker));
     return { summary: `${answers.filter((a) => a.result === "same").length} of ${answers.length} match`, answers };
   });
