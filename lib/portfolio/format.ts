@@ -49,6 +49,7 @@ const CHAIN_NAMES: Record<string, string> = {
   polygon: "Polygon", "binance-smart-chain": "BNB Chain", avalanche: "Avalanche",
   solana: "Solana", bitcoin: "Bitcoin", zksync: "zkSync", linea: "Linea",
   scroll: "Scroll", blast: "Blast", gnosis: "Gnosis", "xdai": "Gnosis",
+  hyperevm: "HyperEVM", "zksync-era": "zkSync",
 };
 
 export function chainName(id: string) {
