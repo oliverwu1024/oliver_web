@@ -63,7 +63,7 @@ export default async function BriefsPage() {
       )}
 
       <div className="grid sm:grid-cols-2 gap-4">
-        <Tile label="AI spend this month" sub={<span className="text-muted">{spend.calls} Claude calls · cap ${spend.budget}</span>}>
+        <Tile label="AI spend this month" sub={<span className="text-muted">{spend.calls} Claude {spend.calls === 1 ? "call" : "calls"} · cap ${spend.budget}</span>}>
           <span className={spend.over ? "text-loss" : ""}>${spend.usd.toFixed(2)}</span>
           <span
             role="meter"

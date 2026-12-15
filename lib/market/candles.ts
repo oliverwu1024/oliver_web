@@ -140,10 +140,19 @@ export async function getCandles(market: Market, symbol: string, interval: Inter
     interval === "1w"
       ? ([["Kraken", kraken], ["Coinbase", coinbase]] as const)
       : ([["Coinbase", coinbase], ["Kraken", kraken]] as const);
+  // A delisted market keeps answering: Coinbase's JUP-USD died in 2023 but is
+  // padded with flat zero-volume bars up to today. So judge freshness by the
+  // last bar that actually traded, and treat a dead market as a failure.
+  const maxAge = Math.max(3 * INTERVAL_SECONDS[interval], 7 * 86400);
   let firstError: unknown;
   for (const [source, fetcher] of order) {
     try {
-      return { candles: await fetcher(symbol, interval), source };
+      const candles = await fetcher(symbol, interval);
+      const newest = candles.findLast((c) => c.v > 0)?.t ?? 0;
+      if (Date.now() / 1000 - newest > maxAge) {
+        throw new Error(`${source} has no recent ${symbol} trades`);
+      }
+      return { candles, source };
     } catch (e) {
       firstError ??= e;
       console.warn(`[candles] ${source} ${symbol} ${interval}: ${e instanceof Error ? e.message : e}`);
