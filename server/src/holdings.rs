@@ -1,0 +1,643 @@
+//! What is in the wallets: holdings and their value over time.
+
+use crate::bitcoin;
+use crate::hyperliquid;
+use crate::net::{Net, NetError};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use futures_util::future::{join_all, try_join_all};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::time::Duration;
+
+/// The bot's exchange account shows up as one holding under this name. It is a balance, not a coin.
+pub const BOT: &str = "BOT";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Wallet,
+    Deposit,
+    Staked,
+    Locked,
+    Reward,
+    Loan,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Holding {
+    pub id: String,
+    pub symbol: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon_url: Option<String>,
+    pub chain: String,
+    /// The name the owner chose, never the address.
+    pub wallet_label: String,
+    pub kind: Kind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<String>,
+    pub quantity: f64,
+    pub price: Option<f64>,
+    /// US dollars, below zero for debt.
+    pub value: f64,
+    pub change24h_abs: Option<f64>,
+    pub change24h_pct: Option<f64>,
+}
+
+/// A value at a moment, in unix milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Point {
+    pub t: f64,
+    pub v: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Range {
+    #[serde(rename = "1d")]
+    Day,
+    #[serde(rename = "1w")]
+    Week,
+    #[serde(rename = "1m")]
+    Month,
+    #[serde(rename = "3m")]
+    Quarter,
+    #[serde(rename = "1y")]
+    Year,
+}
+
+impl Range {
+    pub fn parse(word: &str) -> Option<Self> {
+        serde_json::from_value(Value::String(word.to_owned())).ok()
+    }
+
+    fn days(self) -> i64 {
+        match self {
+            Self::Day => 1,
+            Self::Week => 7,
+            Self::Month => 30,
+            Self::Quarter => 90,
+            Self::Year => 365,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Source {
+    pub label: String,
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Portfolio {
+    pub holdings: Vec<Holding>,
+    pub history: Vec<Point>,
+    pub range: Range,
+    pub sources: Vec<Source>,
+    pub demo: bool,
+    /// Unix milliseconds.
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wallet {
+    pub label: String,
+    pub address: String,
+}
+
+/// Reads "Label:address,Label 2:address2".
+pub fn parse_wallets(raw: &str) -> Vec<Wallet> {
+    let entries = raw.split(',').map(str::trim).filter(|e| !e.is_empty());
+    entries
+        .enumerate()
+        .map(|(i, entry)| {
+            let (label, address) = entry.rsplit_once(':').unwrap_or(("", entry));
+            let label = if label.trim().is_empty() { format!("Wallet {}", i + 1) } else { label.trim().to_owned() };
+            Wallet { label, address: address.trim().to_owned() }
+        })
+        .filter(|w| !w.address.is_empty())
+        .collect()
+}
+
+/// Where the wallets are and how to ask about them.
+#[derive(Default)]
+pub struct Settings {
+    pub zerion_key: Option<String>,
+    pub coingecko_key: Option<String>,
+    pub solana_rpc: Option<String>,
+    pub evm: Vec<Wallet>,
+    pub solana: Vec<Wallet>,
+    pub bitcoin: Vec<Wallet>,
+    /// The label of the wallet the trading bot uses.
+    pub bot_label: Option<String>,
+}
+
+impl Settings {
+    pub fn bot(&self) -> Option<&Wallet> {
+        let want = self.bot_label.as_deref().unwrap_or("tradebot").to_lowercase();
+        let hex =
+            |a: &str| a.strip_prefix("0x").is_some_and(|h| h.len() == 40 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+        self.evm.iter().find(|w| w.label.to_lowercase() == want).filter(|w| hex(&w.address))
+    }
+}
+
+/// The day's change in dollars, from a value and the day's change in percent.
+fn day_change(value: f64, pct: Option<f64>) -> Option<f64> {
+    pct.map(|p| value - value / (1.0 + p / 100.0))
+}
+
+// --- Zerion: Ethereum and the networks like it ---
+
+const ZERION: &str = "https://api.zerion.io/v1";
+/// The free plan allows about 300 requests a day.
+const ZERION_FRESH: Duration = Duration::from_secs(900);
+
+async fn zerion(net: &Net, key: &str, url: &str) -> Result<Value, String> {
+    let auth = format!("Basic {}", STANDARD.encode(format!("{key}:")));
+    let headers = [("authorization", auth.as_str()), ("accept", "application/json")];
+    let mut answer = net.json(url, &headers, ZERION_FRESH).await;
+    if matches!(answer, Err(NetError::Status(_, 429))) {
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        answer = net.json(url, &headers, ZERION_FRESH).await;
+    }
+    answer.map_err(|e| match e {
+        NetError::Status(_, 429) => {
+            "Zerion rate limit reached (free plan: ~300 requests/day) — try again later".to_owned()
+        }
+        NetError::Status(_, code) => format!("Zerion responded {code}"),
+        other => other.to_string(),
+    })
+}
+
+fn text(v: &Value) -> Option<String> {
+    v.as_str().map(str::to_owned)
+}
+
+/// One page of positions.
+pub fn zerion_holdings(label: &str, page: &Value) -> Vec<Holding> {
+    let shown = |p: &&Value| p["attributes"]["flags"]["displayable"].as_bool() != Some(false);
+    page["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(shown)
+        .map(|p| {
+            let a = &p["attributes"];
+            let token = &a["fungible_info"];
+            let kind = serde_json::from_value(a["position_type"].clone()).unwrap_or(Kind::Deposit);
+            let sign = if kind == Kind::Loan { -1.0 } else { 1.0 };
+            let protocol = text(&a["protocol"]).or_else(|| text(&a["application_metadata"]["name"]));
+            Holding {
+                id: format!("{label}:{}", p["id"].as_str().unwrap_or_default()),
+                symbol: text(&token["symbol"]).unwrap_or("?".into()),
+                name: text(&token["name"]).or_else(|| text(&a["name"])).unwrap_or("Unknown".into()),
+                icon_url: text(&token["icon"]["url"]),
+                chain: text(&p["relationships"]["chain"]["data"]["id"]).unwrap_or("unknown".into()),
+                wallet_label: label.to_owned(),
+                kind,
+                protocol: protocol.filter(|_| kind != Kind::Wallet),
+                quantity: a["quantity"]["float"].as_f64().unwrap_or(0.0),
+                price: a["price"].as_f64(),
+                value: a["value"].as_f64().unwrap_or(0.0) * sign,
+                change24h_abs: a["changes"]["absolute_1d"].as_f64().map(|c| c * sign),
+                change24h_pct: a["changes"]["percent_1d"].as_f64(),
+            }
+        })
+        .collect()
+}
+
+async fn evm_wallet(net: &Net, key: &str, w: &Wallet, range: Option<Range>) -> Result<Found, String> {
+    // The address becomes part of the path, so only let through what an address looks like.
+    if !w.address.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+        return Err("That isn't a wallet address".to_owned());
+    }
+    let mut found = Found::default();
+    let mut next = Some(format!(
+        "{ZERION}/wallets/{}/positions/?filter[positions]=no_filter&filter[trash]=only_non_trash&currency=usd&sort=value",
+        w.address
+    ));
+    for _ in 0..10 {
+        // Our key goes along with each request, so never follow a link to somewhere else.
+        let Some(url) = next.take().filter(|u| u.starts_with(ZERION)) else { break };
+        let page = zerion(net, key, &url).await?;
+        found.holdings.extend(zerion_holdings(&w.label, &page));
+        next = text(&page["links"]["next"]);
+    }
+    if let Some(range) = range {
+        let period = match range {
+            Range::Day => "day",
+            Range::Week => "week",
+            Range::Month => "month",
+            Range::Quarter => "3months",
+            Range::Year => "year",
+        };
+        let url = format!("{ZERION}/wallets/{}/charts/{period}?currency=usd", w.address);
+        if let Ok(chart) = zerion(net, key, &url).await {
+            found.history = pairs(&chart["data"]["attributes"]["points"], 1_000.0, 1.0);
+        }
+    }
+    Ok(found)
+}
+
+/// Reads [[time, value], …].
+fn pairs(list: &Value, time_by: f64, value_by: f64) -> Vec<Point> {
+    let pair = |p: &Value| Some(Point { t: p[0].as_f64()? * time_by, v: p[1].as_f64()? * value_by });
+    list.as_array().into_iter().flatten().filter_map(pair).collect()
+}
+
+// --- Solana, straight from the chain, with prices from Jupiter ---
+
+const SOL: &str = "So11111111111111111111111111111111111111112";
+const TOKEN_PROGRAMS: [&str; 2] =
+    ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"];
+const STAKE_PROGRAM: &str = "Stake11111111111111111111111111111111111111";
+const SOLANA_FRESH: Duration = Duration::from_secs(300);
+/// What an unverified token must have behind it to count, in dollars.
+const MIN_LIQUIDITY: f64 = 10_000.0;
+
+/// What the chain said about one wallet.
+#[derive(Default)]
+pub struct SolanaReplies {
+    pub lamports: f64,
+    pub staked: f64,
+    /// One reply for each token program.
+    pub tokens: Vec<Value>,
+}
+
+impl SolanaReplies {
+    /// Tokens held, in the order they were first seen.
+    fn balances(&self) -> Vec<(String, f64)> {
+        let mut out: Vec<(String, f64)> = Vec::new();
+        for account in self.tokens.iter().filter_map(|t| t["value"].as_array()).flatten() {
+            let info = &account["account"]["data"]["parsed"]["info"];
+            let amount = info["tokenAmount"]["uiAmount"].as_f64().unwrap_or(0.0);
+            let Some(mint) = info["mint"].as_str().filter(|_| amount > 0.0) else { continue };
+            match out.iter_mut().find(|(m, _)| m == mint) {
+                Some((_, have)) => *have += amount,
+                None => out.push((mint.to_owned(), amount)),
+            }
+        }
+        out
+    }
+
+    /// `jupiter` is what it knows about each token. Scam tokens are common here
+    /// and their prices mean nothing, so only verified or well-traded ones count.
+    pub fn holdings(&self, label: &str, jupiter: &[Value]) -> Vec<Holding> {
+        let about: HashMap<&str, &Value> = jupiter.iter().filter_map(|t| Some((t["id"].as_str()?, t))).collect();
+        let make = |mint: &str, quantity: f64, kind: Kind, protocol: Option<&str>| {
+            let token = about.get(mint).copied().unwrap_or(&Value::Null);
+            let price = token["usdPrice"].as_f64();
+            let value = price.map_or(0.0, |p| quantity * p);
+            let pct = token["stats24h"]["priceChange"].as_f64();
+            let (symbol, name) = if mint == SOL {
+                ("SOL".to_owned(), "Solana".to_owned())
+            } else {
+                let short = || format!("{}…", mint.chars().take(4).collect::<String>());
+                (text(&token["symbol"]).unwrap_or_else(short), text(&token["name"]).unwrap_or("Unknown token".into()))
+            };
+            Holding {
+                id: format!("{label}:{}:{mint}", json!(kind).as_str().unwrap_or_default()),
+                symbol,
+                name,
+                icon_url: text(&token["icon"]),
+                chain: "solana".to_owned(),
+                wallet_label: label.to_owned(),
+                kind,
+                protocol: protocol.map(str::to_owned),
+                quantity,
+                price,
+                value,
+                change24h_abs: day_change(value, pct),
+                change24h_pct: pct,
+            }
+        };
+        let real = |mint: &str| {
+            about.get(mint).is_some_and(|t| {
+                t["audit"]["isSus"].as_bool() != Some(true)
+                    && (t["isVerified"].as_bool() == Some(true)
+                        || t["liquidity"].as_f64().unwrap_or(0.0) >= MIN_LIQUIDITY)
+            })
+        };
+        let mut out = Vec::new();
+        if self.lamports > 0.0 {
+            out.push(make(SOL, self.lamports / 1e9, Kind::Wallet, None));
+        }
+        if self.staked > 0.0 {
+            out.push(make(SOL, self.staked / 1e9, Kind::Staked, Some("Native staking")));
+        }
+        let tokens = self.balances();
+        out.extend(tokens.iter().filter(|(m, _)| real(m)).map(|(m, q)| make(m, *q, Kind::Wallet, None)));
+        out
+    }
+}
+
+async fn solana_ask(net: &Net, rpc: &str, method: &str, params: Value) -> Result<Value, String> {
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }).to_string();
+    let reply: Value = net.post(rpc, &body, SOLANA_FRESH).await.map_err(|e| match e {
+        NetError::Status(_, code) => format!("Solana RPC responded {code}"),
+        _ => "Solana RPC didn't answer".to_owned(),
+    })?;
+    match &reply["error"] {
+        Value::Null => Ok(reply["result"].clone()),
+        e => Err(format!("Solana RPC error: {}", e["message"].as_str().unwrap_or("unknown"))),
+    }
+}
+
+async fn solana_wallet(net: &Net, rpc: &str, w: &Wallet) -> Result<Found, String> {
+    let ask = |method: &'static str, params: Value| solana_ask(net, rpc, method, params);
+    let staked = async {
+        // Accounts this wallet may withdraw from. Some servers refuse the question; staking is then left out.
+        let filter = json!({ "memcmp": { "offset": 44, "bytes": w.address } });
+        let options = json!({ "encoding": "base64", "dataSlice": { "offset": 0, "length": 0 }, "filters": [filter] });
+        let found = ask("getProgramAccounts", json!([STAKE_PROGRAM, options])).await.unwrap_or_default();
+        found.as_array().into_iter().flatten().filter_map(|a| a["account"]["lamports"].as_f64()).sum::<f64>()
+    };
+    let tokens = try_join_all(TOKEN_PROGRAMS.map(|program| {
+        ask("getTokenAccountsByOwner", json!([w.address, { "programId": program }, { "encoding": "jsonParsed" }]))
+    }));
+    let (lamports, staked, tokens) = tokio::join!(ask("getBalance", json!([w.address])), staked, tokens);
+    let lamports = lamports?["value"].as_f64().ok_or("Solana RPC sent no balance")?;
+    let replies = SolanaReplies { lamports, staked, tokens: tokens? };
+
+    let balances = replies.balances();
+    let mints: Vec<&str> = std::iter::once(SOL).chain(balances.iter().map(|(m, _)| m.as_str())).collect();
+    let mut known: Vec<Value> = Vec::new();
+    for hundred in mints.chunks(100) {
+        let url = format!("https://lite-api.jup.ag/tokens/v2/search?query={}", hundred.join(","));
+        let found: Vec<Value> = net.json(&url, &[], SOLANA_FRESH).await.map_err(|e| match e {
+            NetError::Status(_, code) => format!("Jupiter responded {code}"),
+            other => other.to_string(),
+        })?;
+        known.extend(found);
+    }
+    Ok(Found { holdings: replies.holdings(&w.label, &known), history: Vec::new() })
+}
+
+// --- Bitcoin ---
+
+const BITCOIN_ICON: &str = "https://assets.coingecko.com/coins/images/1/small/bitcoin.png";
+const PRICE_FRESH: Duration = Duration::from_secs(300);
+
+async fn bitcoin_wallets(net: &Net, s: &Settings, range: Option<Range>) -> Result<Found, String> {
+    let key: Vec<(&str, &str)> = s.coingecko_key.iter().map(|k| ("x-cg-demo-api-key", k.as_str())).collect();
+    let price_url =
+        "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true";
+    let named = |e: NetError| match e {
+        NetError::Status(_, code) => format!("CoinGecko responded {code}"),
+        other => other.to_string(),
+    };
+    let balances = try_join_all(s.bitcoin.iter().map(|w| bitcoin::balance(net, &w.address)));
+    let past = async {
+        let Some(range) = range else { return Value::Null };
+        let url = format!(
+            "https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days={}",
+            range.days()
+        );
+        net.json::<Value>(&url, &key, PRICE_FRESH).await.unwrap_or_default()
+    };
+    let (balances, price, past) = tokio::join!(balances, net.json::<Value>(price_url, &key, PRICE_FRESH), past);
+    let (balances, price) = (balances.map_err(|e| e.to_string())?, price.map_err(named)?);
+    let usd = price["bitcoin"]["usd"].as_f64().ok_or("CoinGecko returned no BTC price")?;
+    let pct = price["bitcoin"]["usd_24h_change"].as_f64();
+    let holdings = s.bitcoin.iter().zip(&balances).map(|(w, quantity)| {
+        let value = quantity * usd;
+        Holding {
+            id: format!("btc:{}", w.label),
+            symbol: "BTC".into(),
+            name: "Bitcoin".into(),
+            icon_url: Some(BITCOIN_ICON.into()),
+            chain: "bitcoin".into(),
+            wallet_label: w.label.clone(),
+            kind: Kind::Wallet,
+            protocol: None,
+            quantity: *quantity,
+            price: Some(usd),
+            value,
+            change24h_abs: day_change(value, pct),
+            change24h_pct: pct,
+        }
+    });
+    // Close enough: today's balance at each day's price.
+    Ok(Found { holdings: holdings.collect(), history: pairs(&past["prices"], 1.0, balances.iter().sum()) })
+}
+
+// --- The trading bot's account ---
+
+const EXCHANGE: &str = "Hyperliquid";
+const EXCHANGE_ICON: &str = "https://coin-images.coingecko.com/asset_platforms/images/243/small/hyperliquid.png";
+
+async fn bot_account(net: &Net, w: &Wallet) -> Result<Found, String> {
+    let s = hyperliquid::snapshot(net, w).await?;
+    if s.account_usd <= 0.0 {
+        return Ok(Found::default());
+    }
+    let holding = Holding {
+        id: "hyperliquid".into(),
+        symbol: BOT.into(),
+        name: "Trading bot account".into(),
+        icon_url: Some(EXCHANGE_ICON.into()),
+        chain: "hyperliquid".into(),
+        wallet_label: w.label.clone(),
+        kind: Kind::Deposit,
+        protocol: Some(EXCHANGE.into()),
+        quantity: 1.0,
+        price: Some(s.account_usd),
+        value: s.account_usd,
+        change24h_abs: Some(s.performance.day.pnl_usd),
+        change24h_pct: s.performance.day.return_pct,
+    };
+    Ok(Found { holdings: vec![holding], history: Vec::new() })
+}
+
+// --- All of it together ---
+
+#[derive(Default)]
+struct Found {
+    holdings: Vec<Holding>,
+    history: Vec<Point>,
+}
+
+/// Adds several lines up on one grid. It starts where every line has begun,
+/// and each one counts with its last known value.
+pub fn add_up(lines: &[Vec<Point>]) -> Vec<Point> {
+    const STEPS: usize = 150;
+    let mut lines: Vec<Vec<Point>> = lines.iter().filter(|l| !l.is_empty()).cloned().collect();
+    for l in &mut lines {
+        l.sort_by(|a, b| a.t.total_cmp(&b.t));
+    }
+    let start = lines.iter().map(|l| l[0].t).fold(f64::NEG_INFINITY, f64::max);
+    let end = lines.iter().map(|l| l[l.len() - 1].t).fold(f64::NEG_INFINITY, f64::max);
+    if lines.is_empty() || end <= start {
+        return Vec::new();
+    }
+    let mut at = vec![0; lines.len()];
+    (0..STEPS)
+        .map(|i| {
+            let t = start + (end - start) * i as f64 / (STEPS - 1) as f64;
+            let mut v = 0.0;
+            for (line, at) in lines.iter().zip(&mut at) {
+                while *at + 1 < line.len() && line[*at + 1].t <= t {
+                    *at += 1;
+                }
+                v += line[*at].v;
+            }
+            Point { t, v }
+        })
+        .collect()
+}
+
+/// Everything in every wallet. `range` also asks for its value over time.
+/// A wallet that can't be read is named in `sources`, and the rest still count.
+pub async fn portfolio(net: &Net, s: &Settings, range: Range, with_history: bool) -> Portfolio {
+    let now = jiff::Timestamp::now().as_millisecond();
+    let history = with_history.then_some(range);
+    let zerion_key = s.zerion_key.as_deref().filter(|_| !s.evm.is_empty());
+    if zerion_key.is_none() && s.solana.is_empty() && s.bitcoin.is_empty() {
+        return demo(range, now);
+    }
+
+    // Zerion is asked about one wallet at a time, because of its limits.
+    let evm = async {
+        let mut out = Vec::new();
+        for w in zerion_key.iter().flat_map(|_| &s.evm) {
+            out.push((w.label.clone(), evm_wallet(net, zerion_key.unwrap_or_default(), w, history).await));
+        }
+        out
+    };
+    let rpc = s.solana_rpc.as_deref().unwrap_or("https://api.mainnet-beta.solana.com");
+    let solana = join_all(s.solana.iter().map(|w| solana_wallet(net, rpc, w)));
+    let bitcoin = async {
+        let labels: Vec<&str> = s.bitcoin.iter().map(|w| w.label.as_str()).collect();
+        if labels.is_empty() { None } else { Some((labels.join(", "), bitcoin_wallets(net, s, history).await)) }
+    };
+    let bot = async {
+        match s.bot() {
+            Some(w) => Some((EXCHANGE.to_owned(), bot_account(net, w).await)),
+            None => None,
+        }
+    };
+    let (evm, solana, bitcoin, bot) = tokio::join!(evm, solana, bitcoin, bot);
+    let solana = s.solana.iter().map(|w| w.label.clone()).zip(solana);
+
+    let mut holdings = Vec::new();
+    let mut lines = Vec::new();
+    let mut sources = Vec::new();
+    for (label, found) in evm.into_iter().chain(solana).chain(bitcoin).chain(bot) {
+        let message = match found {
+            Ok(f) => {
+                holdings.extend(f.holdings);
+                lines.push(f.history);
+                None
+            }
+            Err(e) => {
+                eprintln!("[portfolio] a wallet failed: {e}");
+                Some(e)
+            }
+        };
+        sources.push(Source { label, ok: message.is_none(), message });
+    }
+    Portfolio {
+        holdings: tidy(holdings, s.bot().map(|w| w.label.as_str())),
+        history: add_up(&lines),
+        range,
+        sources,
+        demo: false,
+        updated_at: now,
+    }
+}
+
+/// Largest first, with plain ids in place of the sources' own, which can contain addresses.
+pub fn tidy(mut holdings: Vec<Holding>, bot_label: Option<&str>) -> Vec<Holding> {
+    // If a wallet source ever starts reporting the bot's account too, keep theirs and drop ours.
+    let theirs = holdings.iter().any(|h| {
+        h.symbol != BOT
+            && Some(h.wallet_label.as_str()) == bot_label
+            && (h.chain == "hyperliquid"
+                || h.protocol.as_ref().is_some_and(|p| p.to_lowercase().contains("hyperliquid")))
+    });
+    if theirs {
+        holdings.retain(|h| h.symbol != BOT);
+    }
+    holdings.sort_by(|a, b| b.value.abs().total_cmp(&a.value.abs()));
+    for (i, h) in holdings.iter_mut().enumerate() {
+        h.id = format!("h{i}");
+    }
+    holdings
+}
+
+/// Made-up holdings, clearly named as such, for when no wallet is set up.
+pub fn demo(range: Range, now: i64) -> Portfolio {
+    type Row = (&'static str, &'static str, &'static str, &'static str, Kind, &'static str, f64, f64, f64);
+    const ROWS: [Row; 13] = [
+        ("ETH", "Ethereum", "ethereum", "Rabby 1", Kind::Wallet, "", 4.2, 3650.0, 2.1),
+        ("USDC", "USD Coin", "base", "Rabby 1", Kind::Wallet, "", 3200.0, 1.0, 0.0),
+        ("ARB", "Arbitrum", "arbitrum", "Rabby 1", Kind::Wallet, "", 2500.0, 0.82, -3.4),
+        ("wstETH", "Wrapped stETH", "ethereum", "Rabby 2", Kind::Deposit, "Aave V3", 3.1, 4380.0, 2.0),
+        ("USDC", "USD Coin", "ethereum", "Rabby 2", Kind::Loan, "Aave V3", 5000.0, 1.0, 0.0),
+        ("ETH", "Ethereum", "arbitrum", "Rabby 2", Kind::Deposit, "Uniswap V3", 1.3, 3650.0, 2.1),
+        ("USDC", "USD Coin", "arbitrum", "Rabby 2", Kind::Deposit, "Uniswap V3", 4700.0, 1.0, 0.0),
+        ("AERO", "Aerodrome", "base", "Rabby 2", Kind::Reward, "Aerodrome", 410.0, 1.05, 5.6),
+        ("SOL", "Solana", "solana", "Phantom", Kind::Wallet, "", 38.0, 182.0, 4.2),
+        ("JUP", "Jupiter", "solana", "Phantom", Kind::Wallet, "", 1800.0, 0.91, -1.7),
+        ("JitoSOL", "Jito Staked SOL", "solana", "Solflare", Kind::Staked, "Jito", 25.0, 221.0, 4.1),
+        ("USDC", "USD Coin", "solana", "Solflare", Kind::Deposit, "Kamino", 2600.0, 1.0, 0.0),
+        ("BTC", "Bitcoin", "bitcoin", "Blue", Kind::Wallet, "", 0.42, 98500.0, 1.3),
+    ];
+    let holdings: Vec<Holding> = ROWS
+        .iter()
+        .enumerate()
+        .map(|(i, (symbol, name, chain, label, kind, protocol, quantity, price, pct))| {
+            let value = quantity * price * if *kind == Kind::Loan { -1.0 } else { 1.0 };
+            Holding {
+                id: format!("demo-{i}"),
+                symbol: (*symbol).into(),
+                name: (*name).into(),
+                icon_url: None,
+                chain: (*chain).into(),
+                wallet_label: (*label).into(),
+                kind: *kind,
+                protocol: (!protocol.is_empty()).then(|| (*protocol).into()),
+                quantity: *quantity,
+                price: Some(*price),
+                value,
+                change24h_abs: day_change(value, Some(*pct)),
+                change24h_pct: Some(*pct),
+            }
+        })
+        .collect();
+
+    const POINTS: usize = 120;
+    let total: f64 = holdings.iter().map(|h| h.value).sum();
+    let mut seed: u64 = 2 * 7_919 + 17;
+    let swing = if range.days() > 30 { 0.03 } else { 0.008 };
+    let mut level = 1.0;
+    let walk: Vec<f64> = (0..POINTS)
+        .map(|_| {
+            seed = (seed * 1_664_525 + 1_013_904_223) % 4_294_967_296;
+            level *= 1.0 + (seed as f64 / 4_294_967_296.0 - 0.47) * swing;
+            level
+        })
+        .collect();
+    let span = (range.days() * 86_400_000) as f64;
+    let history = walk.iter().enumerate().map(|(i, w)| Point {
+        t: now as f64 - span + span * i as f64 / (POINTS - 1) as f64,
+        v: w * total / walk[POINTS - 1],
+    });
+    Portfolio {
+        history: history.collect(),
+        holdings,
+        range,
+        sources: vec![Source {
+            label: "Demo data".into(),
+            ok: true,
+            message: Some("Placeholder values — add API keys to see real holdings".into()),
+        }],
+        demo: true,
+        updated_at: now,
+    }
+}

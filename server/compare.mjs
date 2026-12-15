@@ -11,7 +11,7 @@ const QUESTIONS = [
   ...["VOO", "QQQ", "SCHD", "KO"].map((s) => `asset?market=stock&symbol=${s}`),
   "asset?market=stock&symbol=VOO&range=5y",
   "asset?market=nope&symbol=BTC",
-  ...["cash", "journal", "alerts", "briefs", "briefs?id=nope", "markets"],
+  ...["cash", "journal", "alerts", "briefs", "briefs?id=nope", "markets", "crypto", "crypto?range=1y", "crypto?range=odd", "bot"],
 ];
 
 /** Prices move between the two requests, so the newest bar and anything worked out from it may differ a little. */
@@ -31,9 +31,7 @@ function differences(a, b, path = "", out = []) {
 const refreshed = await fetch(`${SITE}/api/portfolio/refresh`, { method: "POST", headers: { origin: SITE } });
 if (!refreshed.ok) console.log("Couldn't refresh the site's prices, so the newest bars may differ");
 
-let bad = 0;
-const asked = QUESTIONS.filter((q) => q.includes(process.env.ONLY ?? ""));
-for (const q of asked) {
+async function compare(q) {
   const ask = async (base, extra) => {
     const headers = { cookie: "pf_ccy=AUD", ...extra };
     const start = performance.now();
@@ -46,9 +44,22 @@ for (const q of asked) {
   const all = site.status !== rust.status ? [{ path: "status", a: site.status, b: rust.status, gap: Infinity }] : site.status === 200 ? differences(site.body, rust.body) : [];
   const history = all.filter((d) => /^candles\.\d+\./.test(d.path) && !d.path.startsWith(`candles.${last}.`));
   const serious = all.filter((d) => d.gap > ROOM && d.path !== "from" && d.path !== `candles.${last}.v`);
-  if (history.length || serious.length) bad++;
-  console.log(`${history.length || serious.length ? "DIFFERS" : "same   "} ${site.status} ${q}  (${last >= 0 ? `${last + 1} bars, ` : ""}site ${site.ms} ms, Rust ${rust.ms} ms, ${all.length} small)`);
-  for (const d of [...history, ...serious].slice(0, 5)) console.log(`          ${d.path}: site ${d.a}, Rust ${d.b}`);
+  return { site, rust, last, small: all.length, found: [...history, ...serious] };
+}
+
+const asked = QUESTIONS.filter((q) => q.includes(process.env.ONLY ?? ""));
+let bad = 0;
+for (const q of asked) {
+  let r = await compare(q);
+  // An open position or a fast market can move between two requests, so a difference has to last.
+  for (let again = 0; again < 3 && r.found.length; again++) {
+    await new Promise((done) => setTimeout(done, 2000));
+    r = await compare(q);
+  }
+  const { site, rust, last, small, found } = r;
+  if (found.length) bad++;
+  console.log(`${found.length ? "DIFFERS" : "same   "} ${site.status} ${q}  (${last >= 0 ? `${last + 1} bars, ` : ""}site ${site.ms} ms, Rust ${rust.ms} ms, ${small} small)`);
+  for (const d of found.slice(0, 5)) console.log(`          ${d.path}: site ${d.a}, Rust ${d.b}`);
 }
 console.log(bad ? `${bad} of ${asked.length} differ` : `All ${asked.length} answers match`);
 process.exitCode = bad ? 1 : 0;

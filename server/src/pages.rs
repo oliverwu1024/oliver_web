@@ -3,13 +3,14 @@
 use crate::candles::Market;
 use crate::daily::{daily, daily_all};
 use crate::fx::{Display, display, usd_rates};
+use crate::holdings::{Holding, Point, Range, portfolio};
 use crate::journal::{Buy, Cost, cost_basis};
 use crate::names::{name_of, popular};
 use crate::radar::radar;
 use crate::schedule::{Event, melbourne_date, next_briefs};
 use crate::store::StoreError;
 use crate::web::App;
-use crate::{alerts, schwab};
+use crate::{alerts, hyperliquid, schwab};
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -187,7 +188,7 @@ async fn coin_moves(app: &App) -> Moves {
     let coins = || popular(Market::Crypto).iter().flat_map(|g| &g.items);
     let ids: Vec<&str> = coins().filter_map(|i| i.id.as_deref()).collect();
     let url = format!("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids={}", ids.join(","));
-    let key = app.about.coingecko_key.as_deref().map(|k| ("x-cg-demo-api-key", k));
+    let key = app.wallets.coingecko_key.as_deref().map(|k| ("x-cg-demo-api-key", k));
     let rows: Vec<Row> = match app.net.json(&url, key.as_slice(), Duration::from_secs(120)).await {
         Ok(r) => r,
         Err(e) => {
@@ -257,4 +258,62 @@ pub async fn markets(app: &App) -> Result<Markets, StoreError> {
     let mut groups = shelves(Market::Crypto, coins);
     groups.extend(shelves(Market::Stock, stocks));
     Ok(Markets { watching, groups })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Crypto {
+    currency: String,
+    updated_at: i64,
+    range: Range,
+    holdings: Vec<Holding>,
+    history: Vec<Point>,
+    notices: Vec<String>,
+}
+
+/// Every wallet and DeFi holding, in the currency shown.
+pub async fn crypto(app: &App, currency: &str, range: Range) -> Crypto {
+    let (p, shown) = tokio::join!(portfolio(&app.net, &app.wallets, range, true), display(&app.net, currency));
+    let k = shown.per_usd;
+    let mut notices = Vec::new();
+    if p.demo {
+        notices.push("These are placeholder holdings until your wallets are set up.".to_owned());
+    }
+    let failed: Vec<&str> = p.sources.iter().filter(|s| !s.ok).map(|s| s.label.as_str()).collect();
+    if !failed.is_empty() {
+        notices.push(format!("{} didn't load, so the totals are too low for now.", failed.join(", ")));
+    }
+    let holding = |h: Holding| Holding {
+        price: h.price.map(|p| p * k),
+        value: h.value * k,
+        change24h_abs: h.change24h_abs.map(|c| c * k),
+        ..h
+    };
+    Crypto {
+        currency: shown.currency,
+        updated_at: p.updated_at,
+        range,
+        holdings: p.holdings.into_iter().map(holding).collect(),
+        history: p.history.into_iter().map(|h| Point { t: h.t, v: h.v * k }).collect(),
+        notices,
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotPage {
+    bot: Option<hyperliquid::Bot>,
+    currency: String,
+    per_usd: f64,
+}
+
+pub async fn bot(app: &App, currency: &str) -> Result<BotPage, hyperliquid::BotError> {
+    let found = async {
+        match app.wallets.bot() {
+            Some(w) => hyperliquid::bot(&app.net, w).await.map(Some),
+            None => Ok(None),
+        }
+    };
+    let (bot, shown) = tokio::join!(found, display(&app.net, currency));
+    Ok(BotPage { bot: bot?, currency: shown.currency, per_usd: shown.per_usd })
 }

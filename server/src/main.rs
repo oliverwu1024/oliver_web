@@ -1,5 +1,6 @@
 use desk_server::boxes::Key;
 use desk_server::candles::Prices;
+use desk_server::holdings::{Settings, Wallet, parse_wallets};
 use desk_server::net::Net;
 use desk_server::store::{Place, Store};
 use desk_server::web::{About, App, router};
@@ -13,6 +14,10 @@ fn setting(name: &str) -> Option<String> {
 
 fn need(name: &str) -> Result<String, Box<dyn Error>> {
     setting(name).ok_or_else(|| format!("{name} is not set").into())
+}
+
+fn wallets(name: &str) -> Vec<Wallet> {
+    parse_wallets(&setting(name).unwrap_or_default())
 }
 
 #[tokio::main]
@@ -38,7 +43,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 .and_then(|v| v.parse().ok())
                 .filter(|v: &f64| v.is_finite() && *v >= 0.0)
                 .unwrap_or(60.0),
+        },
+        wallets: Settings {
+            zerion_key: setting("ZERION_API_KEY"),
             coingecko_key: setting("COINGECKO_API_KEY"),
+            solana_rpc: setting("SOLANA_RPC_URL"),
+            evm: wallets("EVM_WALLETS"),
+            solana: wallets("SOLANA_WALLETS"),
+            bitcoin: wallets("BTC_XPUB"),
+            bot_label: setting("HYPERLIQUID_WALLET"),
         },
         secret,
     };

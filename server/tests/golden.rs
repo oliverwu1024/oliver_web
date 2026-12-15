@@ -1,35 +1,14 @@
 //! Every answer recorded from the TypeScript version, reproduced here.
 
+mod common;
+
+use common::same;
 use desk_server::{alerts, allocation, boxes, journal, market::Candle, radar, risk, schedule, schwab};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
 fn golden() -> Value {
     serde_json::from_str(include_str!("../fixtures/golden.json")).expect("fixtures/golden.json is valid")
-}
-
-/// Same shape and text, and numbers equal to within rounding in the last digits.
-fn same(path: &str, want: &Value, got: &Value) {
-    match (want, got) {
-        (Value::Number(a), Value::Number(b)) => {
-            let (a, b) = (a.as_f64().unwrap_or(f64::NAN), b.as_f64().unwrap_or(f64::NAN));
-            let room = 1e-9 * a.abs().max(b.abs()).max(1e-6);
-            assert!((a - b).abs() <= room, "{path}: TypeScript says {a}, Rust says {b}");
-        }
-        (Value::Array(a), Value::Array(b)) => {
-            assert_eq!(a.len(), b.len(), "{path}: different lengths\n{want}\n{got}");
-            for (i, (a, b)) in a.iter().zip(b).enumerate() {
-                same(&format!("{path}[{i}]"), a, b);
-            }
-        }
-        (Value::Object(a), Value::Object(b)) => {
-            assert!(a.keys().eq(b.keys()), "{path}: different fields\n{want}\n{got}");
-            for (k, v) in a {
-                same(&format!("{path}.{k}"), v, &b[k]);
-            }
-        }
-        _ => assert_eq!(want, got, "{path}"),
-    }
 }
 
 fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> T {
