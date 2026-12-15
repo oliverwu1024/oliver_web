@@ -111,14 +111,18 @@ async function check(question: string, ask: Ask, rust: { url: string; secret: st
 }
 
 /** Asks this site and the Rust server the same questions about the real holdings. */
-export const GET = () =>
+export const GET = (req: Request) =>
   respond(async () => {
     const rust = server();
     const currency = (await cookies()).get(DISPLAY_COOKIE)?.value.replace(/[^A-Za-z]/g, "") ?? "";
-    await shareSettings(); // Rust reads them again on refresh
-    // Both start from new prices, so a difference isn't just one side remembering older ones.
-    revalidateTag(MARKET_DATA_TAG, { expire: 0 });
-    await fetch(`${rust.url}/api/desk/refresh`, { method: "POST", headers: { authorization: `Bearer ${rust.secret}` }, redirect: "error", signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    if (!new URL(req.url).searchParams.has("compare")) {
+      // Both start from new prices, so a difference isn't just one side remembering older ones. Comparing
+      // is a second request: in this one the site would ask for everything again each time, and hit limits.
+      await shareSettings(); // Rust reads them again on refresh
+      revalidateTag(MARKET_DATA_TAG, { expire: 0 });
+      await fetch(`${rust.url}/api/desk/refresh`, { method: "POST", headers: { authorization: `Bearer ${rust.secret}` }, redirect: "error", signal: AbortSignal.timeout(10_000) }).catch(() => null);
+      return new Response(null, { status: 307, headers: { location: "/api/desk/check?compare=1", "cache-control": "no-store" } });
+    }
     const deadline = Date.now() + ALL_MS;
     const answers: Awaited<ReturnType<typeof check>>[] = [];
     const left = QUESTIONS.map((q, i) => ({ q, i }));
