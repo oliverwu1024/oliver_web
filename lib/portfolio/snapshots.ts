@@ -9,6 +9,8 @@ import { cryptoTotals } from "./totals";
 
 /** Daily net-worth snapshots, stored encrypted like cash (secure-store.ts). */
 
+/** A wallet copied from longer ago than this makes the day incomplete. */
+const OLD_COPY_MS = 6 * 3_600_000;
 const MAX_SNAPSHOTS = 5000; // ~13 years of dailies
 
 export function melbourneDate(d = new Date()) {
@@ -45,7 +47,7 @@ export async function takeSnapshot(): Promise<SnapshotResult> {
     cash: cash.totalUsd,
     stocks: brokerage.data?.totalUsd ?? null,
     total: c.net + cash.totalUsd + (brokerage.data?.totalUsd ?? 0),
-    partial: crypto.sources.some((s) => !s.ok) || Boolean(cash.error) || brokerageStale(brokerage),
+    partial: crypto.sources.some((s) => !s.ok || (s.from != null && now.getTime() - s.from > OLD_COPY_MS)) || Boolean(cash.error) || brokerageStale(brokerage),
     rates,
   };
 

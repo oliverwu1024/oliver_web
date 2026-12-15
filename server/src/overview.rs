@@ -1,7 +1,7 @@
 //! The first page: net worth, what it is made of, and what moved.
 
 use crate::candles::Market;
-use crate::holdings::{BOT, Holding, Kind, Portfolio};
+use crate::holdings::{BOT, Holding, Kind, Portfolio, older_copies};
 use crate::insights::Snapshot;
 use crate::names::{chart_symbol, is_stablecoin};
 use crate::pages::Bank;
@@ -351,6 +351,7 @@ pub fn build(x: Inputs) -> Overview {
     if !failed.is_empty() {
         notices.push(format!("{} didn't load, so the total is too low for now.", failed.join(", ")));
     }
+    notices.extend(older_copies(&x.crypto));
     if let Some(p) = &x.bank.problem {
         notices.push(format!("Some cash is missing from the total: {p}."));
     }

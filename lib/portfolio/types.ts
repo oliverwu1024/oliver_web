@@ -35,6 +35,8 @@ export interface SourceStatus {
   label: string;
   ok: boolean;
   message?: string;
+  /** Set when the source failed and this is an earlier copy: when that was taken, ms. */
+  from?: number;
 }
 
 export interface Portfolio {

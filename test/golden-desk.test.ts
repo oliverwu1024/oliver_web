@@ -99,7 +99,7 @@ const SCENARIOS: Scenario[] = [
     prices: { "crypto:ETH": "falling", "crypto:BTC": "crash", "crypto:SOL": "sideways", "crypto:COIN": "young", "crypto:HYPE": "newborn", "crypto:LINK": "hardly", "crypto:AVAX": "flat", "stock:VOO": "rising", "stock:COIN": "sideways", "stock:NVDA": "falling", "stock:SOL": "tiny", "stock:BRK.B": "rising" },
   },
   {
-    crypto: portfolio([hold("ETH", 20_000, { change24hAbs: -900 }), hold("ARB", 11, { change24hAbs: 1 })], { sources: [{ label: "Main", ok: true }, { label: "Cold", ok: false }, { label: "Phone", ok: false }] }),
+    crypto: portfolio([hold("ETH", 20_000, { change24hAbs: -900 }), hold("ARB", 11, { change24hAbs: 1 })], { sources: [{ label: "Main", ok: true }, { label: "Cold", ok: false }, { label: "Phone", ok: false }, { label: "Tablet", ok: true, from: NOW - 25 * 60_000 }, { label: "Old", ok: true, from: NOW - 5.5 * HOUR }, { label: "Now", ok: true, from: NOW }] }),
     cash: bank([], "No FX rate for XXX"),
     targets: { ETH: 60, VOO: 60 }, // don't add up, so ignored
     snapshots: [snap("2026-12-11", 24_000, { stocks: null, rates: {} })],

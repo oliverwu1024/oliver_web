@@ -1,4 +1,4 @@
-import type { Holding } from "./types";
+import type { Holding, Portfolio } from "./types";
 
 export function cryptoTotals(holdings: Holding[]) {
   const assets = holdings.reduce((a, h) => a + Math.max(h.value, 0), 0);
@@ -11,4 +11,14 @@ export function cryptoTotals(holdings: Holding[]) {
   const prev = net - change24h;
   const change24hPct = prev !== 0 ? (change24h / Math.abs(prev)) * 100 : null;
   return { assets, debt, net, deployed, change24h, change24hPct };
+}
+
+/** Says which wallets show an earlier copy, because their source wouldn't answer. */
+export function olderCopies(p: Pick<Portfolio, "sources" | "updatedAt">): string[] {
+  return p.sources.flatMap((s) => {
+    if (!s.from) return [];
+    const minutes = Math.max(1, Math.round((p.updatedAt - s.from) / 60_000));
+    const ago = minutes < 90 ? `${minutes} min` : `${Math.round(minutes / 60)} hr`;
+    return [`${s.label} isn't answering right now, so it shows what was there ${ago} ago.`];
+  });
 }

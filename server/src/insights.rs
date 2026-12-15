@@ -7,7 +7,7 @@
 
 use crate::candles::{History, Market};
 use crate::daily::daily_all;
-use crate::holdings::{BOT, Kind, Portfolio, Range, portfolio};
+use crate::holdings::{BOT, Kind, Portfolio, Range, Saved, portfolio};
 use crate::market::Candle;
 use crate::names::{chart_symbol, is_stablecoin};
 use crate::radar::{Radar, radar};
@@ -353,6 +353,12 @@ impl Plan {
     }
 }
 
+/// Earlier copies of the wallets, for when a source refuses to answer.
+pub async fn saved_wallets(app: &App) -> Saved {
+    let (copies, whole) = tokio::join!(app.store.read("wallets-last"), app.store.read("holdings-cache"));
+    Saved { copies: copies.ok().flatten().unwrap_or_default(), whole: whole.ok().flatten() }
+}
+
 /// The wallets now, or as the website last saved them if that was within `max_age_ms`.
 async fn wallets(app: &App, max_age_ms: i64) -> Portfolio {
     if max_age_ms > 0 {
@@ -362,7 +368,7 @@ async fn wallets(app: &App, max_age_ms: i64) -> Portfolio {
             return p;
         }
     }
-    portfolio(&app.net, &app.wallets(), Range::Day, false).await
+    portfolio(&app.net, &app.wallets(), &saved_wallets(app).await, Range::Day, false).await
 }
 
 pub async fn load(app: &App, max_age_ms: i64) -> Insights {
