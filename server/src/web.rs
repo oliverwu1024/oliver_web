@@ -227,7 +227,14 @@ async fn job(State(app): State<Shared>, Path(name): Path<String>) -> Response {
         return not_found();
     }
     // A job that can't save what it sent would send it again next time, so it doesn't start.
-    if app.telegram().is_none() || !(app.store.writable() || app.store.check_writable().await) {
+    let telegram = app.telegram().is_some();
+    if !telegram || !(app.store.writable() || app.store.check_writable().await) {
+        let why = match (telegram, app.telegram_token.is_some()) {
+            (true, _) => "saved data is read only",
+            (false, false) => "TELEGRAM_BOT_TOKEN is not set",
+            (false, true) => "the owner's Telegram id isn't known, open the check page on the site once",
+        };
+        eprintln!("[job:{name}] not ready: {why}");
         return reply(StatusCode::SERVICE_UNAVAILABLE, json!({ "status": "not-ready" }));
     }
     let now = jiff::Timestamp::now().as_millisecond();
@@ -236,7 +243,10 @@ async fn job(State(app): State<Shared>, Path(name): Path<String>) -> Response {
         _ => jobs::run_bot(&app, now).await.map(|n| json!({ "status": if n > 0 { "sent" } else { "idle" } })),
     };
     match done {
-        Ok(body) => reply(StatusCode::OK, body),
+        Ok(body) => {
+            println!("[job:{name}] done: {body}"); // a status and a count, nothing about the portfolio
+            reply(StatusCode::OK, body)
+        }
         Err(e) => {
             eprintln!("[job:{name}] {e}");
             reply(StatusCode::INTERNAL_SERVER_ERROR, json!({ "status": "error" }))
