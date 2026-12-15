@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { insights } from "@/test/ai-fixtures";
 import type { Snapshot } from "@/lib/portfolio/snapshot-shared";
-import { splitBriefText, TELEGRAM_MARK, templateBrief } from "./briefs-shared";
+import { splitBriefText, stockShareFor, TELEGRAM_MARK, templateBrief } from "./briefs-shared";
 import { shapeContext } from "./context";
 import { costUsd, monthlyBudgetUsd, usageMonth } from "./pricing";
 
@@ -73,5 +73,24 @@ describe("brief text", () => {
     expect(b.body).toContain("$10,000");
     expect(b.body).toContain("score 79");
     expect(b.telegram).toContain("BTC (79)");
+  });
+});
+
+describe("balance between stocks and crypto", () => {
+  it("measures invested money, not cash or the trading bot", () => {
+    const d = {
+      ...insights,
+      positions: [{ key: "BTC", valueUsd: 100 }, { key: "VOO", valueUsd: 300 }, { key: "CASH", valueUsd: 900 }, { key: "BOT", valueUsd: 500 }],
+      stocks: [{ symbol: "VOO", qty: 1, avgUsd: 1, valueUsd: 300 }],
+    };
+    expect(shapeContext(d, [], now).investedMix).toEqual({ stocksPct: 75, cryptoPct: 25 });
+    expect(shapeContext({ ...d, positions: [], stocks: null }, [], now).investedMix).toBeNull();
+  });
+
+  it("follows the split within limits, and stays on crypto at weekends", () => {
+    expect(stockShareFor("us-close", { stocksPct: 60, cryptoPct: 40 })).toBe(0.6);
+    expect(stockShareFor("asia", { stocksPct: 100, cryptoPct: 0 })).toBe(0.75);
+    expect(stockShareFor("asia", { stocksPct: 0, cryptoPct: 100 })).toBe(0.25);
+    expect(stockShareFor("weekend", { stocksPct: 100, cryptoPct: 0 })).toBeLessThan(0.2);
   });
 });

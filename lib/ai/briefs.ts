@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { BetaContentBlock, BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
-import { BRIEF_META, BRIEF_SYSTEM, splitBriefText, templateBrief, type Brief, type BriefKind } from "./briefs-shared";
+import { BRIEF_META, BRIEF_SYSTEM, splitBriefText, stockShareFor, templateBrief, type Brief, type BriefKind } from "./briefs-shared";
 import { AiUnavailable, assertCanSpend, callClaude, deadline, sourcesOf, textOf } from "./client";
 import type { AiContext } from "./context";
 import { buildContext } from "./load-context";
@@ -84,7 +84,10 @@ export async function generateBrief(
   try {
     await assertCanSpend(); // skip the news fetch when we already know we can't call
     const assets = ctx.radar.map((r) => ({ market: r.market, symbol: r.asset, name: r.name }));
-    const news = headlinesForAi(await getNews(assets, kind === "weekly" || kind === "monthly" || kind === "preview" ? 24 * 7 : 36));
+    const news = headlinesForAi(
+      await getNews(assets, kind === "weekly" || kind === "monthly" || kind === "preview" ? 24 * 7 : 36),
+      stockShareFor(kind, ctx.investedMix),
+    );
     brief = { ...base, kind, mode: "ai", ...(await writeWithClaude(kind, ctx, news)) };
   } catch (e) {
     if (!(e instanceof AiUnavailable)) console.warn("[ai] brief failed", e);

@@ -49,10 +49,22 @@ export async function getNews(assets: NewsAsset[], maxAgeHours = 72, now = Date.
 export const assetsOf = (radar: Pick<RadarRow, "market" | "key" | "name">[]): NewsAsset[] =>
   radar.map((r) => ({ market: r.market, symbol: r.key, name: r.name }));
 
-/** A compact mix for Claude: stories about the investor's assets first, then the general picture. */
-export function headlinesForAi(news: NewsItem[], mine = 14, general = 12) {
-  const about = news.filter((n) => n.assets.length).slice(0, mine);
-  const rest = news.filter((n) => !n.assets.length).slice(0, general);
+/**
+ * A compact mix for Claude: stories about the investor's assets first, then the
+ * general picture. Crypto sites publish far more often than business ones, so
+ * taking the newest stories would be nearly all crypto: `stockShare` (0–1) sets
+ * the split instead. A side with too few stories gives its room to the other.
+ */
+export function headlinesForAi(news: NewsItem[], stockShare = 0.5, mine = 14, general = 12) {
+  const pick = (from: NewsItem[], total: number) => {
+    const markets = from.filter((n) => n.topic === "markets");
+    const crypto = from.filter((n) => n.topic === "crypto");
+    const want = Math.round(total * stockShare);
+    const m = Math.min(markets.length, Math.max(want, total - crypto.length));
+    return [...markets.slice(0, m), ...crypto.slice(0, total - m)];
+  };
+  const about = pick(news.filter((n) => n.assets.length), mine);
+  const rest = pick(news.filter((n) => !n.assets.length), general);
   return [...about, ...rest].map((n) => ({
     headline: n.title,
     source: n.source,
