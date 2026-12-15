@@ -42,3 +42,6 @@ next-env.d.ts
 
 # local encrypted portfolio data (dev only)
 /.data/
+
+# backups from the Telegram bot (encrypted), and anything opened from them
+portfolio-backup-*
