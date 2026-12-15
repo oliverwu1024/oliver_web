@@ -21,7 +21,7 @@ export default async function PortfolioLayout({ children }: { children: React.Re
   const currency = await readDisplayCurrency();
 
   return (
-    <div className="pt-28 pb-24 px-6">
+    <div data-dashboard className="pt-28 pb-24 px-6">
       <div className="max-w-6xl mx-auto space-y-6">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
