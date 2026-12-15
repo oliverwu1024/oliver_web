@@ -33,10 +33,10 @@ export function costUsd(u: UsageLike | null | undefined): number {
   );
 }
 
-/** Monthly cap in USD; AI_MONTHLY_BUDGET_USD overrides the $40 default. */
+/** Monthly cap in USD; AI_MONTHLY_BUDGET_USD overrides the $60 default. */
 export function monthlyBudgetUsd(): number {
   const v = Number(process.env.AI_MONTHLY_BUDGET_USD);
-  return Number.isFinite(v) && v >= 0 && process.env.AI_MONTHLY_BUDGET_USD?.trim() ? v : 40;
+  return Number.isFinite(v) && v >= 0 && process.env.AI_MONTHLY_BUDGET_USD?.trim() ? v : 60;
 }
 
 /** Billing month in Melbourne time, e.g. "2026-12". */
