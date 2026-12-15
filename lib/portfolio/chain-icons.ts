@@ -8,6 +8,7 @@ const PATHS: Record<string, string> = {
   "binance-smart-chain": "1/small/bnb_smart_chain.png",
   avalanche: "12/small/avalanche.png",
   solana: "5/small/solana.png",
+  hyperliquid: "243/small/hyperliquid.png",
   hyperevm: "22208/small/hyperliquid.jpg",
   plasma: "32256/small/plasma.jpg",
   "zksync-era": "121/small/zksync.jpeg",

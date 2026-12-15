@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { aiConfigured } from "@/lib/ai/client";
+import { BOT_SYMBOL } from "@/lib/portfolio/types";
 import { isOwner } from "@/lib/portfolio/access";
 import { getDisplayFx } from "@/lib/portfolio/fx";
 import { fmtMoney, fmtPct } from "@/lib/portfolio/format";
@@ -51,6 +52,9 @@ export default async function InsightsPage() {
         </p>
       )}
 
+      {d.positions.some((p) => p.key === BOT_SYMBOL) && (
+        <p className="text-xs text-muted">The risk figures leave out your trading bot, which has no price history to measure. See the Bot tab.</p>
+      )}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Tile label="Volatility (1y, annual)" sub={<span className="text-muted">Current mix over the last year</span>}>
           {pct(r.volatilityPct)}

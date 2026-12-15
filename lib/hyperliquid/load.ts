@@ -1,6 +1,6 @@
 import "server-only";
+import { cachedFor } from "@/lib/market/cache";
 import { getConfig } from "@/lib/portfolio/config";
-import { MARKET_DATA_TAG } from "@/lib/portfolio/redis";
 import {
   fundingTotal, parseFills, parseOrders, parsePortfolio, parsePositions, tradesFrom, tradeStats,
   type Fill, type OpenOrder, type Performance, type Period, type Position, type Trade, type TradeStats,
@@ -35,9 +35,8 @@ export interface BotData {
 async function info(type: string, user: string, revalidate: number, extra: object = {}): Promise<unknown> {
   const res = await fetch("https://api.hyperliquid.xyz/info", {
     method: "POST",
-    headers: { "content-type": "application/json" },
     body: JSON.stringify({ type, user, ...extra }),
-    next: { revalidate, tags: [MARKET_DATA_TAG] }, // the limit is per IP and shared on Vercel, so always cache
+    ...cachedFor(revalidate, { "content-type": "application/json" }), // the limit is per IP and shared on Vercel, so always cache
     signal: AbortSignal.timeout(10_000),
   });
   if (res.status === 429) throw new Error("Hyperliquid is limiting requests, try again in a minute");
@@ -52,13 +51,33 @@ export function botWallet(): { label: string; address: string } | null {
   return w && /^0x[0-9a-fA-F]{40}$/.test(w.address) ? w : null;
 }
 
+async function botUser(address: string): Promise<string> {
+  // Bots often sign with an "API wallet", whose own account is always empty: follow it to the real one.
+  const role = (await info("userRole", address, 86_400)) as { role?: string; data?: { user?: string } };
+  return role.role === "agent" && role.data?.user ? role.data.user : address;
+}
+
+export interface BotSnapshot {
+  label: string;
+  accountUsd: number;
+  performance: Record<Period, Performance>;
+  positions: Position[];
+}
+
+/** Balance, profit and positions only: cheap enough to check every few minutes. */
+export async function loadBotSnapshot(): Promise<BotSnapshot | null> {
+  const wallet = botWallet();
+  if (!wallet) return null;
+  const user = await botUser(wallet.address);
+  const [portfolio, state] = await Promise.all([info("portfolio", user, 60), info("clearinghouseState", user, 30)]);
+  const performance = parsePortfolio(portfolio);
+  return { label: wallet.label, accountUsd: performance.day.value.at(-1)?.[1] ?? 0, performance, positions: parsePositions(state) };
+}
+
 export async function loadBot(now = Date.now()): Promise<BotData | null> {
   const wallet = botWallet();
   if (!wallet) return null;
-
-  // Bots often sign with an "API wallet", whose own account is always empty: follow it to the real one.
-  const role = (await info("userRole", wallet.address, 86_400)) as { role?: string; data?: { user?: string } };
-  const user = role.role === "agent" && role.data?.user ? role.data.user : wallet.address;
+  const user = await botUser(wallet.address);
 
   // Rounded to the hour so the cached reply can be reused.
   const startTime = Math.floor(now / 3_600_000) * 3_600_000 - FUNDING_DAYS * 86_400_000;

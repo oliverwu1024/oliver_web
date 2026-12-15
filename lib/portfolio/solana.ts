@@ -1,6 +1,6 @@
 import "server-only";
+import { cachedFor } from "@/lib/market/cache";
 import type { LabeledWallet } from "./config";
-import { MARKET_DATA_TAG } from "./redis";
 import type { Holding } from "./types";
 
 /**
@@ -29,9 +29,8 @@ function rpcUrl() {
 async function rpc<T>(method: string, params: unknown[]): Promise<T> {
   const res = await fetch(rpcUrl(), {
     method: "POST",
-    headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    next: { revalidate: REVALIDATE_SECONDS, tags: [MARKET_DATA_TAG] },
+    ...cachedFor(REVALIDATE_SECONDS, { "content-type": "application/json" }),
   });
   if (!res.ok) throw new Error(`Solana RPC responded ${res.status}`);
   const body = (await res.json()) as { result?: T; error?: { message?: string } };
@@ -80,7 +79,7 @@ async function jupiterTokens(mints: string[]): Promise<Map<string, JupToken>> {
     const chunk = mints.slice(i, i + 100);
     const res = await fetch(
       `https://lite-api.jup.ag/tokens/v2/search?query=${chunk.join(",")}`,
-      { next: { revalidate: REVALIDATE_SECONDS, tags: [MARKET_DATA_TAG] } },
+      cachedFor(REVALIDATE_SECONDS),
     );
     if (!res.ok) throw new Error(`Jupiter responded ${res.status}`);
     for (const t of (await res.json()) as JupToken[]) out.set(t.id, t);

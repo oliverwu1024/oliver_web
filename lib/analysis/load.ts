@@ -2,6 +2,7 @@ import "server-only";
 import { getPortfolio } from "@/lib/portfolio";
 import { getCachedPortfolio } from "@/lib/portfolio/cached";
 import { brokerageStale, getBrokerage } from "@/lib/schwab/brokerage";
+import { BOT_SYMBOL } from "@/lib/portfolio/types";
 import { getCash } from "@/lib/portfolio/cash";
 import { loadSnapshots } from "@/lib/portfolio/snapshots";
 import { loadWatchlist } from "@/lib/journal/store";
@@ -86,7 +87,7 @@ export async function loadInsights(opts: { maxAgeMs?: number } = {}): Promise<In
   const value = new Map<string, number>();
   const meta = new Map<string, { name: string; iconUrl?: string }>();
   const walletPrice = new Map<string, number>();
-  const unchartable = new Set<string>(); // options, bonds: counted, not scored
+  const unchartable = new Set<string>(); // options, bonds, the bot account: counted, not scored
   let stables = 0;
   const stableCoins = new Map<string, InsightsData["stables"][number]>();
   let debtUsd = 0;
@@ -100,6 +101,12 @@ export async function loadInsights(opts: { maxAgeMs?: number } = {}): Promise<In
       const symbol = h.symbol.toUpperCase();
       const seen = stableCoins.get(symbol);
       stableCoins.set(symbol, { symbol, valueUsd: (seen?.valueUsd ?? 0) + h.value, price: seen?.price ?? h.price });
+      continue;
+    }
+    if (h.symbol === BOT_SYMBOL) {
+      value.set(BOT_SYMBOL, h.value);
+      meta.set(BOT_SYMBOL, { name: h.name, iconUrl: h.iconUrl });
+      unchartable.add(BOT_SYMBOL);
       continue;
     }
     const key = chartSymbol(h.symbol);
@@ -191,8 +198,9 @@ export async function loadInsights(opts: { maxAgeMs?: number } = {}): Promise<In
     .map(([key, v]) => ({ key, valueUsd: v, dipScore: scoreOf.get(key) ?? null }));
   if (cashUsd > 0) positions.push({ key: CASH_KEY, valueUsd: cashUsd });
 
+  // A leveraged bot has no price history to measure; counting it as calm cash would hide risk.
   const risk = riskReport(
-    positions.map((p) => ({ key: p.key, valueUsd: p.valueUsd, daily: candles.get(p.key) })),
+    positions.filter((p) => p.key !== BOT_SYMBOL).map((p) => ({ key: p.key, valueUsd: p.valueUsd, daily: candles.get(p.key) })),
   );
 
   const totals = snapshots.filter((s) => !s.partial).map((s) => s.total);

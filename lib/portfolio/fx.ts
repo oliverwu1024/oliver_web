@@ -1,7 +1,7 @@
 import "server-only";
+import { cachedFor } from "@/lib/market/cache";
 import { cookies } from "next/headers";
 import { CURRENCIES } from "./cash-shared";
-import { MARKET_DATA_TAG } from "./redis";
 import type { Holding, SeriesPoint } from "./types";
 
 export const DISPLAY_COOKIE = "pf_ccy";
@@ -20,7 +20,7 @@ export async function getUsdRates(
   if (need.length === 0) return out;
 
   const ecbRes = await fetch("https://api.frankfurter.dev/v1/latest?base=USD", {
-    next: { revalidate: 3600, tags: [MARKET_DATA_TAG] },
+    ...cachedFor(3600),
   }).catch(() => null);
   if (ecbRes?.ok) {
     const body = (await ecbRes.json()) as { rates?: Record<string, number> };
@@ -31,7 +31,7 @@ export async function getUsdRates(
 
   if (need.some((c) => out[c] == null)) {
     const res = await fetch("https://open.er-api.com/v6/latest/USD", {
-      next: { revalidate: 3600, tags: [MARKET_DATA_TAG] },
+      ...cachedFor(3600),
     }).catch(() => null);
     if (res?.ok) {
       const body = (await res.json()) as { result?: string; rates?: Record<string, number> };

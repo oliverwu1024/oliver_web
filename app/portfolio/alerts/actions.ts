@@ -27,6 +27,10 @@ export async function updateAlerts(_: ActionState, fd: FormData): Promise<Action
       depeg: on("depeg"),
       depegBelow: field(fd, "depegBelow"),
       housekeeping: on("housekeeping"),
+      botLoss: on("botLoss"),
+      botLossPct: field(fd, "botLossPct"),
+      botLiquidation: on("botLiquidation"),
+      botLiquidationPct: field(fd, "botLiquidationPct"),
       levels,
     }),
   );

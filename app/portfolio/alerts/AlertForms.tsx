@@ -46,6 +46,12 @@ export function SettingsForm({ s }: { s: AlertSettings }) {
         <Toggle name="depeg" on={s.depeg} title="Stablecoin off its peg">
           A stablecoin you hold falls below $<Num name="depegBelow" value={s.depegBelow} step="0.001" label="Stablecoin price limit" />
         </Toggle>
+        <Toggle name="botLoss" on={s.botLoss} title="Trading bot losing money">
+          Down <Num name="botLossPct" value={s.botLossPct} label="Bot loss, %" />% in 24 hours, and again at each further step of the same size.
+        </Toggle>
+        <Toggle name="botLiquidation" on={s.botLiquidation} title="Trading bot near liquidation">
+          The price is within <Num name="botLiquidationPct" value={s.botLiquidationPct} label="Distance to liquidation, %" />% of closing a position by force.
+        </Toggle>
         <Toggle name="housekeeping" on={s.housekeeping} title="Housekeeping">A source keeps failing to load, your Schwab login is about to expire, or AI spend reaches 80% of the cap.</Toggle>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3">

@@ -1,4 +1,5 @@
 import "server-only";
+import { cachedFor } from "@/lib/market/cache";
 import type { RadarRow } from "@/lib/analysis/load";
 import { mergeNews, parseRss, type NewsAsset, type NewsItem } from "./rss";
 
@@ -21,8 +22,7 @@ const MAX_TICKER_FEEDS = 12;
 async function feed(source: string, url: string, topic: NewsItem["topic"], asset?: string): Promise<NewsItem[]> {
   try {
     const res = await fetch(url, {
-      headers: { "user-agent": "portfolio-dashboard", accept: "application/rss+xml, application/xml, text/xml" },
-      next: { revalidate: 900 },
+      ...cachedFor(900, { "user-agent": "portfolio-dashboard", accept: "application/rss+xml, application/xml, text/xml" }),
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) throw new Error(`responded ${res.status}`);

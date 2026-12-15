@@ -60,19 +60,21 @@ async function runJob(job) {
   }
 }
 
-// Scheduled orders run beside the queue: a brief that takes two minutes mustn't delay a buy.
-// The site guarantees each order is sent once, so an overlap or a missed reply is harmless.
-let ordersBusy = false;
-async function runOrders() {
-  if (ordersBusy) return;
-  ordersBusy = true;
+// These run beside the queue: a brief that takes two minutes mustn't delay a buy or a
+// liquidation warning. The site guarantees each order is sent once, so overlaps are harmless.
+/** @type {Set<string>} */
+const busy = new Set();
+/** @param {"orders" | "bot"} job */
+async function runFrequent(job) {
+  if (busy.has(job)) return;
+  busy.add(job);
   try {
-    const reply = await callSite("/api/jobs/orders");
-    if (!reply.includes("idle")) console.log(`[job] orders: ${reply}`);
+    const reply = await callSite(`/api/jobs/${job}`);
+    if (!reply.includes("idle")) console.log(`[job] ${job}: ${reply}`);
   } catch (e) {
-    console.error(`[job] orders failed: ${message(e)}`);
+    console.error(`[job] ${job} failed: ${message(e)}`);
   } finally {
-    ordersBusy = false;
+    busy.delete(job);
   }
 }
 
@@ -83,7 +85,10 @@ setInterval(() => {
   for (let m = Math.max(lastMinute + 1, current - 10); m <= current; m++) {
     for (const job of dueJobs(new Date(m * MINUTE))) queue = queue.then(() => runJob(job));
   }
-  if (current > lastMinute && ordersDue(new Date(current * MINUTE))) void runOrders();
+  if (current > lastMinute) {
+    if (ordersDue(new Date(current * MINUTE))) void runFrequent("orders");
+    if (current % 5 === 0) void runFrequent("bot"); // crypto never closes
+  }
   lastMinute = Math.max(lastMinute, current);
 }, 15_000);
 
