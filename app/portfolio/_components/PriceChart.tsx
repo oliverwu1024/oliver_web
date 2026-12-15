@@ -72,12 +72,15 @@ const PANELS = {
 type IndicatorKey = keyof typeof OVERLAYS | keyof typeof PANELS;
 const DEFAULT_ON: IndicatorKey[] = ["sma50", "sma200", "sr", "volume", "rsi"];
 const STORAGE_KEY = "pf-chart-indicators";
+// The desk starts with a calmer chart and remembers its own choices.
+const DESK_ON: IndicatorKey[] = ["sma20"];
+const DESK_STORAGE_KEY = "desk-chart-indicators";
 
 /** Extra lines an owner page can add (average cost, buy zones, alerts…). */
 export interface ChartLine {
   price: number;
   label: string;
-  color?: "accent" | "gain" | "loss" | "muted";
+  color?: "accent" | "gain" | "loss" | "muted" | "level";
   dashed?: boolean;
 }
 
@@ -95,26 +98,26 @@ function subscribe(cb: () => void) {
   return () => window.removeEventListener("storage", cb);
 }
 
-function useIndicators(): [Set<IndicatorKey>, (k: IndicatorKey) => void] {
+function useIndicators(storageKey: string, defaults: IndicatorKey[]): [Set<IndicatorKey>, (k: IndicatorKey) => void] {
   const raw = useSyncExternalStore(
     subscribe,
-    () => localStorage.getItem(STORAGE_KEY),
+    () => localStorage.getItem(storageKey),
     () => null,
   );
   const on = useMemo(() => {
     try {
-      const parsed = raw ? (JSON.parse(raw) as IndicatorKey[]) : DEFAULT_ON;
+      const parsed = raw ? (JSON.parse(raw) as IndicatorKey[]) : defaults;
       return new Set(parsed.filter((k) => k in OVERLAYS || k in PANELS));
     } catch {
-      return new Set(DEFAULT_ON);
+      return new Set(defaults);
     }
-  }, [raw]);
+  }, [raw, defaults]);
   const toggle = (k: IndicatorKey) => {
     const next = new Set(on);
     if (next.has(k)) next.delete(k);
     else next.add(k);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify([...next]));
-    window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }));
+    localStorage.setItem(storageKey, JSON.stringify([...next]));
+    window.dispatchEvent(new StorageEvent("storage", { key: storageKey }));
   };
   return [on, toggle];
 }
@@ -155,6 +158,7 @@ export default function PriceChart({
   lines = NO_LINES,
   markers = NO_MARKERS,
   visibleFrom = null,
+  desk = false,
 }: {
   candles: Candle[];
   interval: Interval;
@@ -162,9 +166,11 @@ export default function PriceChart({
   visibleFrom?: number | null;
   lines?: ChartLine[];
   markers?: ChartMarker[];
+  /** The new design: indicator buttons tucked away, page font. */
+  desk?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [on, toggle] = useIndicators();
+  const [on, toggle] = useIndicators(desk ? DESK_STORAGE_KEY : STORAGE_KEY, desk ? DESK_ON : DEFAULT_ON);
   const theme = useThemeVersion();
   const [legend, setLegend] = useState<Legend | null>(null);
 
@@ -186,7 +192,7 @@ export default function PriceChart({
       s3: cssVar("--series-3"),
       grid: theme === "light" ? "rgba(30,41,59,0.07)" : "rgba(232,232,237,0.06)",
     };
-    const palette = { accent: c.accent, gain: c.gain, loss: c.loss, muted: c.muted };
+    const palette = { accent: c.accent, gain: c.gain, loss: c.loss, muted: c.muted, level: cssVar("--level") || c.gain };
     const intraday = interval === "15m" || interval === "1h" || interval === "4h";
 
     const chart: IChartApi = createChart(el, {
@@ -194,7 +200,8 @@ export default function PriceChart({
       layout: {
         background: { type: ColorType.Solid, color: "transparent" },
         textColor: c.muted,
-        fontSize: 11,
+        fontSize: desk ? 12 : 11,
+        ...(desk ? { fontFamily: getComputedStyle(el).fontFamily } : {}),
         attributionLogo: true, // required by the library's licence
         panes: { separatorColor: c.grid, enableResize: true },
       },
@@ -397,7 +404,7 @@ export default function PriceChart({
     });
 
     return () => chart.remove();
-  }, [candles, interval, on, theme, lines, markers, visibleFrom]);
+  }, [candles, interval, on, theme, lines, markers, visibleFrom, desk]);
 
   const shown = legend ?? (() => {
     const x = candles[candles.length - 1];
@@ -422,16 +429,27 @@ export default function PriceChart({
 
   return (
     <div className="space-y-3">
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[10px] font-mono uppercase tracking-wider text-muted w-16">Overlays</span>
-          {(Object.entries(OVERLAYS) as [IndicatorKey, string][]).map(([k, l]) => chip(k, l))}
+      {desk ? (
+        <details>
+          <summary>Indicators</summary>
+          <div className="dk-chips">
+            {(Object.entries({ ...OVERLAYS, ...PANELS }) as [IndicatorKey, string][]).map(([k, l]) => (
+              <button key={k} type="button" className="dk-option" onClick={() => toggle(k)} aria-pressed={on.has(k)}>{l}</button>
+            ))}
+          </div>
+        </details>
+      ) : (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-muted w-16">Overlays</span>
+            {(Object.entries(OVERLAYS) as [IndicatorKey, string][]).map(([k, l]) => chip(k, l))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-muted w-16">Panels</span>
+            {(Object.entries(PANELS) as [IndicatorKey, string][]).map(([k, l]) => chip(k, l))}
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[10px] font-mono uppercase tracking-wider text-muted w-16">Panels</span>
-          {(Object.entries(PANELS) as [IndicatorKey, string][]).map(([k, l]) => chip(k, l))}
-        </div>
-      </div>
+      )}
 
       {shown && (
         <div className="flex flex-wrap gap-x-4 text-xs font-mono tabular-nums text-muted">
