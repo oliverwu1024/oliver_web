@@ -8,6 +8,7 @@ const TABS = [
   { href: "/portfolio", label: "Overview" },
   { href: "/portfolio/crypto", label: "Crypto" },
   { href: "/portfolio/stocks", label: "Stocks" },
+  { href: "/portfolio/bot", label: "Bot" },
   { href: "/portfolio/cash", label: "Cash" },
   { href: "/portfolio/markets", label: "Markets" },
   { href: "/portfolio/insights", label: "Insights" },
