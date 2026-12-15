@@ -1,5 +1,5 @@
 import "server-only";
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { getRedis } from "./redis";
@@ -20,6 +20,16 @@ function getKey(): Buffer {
   const key = Buffer.from(raw, "base64");
   if (key.length !== 32) throw new Error("CASH_ENCRYPTION_KEY must be 32 bytes (base64)");
   return key;
+}
+
+/**
+ * Does this fingerprint belong to the key in use? Lets the owner confirm that a
+ * saved copy is the live key when the host won't show it. A fingerprint is
+ * sha256("key-check:" + raw key bytes); the key is random, so it reveals nothing.
+ */
+export function keyFingerprintMatches(hex: unknown): boolean {
+  if (typeof hex !== "string" || !/^[0-9a-f]{64}$/.test(hex)) return false;
+  return timingSafeEqual(Buffer.from(hex, "hex"), createHash("sha256").update("key-check:").update(getKey()).digest());
 }
 
 function encrypt(plain: string): string {

@@ -3,6 +3,7 @@ import { isBriefKind } from "@/lib/ai/briefs-shared";
 import { runAlerts } from "@/lib/alerts/run";
 import { runBotAlerts } from "@/lib/alerts/run-bot";
 import { bearerMatches } from "@/lib/bearer";
+import { keyFingerprintMatches } from "@/lib/portfolio/secure-store";
 import { telegramConfigured } from "@/lib/telegram/api";
 import { runScheduled } from "@/lib/schwab/scheduled";
 import { runBriefJob } from "@/lib/telegram/briefs";
@@ -21,9 +22,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ job: string }>
   await connection();
   if (!bearerMatches(req.headers.get("authorization"), process.env.JOBS_SECRET?.trim())) return notFound();
   const { job } = await ctx.params;
-  if (job !== "alerts" && job !== "orders" && job !== "bot" && !isBriefKind(job)) return notFound();
+  if (job !== "alerts" && job !== "orders" && job !== "bot" && job !== "key-check" && !isBriefKind(job)) return notFound();
 
   const reply = (body: object, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+  if (job === "key-check") {
+    const body = (await req.json().catch(() => null)) as { fingerprint?: unknown } | null;
+    return reply({ status: keyFingerprintMatches(body?.fingerprint) ? "same" : "different" });
+  }
   if (!telegramConfigured()) return reply({ status: "telegram-not-configured" }, 503);
   try {
     if (job === "alerts") return reply({ status: "ok", alerts: await runAlerts() });
