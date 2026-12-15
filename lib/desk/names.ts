@@ -1,4 +1,4 @@
-import { POPULAR } from "@/lib/market/popular";
+import { POPULAR } from "@/lib/market/popular-names";
 import type { Market } from "@/lib/market/types";
 
 const known = new Map((["crypto", "stock"] as const).flatMap((m) => POPULAR[m].flatMap((g) => g.items.map((i) => [`${m}:${i.symbol}`, i.name] as const))));
