@@ -14,7 +14,7 @@ const SECRET: &str = "a-made-up-secret-for-these-tests-only";
 async fn ask(path: &str, auth: Option<&str>) -> (StatusCode, String, bool) {
     let key = Key::parse("CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=").expect("key");
     let app = App {
-        prices: Prices::new(None).expect("client"),
+        prices: Prices::new().expect("client"),
         store: Store::new(Place::Folder("/nonexistent".into()), key).expect("client"),
         net: Net::new().expect("client"),
         about: About::default(),

@@ -12,7 +12,8 @@ use axum::middleware::{Next, from_fn_with_state, map_response};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, PoisonError, RwLock};
 use subtle::ConstantTimeEq;
 
 pub struct App {
@@ -20,9 +21,34 @@ pub struct App {
     pub store: Store,
     pub net: Net,
     pub about: About,
-    pub wallets: holdings::Settings,
+    /// Filled by `load_settings`.
+    pub wallets: RwLock<Arc<holdings::Settings>>,
     /// What a caller must present. Signing in with GitHub moves here in a later step.
     pub secret: String,
+}
+
+/// A setting from this program's own environment.
+pub fn setting(name: &str) -> Option<String> {
+    std::env::var(name).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
+}
+
+impl App {
+    pub fn wallets(&self) -> Arc<holdings::Settings> {
+        self.wallets.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Wallets and price sources: from the environment, or else as the website
+    /// last shared them through the encrypted storage.
+    pub async fn load_settings(&self) {
+        let shared = self.store.read::<HashMap<String, String>>("server-settings").await.unwrap_or_else(|e| {
+            eprintln!("[settings] {e}");
+            None
+        });
+        let shared = shared.unwrap_or_default();
+        let get = |name: &str| setting(name).or_else(|| shared.get(name).cloned());
+        self.prices.set_twelve_data_key(get("TWELVEDATA_API_KEY"));
+        *self.wallets.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(holdings::Settings::read(get));
+    }
 }
 
 /// What else is connected, for the pages that mention it.
@@ -115,7 +141,7 @@ async fn bot(State(app): State<Shared>, headers: HeaderMap) -> Response {
 }
 
 async fn refresh(State(app): State<Shared>) -> Response {
-    tokio::join!(app.net.forget(), app.prices.forget());
+    tokio::join!(app.net.forget(), app.prices.forget(), app.load_settings());
     StatusCode::NO_CONTENT.into_response()
 }
 

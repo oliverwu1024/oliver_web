@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const isOwner = vi.fn(async () => true);
+const docs = new Map<string, unknown>();
+vi.mock("@/lib/portfolio/secure-store", () => ({ readEncrypted: async (n: string) => docs.get(n) ?? null, writeEncrypted: async (n: string, v: unknown) => void docs.set(n, v) }));
 vi.mock("next/server", async (real) => ({ ...(await real<object>()), connection: async () => {} }));
 vi.mock("next/cache", () => ({ revalidateTag: () => {} }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "AUD" }) }) }));
@@ -39,4 +41,25 @@ it("strangers can't use it, and the secret is only sent over https", async () =>
     expect((await GET()).status).toBe(502);
   }
   expect(asked).not.toHaveBeenCalled();
+});
+
+it("passes on wallet and price settings only, and no other key", async () => {
+  const { shareSettings, SHARED } = await import("@/lib/desk/server-settings");
+  for (const n of SHARED) vi.stubEnv(n, "");
+  for (const n of ["SCHWAB_CLIENT_SECRET", "TELEGRAM_BOT_TOKEN", "ANTHROPIC_API_KEY", "AUTH_SECRET", "AUTH_GITHUB_SECRET", "DATA_ENCRYPTION_KEY", "JOBS_SECRET"]) vi.stubEnv(n, "private");
+  vi.stubEnv("EVM_WALLETS", " Main:0xabc ");
+  await shareSettings();
+  expect(docs.get("server-settings")).toEqual({ EVM_WALLETS: "Main:0xabc" });
+  expect(SHARED.join()).not.toMatch(/SCHWAB|TELEGRAM|ANTHROPIC|AUTH|ENCRYPTION|JOBS|DESK/);
+});
+
+it("one stuck question doesn't hold up the others", async () => {
+  vi.useFakeTimers();
+  asked.mockImplementation((url) => (url.includes("/cash") ? new Promise(() => {}) : Promise.resolve(Response.json({}))));
+  const page = GET();
+  await vi.advanceTimersByTimeAsync(60_000);
+  const { answers } = (await (await page).json()) as { answers: { question: string; result: string }[] };
+  vi.useRealTimers();
+  expect(answers).toHaveLength(13);
+  expect(answers.filter((a) => a.result === "Rust didn't answer").map((a) => a.question)).toEqual(["cash"]);
 });

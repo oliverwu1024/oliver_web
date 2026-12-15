@@ -2,6 +2,7 @@ import { revalidateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { differences, ROOM } from "@/lib/desk/compare";
 import { respond } from "@/lib/desk/respond";
+import { shareSettings } from "@/lib/desk/server-settings";
 import type { DeskNewsPage } from "@/lib/desk/types";
 import { DISPLAY_COOKIE } from "@/lib/portfolio/fx";
 import { MARKET_DATA_TAG } from "@/lib/portfolio/redis";
@@ -30,6 +31,9 @@ const SKIP = /^(ai|telegram|spend\.budget|updatedAt|candles\.\d+\.v)$/;
 /** Whole points, and the small result of two large numbers: a tiny price move changes these by more. */
 const JUMPY = /(score|pnlUsd|pnlPct|move|change|fundingUsd)$/i;
 const AT_ONCE = 3;
+/** Vercel stops the whole page after 60 seconds, so no question may hold up the rest. */
+const EACH_MS = 20_000;
+const ALL_MS = 50_000;
 
 function server(): { url: string; secret: string } {
   const url = process.env.DESK_SERVER_URL?.trim().replace(/\/+$/, "");
@@ -39,6 +43,8 @@ function server(): { url: string; secret: string } {
   if (!local && !/^https:\/\/[a-z0-9.-]+$/i.test(url)) throw new Error("DESK_SERVER_URL must be https:// and the host name, nothing else");
   return { url, secret };
 }
+
+const hasStories = (v: unknown): v is DeskNewsPage => Array.isArray((v as Partial<DeskNewsPage> | null)?.stories);
 
 /** A feed that fails on one side shifts every story after it, so compare the stories both have. */
 function sameStories(a: DeskNewsPage, b: DeskNewsPage): [unknown, unknown, string | null] {
@@ -57,26 +63,31 @@ const sameWords = (a: unknown, b: unknown) => typeof a === "string" && typeof b 
 
 const kind = (v: unknown) => (v === undefined ? "missing" : v === null ? "empty" : Array.isArray(v) ? "a list" : typeof v === "string" ? "text" : typeof v);
 
-async function check(question: string, ask: Ask, rust: { url: string; secret: string }, currency: string) {
+async function check(question: string, ask: Ask, rust: { url: string; secret: string }, currency: string, deadline: number) {
+  const left = () => Math.min(EACH_MS, deadline - Date.now());
+  if (left() < 2_000) return { question, siteMs: null, rustMs: null, result: "No time left, open the page again in a few minutes" };
   const timed = async (get: () => Promise<Response>) => {
     const start = performance.now();
-    const res = await get();
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("late")), Math.max(left(), 1)); });
+    const res = await Promise.race([get(), late]).finally(() => clearTimeout(timer));
     const body: unknown = await res.json().catch(() => null);
     return { status: res.status, body, ms: Math.round(performance.now() - start) };
   };
   // The site goes first: it may have to renew the Schwab sign-in that Rust then reads with.
-  const site = await timed(() => ask(new Request(`https://site.invalid/api/desk/${question}`)));
+  const site = await timed(() => ask(new Request(`https://site.invalid/api/desk/${question}`))).catch(() => null);
+  if (!site) return { question, siteMs: null, rustMs: null, result: "The site itself took too long, so there was nothing to compare" };
   const theirs = await timed(() =>
     fetch(`${rust.url}/api/desk/${question}`, {
       headers: { authorization: `Bearer ${rust.secret}`, cookie: `${DISPLAY_COOKIE}=${currency}` },
-      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(25_000),
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(EACH_MS),
     }),
   ).catch(() => null);
   const line = { question, siteMs: site.ms, rustMs: theirs?.ms ?? null };
   if (!theirs) return { ...line, result: "Rust didn't answer" };
   if (site.status !== theirs.status) return { ...line, result: `The site answered ${site.status}, Rust ${theirs.status}` };
   if (site.status !== 200) return { ...line, result: `Both answered ${site.status}` };
-  const [a, b, note] = question.startsWith("news") ? sameStories(site.body as DeskNewsPage, theirs.body as DeskNewsPage) : [site.body, theirs.body, null];
+  const [a, b, note] = question.startsWith("news") && hasStories(site.body) && hasStories(theirs.body) ? sameStories(site.body, theirs.body) : [site.body, theirs.body, null];
   const found = differences(a, b).filter((d) => d.gap > (JUMPY.test(d.path) ? 0.03 : ROOM) && !SKIP.test(d.path) && !sameWords(d.a, d.b));
   if (!found.length) return { ...line, result: "same", ...(note ? { note } : {}) };
   // Only where they differ and by how much. Never the amounts, so the owner can share this.
@@ -93,13 +104,15 @@ export const GET = () =>
   respond(async () => {
     const rust = server();
     const currency = (await cookies()).get(DISPLAY_COOKIE)?.value.replace(/[^A-Za-z]/g, "") ?? "";
+    await shareSettings(); // Rust reads them again on refresh
     // Both start from new prices, so a difference isn't just one side remembering older ones.
     revalidateTag(MARKET_DATA_TAG, { expire: 0 });
     await fetch(`${rust.url}/api/desk/refresh`, { method: "POST", headers: { authorization: `Bearer ${rust.secret}` }, redirect: "error", signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    const deadline = Date.now() + ALL_MS;
     const answers: Awaited<ReturnType<typeof check>>[] = [];
     const left = QUESTIONS.map((q, i) => ({ q, i }));
     const worker = async () => {
-      for (let x = left.shift(); x; x = left.shift()) answers[x.i] = await check(...x.q, rust, currency);
+      for (let x = left.shift(); x; x = left.shift()) answers[x.i] = await check(...x.q, rust, currency, deadline);
     };
     await Promise.all(Array.from({ length: AT_ONCE }, worker));
     return { summary: `${answers.filter((a) => a.result === "same").length} of ${answers.length} match`, answers };

@@ -362,7 +362,7 @@ async fn wallets(app: &App, max_age_ms: i64) -> Portfolio {
             return p;
         }
     }
-    portfolio(&app.net, &app.wallets, Range::Day, false).await
+    portfolio(&app.net, &app.wallets(), Range::Day, false).await
 }
 
 pub async fn load(app: &App, max_age_ms: i64) -> Insights {

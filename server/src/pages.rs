@@ -199,6 +199,7 @@ pub struct Markets {
 type Moves = HashMap<String, (f64, Option<f64>)>;
 
 async fn coin_moves(app: &App) -> Moves {
+    let wallets = app.wallets();
     #[derive(Deserialize)]
     struct Row {
         id: String,
@@ -208,7 +209,7 @@ async fn coin_moves(app: &App) -> Moves {
     let coins = || popular(Market::Crypto).iter().flat_map(|g| &g.items);
     let ids: Vec<&str> = coins().filter_map(|i| i.id.as_deref()).collect();
     let url = format!("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids={}", ids.join(","));
-    let key = app.wallets.coingecko_key.as_deref().map(|k| ("x-cg-demo-api-key", k));
+    let key = wallets.coingecko_key.as_deref().map(|k| ("x-cg-demo-api-key", k));
     let rows: Vec<Row> = match app.net.json(&url, key.as_slice(), Duration::from_secs(120)).await {
         Ok(r) => r,
         Err(e) => {
@@ -293,7 +294,8 @@ pub struct Crypto {
 
 /// Every wallet and DeFi holding, in the currency shown.
 pub async fn crypto(app: &App, currency: &str, range: Range) -> Crypto {
-    let (p, shown) = tokio::join!(portfolio(&app.net, &app.wallets, range, true), display(&app.net, currency));
+    let wallets = app.wallets();
+    let (p, shown) = tokio::join!(portfolio(&app.net, &wallets, range, true), display(&app.net, currency));
     let k = shown.per_usd;
     let mut notices = Vec::new();
     if p.demo {
@@ -328,8 +330,9 @@ pub struct BotPage {
 }
 
 pub async fn bot(app: &App, currency: &str) -> Result<BotPage, hyperliquid::BotError> {
+    let wallets = app.wallets();
     let found = async {
-        match app.wallets.bot() {
+        match wallets.bot() {
             Some(w) => hyperliquid::bot(&app.net, w).await.map(Some),
             None => Ok(None),
         }
@@ -339,10 +342,11 @@ pub async fn bot(app: &App, currency: &str) -> Result<BotPage, hyperliquid::BotE
 }
 
 pub async fn overview(app: &App, currency: &str) -> Overview {
+    let wallets = app.wallets();
     const DAY_MS: i64 = 86_400_000;
     let waiting = async { app.store.read::<Vec<Waiting>>("scheduled-orders").await.ok().flatten().unwrap_or_default() };
     let (crypto, bank, shown, snapshots, brokerage, waiting) = tokio::join!(
-        portfolio(&app.net, &app.wallets, Range::Day, false),
+        portfolio(&app.net, &wallets, Range::Day, false),
         bank(app),
         display(&app.net, currency),
         insights::snapshots(app),
