@@ -203,6 +203,10 @@ body:has([data-dashboard]) > nav {
   backdrop-filter: none;
   transition: none;
 }
+/* Without the blur, page text would show through the scrolled bar. */
+body:has([data-dashboard]) > nav.backdrop-blur-xl {
+  background-color: var(--background);
+}
 
 /* Loading placeholder: stays hidden on quick loads, so it never just flashes. */
 @keyframes appear-late {
