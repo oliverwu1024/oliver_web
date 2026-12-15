@@ -1,7 +1,8 @@
 use desk_server::boxes::Key;
 use desk_server::candles::Prices;
+use desk_server::net::Net;
 use desk_server::store::{Place, Store};
-use desk_server::web::{App, router};
+use desk_server::web::{About, App, router};
 use std::env;
 use std::error::Error;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -28,6 +29,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let app = App {
         prices: Prices::new(setting("TWELVEDATA_API_KEY"))?,
         store: Store::new(place, Key::parse(&need("DATA_ENCRYPTION_KEY")?)?)?,
+        net: Net::new()?,
+        about: About {
+            ai: setting("ANTHROPIC_API_KEY").is_some(),
+            telegram: setting("TELEGRAM_BOT_TOKEN").is_some()
+                && setting("ALLOWED_TELEGRAM_USER_ID").is_some_and(|id| id.chars().all(|c| c.is_ascii_digit())),
+            budget_usd: setting("AI_MONTHLY_BUDGET_USD")
+                .and_then(|v| v.parse().ok())
+                .filter(|v: &f64| v.is_finite() && *v >= 0.0)
+                .unwrap_or(60.0),
+            coingecko_key: setting("COINGECKO_API_KEY"),
+        },
         secret,
     };
 

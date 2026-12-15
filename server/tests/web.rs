@@ -4,8 +4,9 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use desk_server::boxes::Key;
 use desk_server::candles::Prices;
+use desk_server::net::Net;
 use desk_server::store::{Place, Store};
-use desk_server::web::{App, router};
+use desk_server::web::{About, App, router};
 use tower::ServiceExt;
 
 const SECRET: &str = "a-made-up-secret-for-these-tests-only";
@@ -15,6 +16,8 @@ async fn ask(path: &str, auth: Option<&str>) -> (StatusCode, String, bool) {
     let app = App {
         prices: Prices::new(None).expect("client"),
         store: Store::new(Place::Folder("/nonexistent".into()), key).expect("client"),
+        net: Net::new().expect("client"),
+        about: About::default(),
         secret: SECRET.into(),
     };
     let mut req = Request::get(path);
@@ -32,7 +35,16 @@ async fn ask(path: &str, auth: Option<&str>) -> (StatusCode, String, bool) {
 async fn strangers_cannot_tell_real_addresses_from_made_up_ones() {
     let wrong = format!("Bearer {SECRET}x");
     for auth in [None, Some(""), Some("Bearer "), Some(SECRET), Some(wrong.as_str()), Some("Basic abc")] {
-        for path in ["/api/desk/asset?market=crypto&symbol=BTC", "/api/desk/asset", "/nothing"] {
+        for path in [
+            "/api/desk/asset?market=crypto&symbol=BTC",
+            "/api/desk/asset",
+            "/api/desk/cash",
+            "/api/desk/journal",
+            "/api/desk/alerts",
+            "/api/desk/markets",
+            "/api/desk/briefs",
+            "/nothing",
+        ] {
             assert_eq!(ask(path, auth).await, (StatusCode::NOT_FOUND, "Not Found".into(), true), "{path} {auth:?}");
         }
     }

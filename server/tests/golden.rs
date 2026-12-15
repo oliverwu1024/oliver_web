@@ -1,6 +1,6 @@
 //! Every answer recorded from the TypeScript version, reproduced here.
 
-use desk_server::{allocation, boxes, journal, market::Candle, radar, risk};
+use desk_server::{alerts, allocation, boxes, journal, market::Candle, radar, risk, schedule, schwab};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -125,4 +125,25 @@ fn leaves_a_box_for_typescript() {
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(file).expect("readable")).expect("valid");
     let sealed = saved["sealed"].as_str().expect("text");
     assert_eq!(boxes::Key::parse(key).expect("key").open(sealed).as_deref(), Ok(plain));
+}
+
+#[test]
+fn next_briefs_across_daylight_saving() {
+    for case in golden()["briefs"].as_array().expect("cases") {
+        let now = case["now"].as_i64().expect("time");
+        same(&format!("briefs after {now}"), &case["next"], &json!(schedule::next_briefs(now, 8)));
+    }
+}
+
+#[test]
+fn saved_alert_settings() {
+    for case in golden()["alerts"].as_array().expect("cases") {
+        same(&format!("alerts {}", case["saved"]), &case["clean"], &json!(alerts::clean(&case["saved"])));
+    }
+}
+
+#[test]
+fn schwab_quotes() {
+    let g = golden();
+    same("quotes", &g["quotes"]["parsed"], &json!(schwab::parse_quotes(&g["quotes"]["body"])));
 }

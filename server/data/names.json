@@ -1,0 +1,191 @@
+{
+ "crypto": [
+  {
+   "group": "Largest coins",
+   "items": [
+    {
+     "symbol": "BTC",
+     "name": "Bitcoin",
+     "id": "bitcoin"
+    },
+    {
+     "symbol": "ETH",
+     "name": "Ethereum",
+     "id": "ethereum"
+    },
+    {
+     "symbol": "SOL",
+     "name": "Solana",
+     "id": "solana"
+    },
+    {
+     "symbol": "XRP",
+     "name": "XRP",
+     "id": "ripple"
+    },
+    {
+     "symbol": "BNB",
+     "name": "BNB",
+     "id": "binancecoin"
+    },
+    {
+     "symbol": "DOGE",
+     "name": "Dogecoin",
+     "id": "dogecoin"
+    },
+    {
+     "symbol": "ADA",
+     "name": "Cardano",
+     "id": "cardano"
+    },
+    {
+     "symbol": "AVAX",
+     "name": "Avalanche",
+     "id": "avalanche-2"
+    }
+   ]
+  },
+  {
+   "group": "DeFi and networks",
+   "items": [
+    {
+     "symbol": "LINK",
+     "name": "Chainlink",
+     "id": "chainlink"
+    },
+    {
+     "symbol": "UNI",
+     "name": "Uniswap",
+     "id": "uniswap"
+    },
+    {
+     "symbol": "AAVE",
+     "name": "Aave",
+     "id": "aave"
+    },
+    {
+     "symbol": "HYPE",
+     "name": "Hyperliquid",
+     "id": "hyperliquid"
+    },
+    {
+     "symbol": "ARB",
+     "name": "Arbitrum",
+     "id": "arbitrum"
+    },
+    {
+     "symbol": "OP",
+     "name": "Optimism",
+     "id": "optimism"
+    },
+    {
+     "symbol": "SUI",
+     "name": "Sui",
+     "id": "sui"
+    },
+    {
+     "symbol": "AERO",
+     "name": "Aerodrome",
+     "id": "aerodrome-finance"
+    }
+   ]
+  }
+ ],
+ "stock": [
+  {
+   "group": "Index ETFs",
+   "items": [
+    {
+     "symbol": "VOO",
+     "name": "Vanguard S&P 500"
+    },
+    {
+     "symbol": "VTI",
+     "name": "Vanguard Total US Market"
+    },
+    {
+     "symbol": "QQQ",
+     "name": "Invesco Nasdaq-100"
+    },
+    {
+     "symbol": "VXUS",
+     "name": "Vanguard Total International"
+    },
+    {
+     "symbol": "SCHD",
+     "name": "Schwab US Dividend"
+    },
+    {
+     "symbol": "VT",
+     "name": "Vanguard Total World"
+    },
+    {
+     "symbol": "IWM",
+     "name": "iShares Russell 2000"
+    },
+    {
+     "symbol": "GLD",
+     "name": "SPDR Gold"
+    }
+   ]
+  },
+  {
+   "group": "Large companies",
+   "items": [
+    {
+     "symbol": "AAPL",
+     "name": "Apple"
+    },
+    {
+     "symbol": "MSFT",
+     "name": "Microsoft"
+    },
+    {
+     "symbol": "NVDA",
+     "name": "Nvidia"
+    },
+    {
+     "symbol": "GOOGL",
+     "name": "Alphabet"
+    },
+    {
+     "symbol": "AMZN",
+     "name": "Amazon"
+    },
+    {
+     "symbol": "META",
+     "name": "Meta"
+    },
+    {
+     "symbol": "TSLA",
+     "name": "Tesla"
+    },
+    {
+     "symbol": "BRK.B",
+     "name": "Berkshire Hathaway"
+    }
+   ]
+  },
+  {
+   "group": "Crypto-linked",
+   "items": [
+    {
+     "symbol": "IBIT",
+     "name": "iShares Bitcoin Trust"
+    },
+    {
+     "symbol": "ETHA",
+     "name": "iShares Ethereum Trust"
+    },
+    {
+     "symbol": "COIN",
+     "name": "Coinbase"
+    },
+    {
+     "symbol": "MSTR",
+     "name": "Strategy"
+    }
+   ]
+  }
+ ]
+}

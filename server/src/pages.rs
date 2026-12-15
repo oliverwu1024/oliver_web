@@ -1,0 +1,260 @@
+//! The answers behind each page, in the shapes of `lib/desk/types.ts`.
+
+use crate::candles::Market;
+use crate::daily::{daily, daily_all};
+use crate::fx::{Display, display, usd_rates};
+use crate::journal::{Buy, Cost, cost_basis};
+use crate::names::{name_of, popular};
+use crate::radar::radar;
+use crate::schedule::{Event, melbourne_date, next_briefs};
+use crate::store::StoreError;
+use crate::web::App;
+use crate::{alerts, schwab};
+use futures_util::future::join_all;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::time::Duration;
+
+fn now_ms() -> i64 {
+    jiff::Timestamp::now().as_millisecond()
+}
+
+/// A saved list. One that was never saved is empty.
+async fn list(app: &App, name: &str) -> Result<Vec<Value>, StoreError> {
+    Ok(match app.store.read::<Value>(name).await? {
+        Some(Value::Array(a)) => a,
+        _ => Vec::new(),
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Cash {
+    currency: String,
+    per_usd: f64,
+    /// Each account as it was saved, with `valueUsd` added.
+    accounts: Vec<Value>,
+    total_usd: f64,
+    problem: Option<String>,
+}
+
+pub async fn cash(app: &App, currency: &str) -> Cash {
+    let (shown, saved) = tokio::join!(display(&app.net, currency), list(app, "cash"));
+    let (accounts, total_usd, problem) = match saved {
+        Ok(a) => value_cash(app, a).await,
+        Err(_) => (Vec::new(), 0.0, Some("The saved accounts couldn't be read".to_owned())),
+    };
+    Cash { currency: shown.currency, per_usd: shown.per_usd, accounts, total_usd, problem }
+}
+
+async fn value_cash(app: &App, mut accounts: Vec<Value>) -> (Vec<Value>, f64, Option<String>) {
+    let currencies: Vec<String> =
+        accounts.iter().map(|a| a["currency"].as_str().unwrap_or_default().to_owned()).collect();
+    let wanted: Vec<&str> = currencies.iter().map(String::as_str).collect();
+    let found = usd_rates(&app.net, &wanted).await;
+    let mut problem = found.is_none().then(|| "FX rates unavailable".to_owned());
+    let rates = found.unwrap_or_else(|| HashMap::from([("USD".to_owned(), 1.0)]));
+    let mut total = 0.0;
+    let mut missing: Vec<&str> = Vec::new();
+    for (a, currency) in accounts.iter_mut().zip(&currencies) {
+        let value = rates.get(currency).zip(a["amount"].as_f64()).map(|(r, amount)| amount * r);
+        total += value.unwrap_or(0.0);
+        if value.is_none() && !missing.contains(&currency.as_str()) {
+            missing.push(currency);
+        }
+        a["valueUsd"] = json!(value);
+    }
+    if !missing.is_empty() && problem.is_none() {
+        problem = Some(format!("No FX rate for {}", missing.join(", ")));
+    }
+    (accounts, total, problem)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Journal {
+    currency: String,
+    per_usd: f64,
+    buys: Vec<Value>,
+    costs: Vec<Cost>,
+    /// The latest price in US dollars, by asset, like "crypto:BTC".
+    prices: HashMap<String, f64>,
+    today: String,
+}
+
+pub async fn journal(app: &App, currency: &str) -> Result<Journal, StoreError> {
+    let (Display { currency, per_usd }, buys) = tokio::join!(display(&app.net, currency), list(app, "journal"));
+    let buys = buys?;
+    let parsed: Vec<Buy> =
+        buys.iter().map(|b| Buy::deserialize(b).map_err(|_| StoreError::Shape)).collect::<Result<_, _>>()?;
+    let mut assets: Vec<(Market, String)> = Vec::new();
+    for b in &parsed {
+        let market = if b.market == "stock" { Market::Stock } else { Market::Crypto };
+        if !assets.iter().any(|(m, s)| *m == market && *s == b.symbol) {
+            assets.push((market, b.symbol.clone()));
+        }
+    }
+    let found = daily_all(&app.prices, &app.store, &assets).await;
+    let prices = assets
+        .iter()
+        .zip(found)
+        .filter_map(|((m, s), h)| Some((format!("{}:{s}", m.word()), h.ok()?.candles.last().map(|c| c.c)?)))
+        .collect();
+    let costs = cost_basis(&parsed, &prices);
+    Ok(Journal { currency, per_usd, buys, costs, prices, today: melbourne_date(now_ms()) })
+}
+
+pub async fn alert_settings(app: &App) -> Result<Value, StoreError> {
+    let saved = app.store.read::<Value>("alerts").await?.unwrap_or(Value::Null);
+    Ok(json!({ "settings": alerts::clean(&saved), "telegram": app.about.telegram }))
+}
+
+#[derive(Serialize)]
+pub struct Briefs {
+    list: Vec<Value>,
+    latest: Option<Value>,
+    spend: Value,
+    next: Vec<Event>,
+    ai: bool,
+}
+
+pub async fn briefs(app: &App) -> Result<Briefs, StoreError> {
+    let (briefs, usage) = tokio::join!(list(app, "briefs"), app.store.read::<Value>("ai-usage"));
+    let briefs = briefs?;
+    let now = now_ms();
+    // Spending starts again each month, Melbourne time.
+    let used = usage.ok().flatten().filter(|u| u["month"].as_str() == melbourne_date(now).get(..7));
+    let used = used.unwrap_or_else(|| json!({ "usd": 0, "calls": 0 }));
+    Ok(Briefs {
+        list: briefs
+            .iter()
+            .map(|b| json!({ "id": b["id"], "kind": b["kind"], "createdAt": b["createdAt"], "title": b["title"] }))
+            .collect(),
+        latest: briefs.into_iter().next(),
+        spend: json!({ "usd": used["usd"], "budget": app.about.budget_usd, "calls": used["calls"] }),
+        next: next_briefs(now, 3),
+        ai: app.about.ai,
+    })
+}
+
+pub async fn brief(app: &App, id: &str) -> Result<Option<Value>, StoreError> {
+    Ok(list(app, "briefs").await?.into_iter().find(|b| b["id"].as_str() == Some(id)))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Watching {
+    market: Market,
+    symbol: String,
+    name: String,
+    price_usd: Option<f64>,
+    score: Option<f64>,
+    zone: Option<&'static str>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Priced {
+    symbol: &'static str,
+    name: &'static str,
+    price_usd: Option<f64>,
+    change_pct: Option<f64>,
+}
+
+#[derive(Serialize)]
+struct Shelf {
+    market: Market,
+    title: &'static str,
+    items: Vec<Priced>,
+}
+
+#[derive(Serialize)]
+pub struct Markets {
+    watching: Vec<Watching>,
+    groups: Vec<Shelf>,
+}
+
+type Moves = HashMap<String, (f64, Option<f64>)>;
+
+async fn coin_moves(app: &App) -> Moves {
+    #[derive(Deserialize)]
+    struct Row {
+        id: String,
+        current_price: Option<f64>,
+        price_change_percentage_24h: Option<f64>,
+    }
+    let coins = || popular(Market::Crypto).iter().flat_map(|g| &g.items);
+    let ids: Vec<&str> = coins().filter_map(|i| i.id.as_deref()).collect();
+    let url = format!("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids={}", ids.join(","));
+    let key = app.about.coingecko_key.as_deref().map(|k| ("x-cg-demo-api-key", k));
+    let rows: Vec<Row> = match app.net.json(&url, key.as_slice(), Duration::from_secs(120)).await {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("[markets] {e}"); // the names still show without prices
+            return Moves::new();
+        }
+    };
+    coins()
+        .filter_map(|i| {
+            let row = rows.iter().find(|r| Some(r.id.as_str()) == i.id.as_deref())?;
+            let price = row.current_price.filter(|p| *p != 0.0)?;
+            Some((i.symbol.clone(), (price, row.price_change_percentage_24h)))
+        })
+        .collect()
+}
+
+async fn stock_moves(app: &App) -> Moves {
+    let symbols: Vec<&str> = popular(Market::Stock).iter().flat_map(|g| &g.items).map(|i| i.symbol.as_str()).collect();
+    match schwab::quotes(&app.net.http, &app.store, &symbols).await {
+        Ok(q) => q.into_iter().map(|(s, q)| (s, (q.last_usd, q.change_pct))).collect(),
+        Err(e) => {
+            eprintln!("[markets] {e}");
+            Moves::new()
+        }
+    }
+}
+
+pub async fn markets(app: &App) -> Result<Markets, StoreError> {
+    #[derive(Deserialize)]
+    struct Watched {
+        market: Market,
+        symbol: String,
+    }
+    let (watched, coins, stocks) =
+        tokio::join!(app.store.read::<Vec<Watched>>("watchlist"), coin_moves(app), stock_moves(app));
+    let watching = join_all(watched?.unwrap_or_default().into_iter().map(|Watched { market, symbol }| async move {
+        let found = daily(&app.prices, &app.store, market, &symbol).await.ok();
+        let dip = found.as_ref().and_then(|h| radar(&h.candles));
+        Watching {
+            name: name_of(market, &symbol, &symbol),
+            price_usd: found.as_ref().and_then(|h| h.candles.last()).map(|c| c.c),
+            score: dip.as_ref().map(|d| d.score),
+            zone: dip.map(|d| d.label.text()),
+            market,
+            symbol,
+        }
+    }))
+    .await;
+    let shelves = |market: Market, moves: Moves| {
+        popular(market)
+            .iter()
+            .map(|g| Shelf {
+                market,
+                title: &g.group,
+                items: g
+                    .items
+                    .iter()
+                    .map(|i| {
+                        let m = moves.get(&i.symbol);
+                        let (price_usd, change_pct) = (m.map(|m| m.0), m.and_then(|m| m.1));
+                        Priced { symbol: &i.symbol, name: &i.name, price_usd, change_pct }
+                    })
+                    .collect(),
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut groups = shelves(Market::Crypto, coins);
+    groups.extend(shelves(Market::Stock, stocks));
+    Ok(Markets { watching, groups })
+}
