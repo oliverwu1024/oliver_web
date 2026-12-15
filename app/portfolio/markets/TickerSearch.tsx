@@ -29,7 +29,7 @@ export default function TickerSearch({ market }: { market: Market }) {
       <input
         aria-label={market === "crypto" ? "Crypto ticker" : "Stock ticker"}
         aria-invalid={invalid}
-        placeholder={market === "crypto" ? "Crypto, e.g. ETH" : "Stock or ETF, e.g. VOO"}
+        placeholder={market === "crypto" ? "Crypto, e.g. ETH" : "e.g. VOO or AAPL"}
         value={symbol}
         onChange={(e) => {
           setSymbol(e.target.value);

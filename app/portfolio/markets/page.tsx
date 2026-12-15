@@ -9,6 +9,8 @@ import { fmtMoney, fmtPct, fmtPrice } from "@/lib/portfolio/format";
 import { loadWatchlist } from "@/lib/journal/store";
 import { LABEL_TEXT, radar } from "@/lib/analysis/radar";
 import { getDailyCandles } from "@/lib/market/daily";
+import { POPULAR, popularQuotes } from "@/lib/market/popular";
+import { getBrokerage } from "@/lib/schwab/brokerage";
 import { chartSymbol } from "@/lib/market/symbols";
 import { isMarket, type Market } from "@/lib/market/types";
 import TokenIcon from "../_components/TokenIcon";
@@ -18,46 +20,11 @@ import WatchForm from "./WatchForm";
 
 export const metadata: Metadata = { title: "Markets · Portfolio" };
 
-/** Shortcuts until Schwab positions exist. No prices, to spare the free stock-data quota. */
-const POPULAR_STOCKS: { group: string; items: [string, string][] }[] = [
-  {
-    group: "Index ETFs",
-    items: [
-      ["VOO", "Vanguard S&P 500"],
-      ["VTI", "Vanguard Total US Market"],
-      ["QQQ", "Invesco Nasdaq-100"],
-      ["VXUS", "Vanguard Total International"],
-      ["SCHD", "Schwab US Dividend"],
-    ],
-  },
-  {
-    group: "Large caps",
-    items: [
-      ["AAPL", "Apple"],
-      ["MSFT", "Microsoft"],
-      ["NVDA", "Nvidia"],
-      ["GOOGL", "Alphabet"],
-      ["AMZN", "Amazon"],
-      ["META", "Meta"],
-      ["TSLA", "Tesla"],
-      ["BRK.B", "Berkshire Hathaway"],
-    ],
-  },
-  {
-    group: "Crypto-linked",
-    items: [
-      ["IBIT", "iShares Bitcoin Trust"],
-      ["COIN", "Coinbase"],
-      ["MSTR", "Strategy"],
-    ],
-  },
-];
-
 interface Row {
   symbol: string;
   name: string;
   iconUrl?: string;
-  value: number;
+  value: number; // USD
   price: number | null;
   change24hPct: number | null;
 }
@@ -89,7 +56,8 @@ export default async function MarketsPage({ searchParams }: { searchParams: Prom
       </section>
 
       <Watchlist market={tab} />
-      {tab === "crypto" ? <CryptoList /> : <StockList />}
+      {tab === "crypto" ? <YourCrypto /> : <YourStocks />}
+      <PopularGrids market={tab} />
     </>
   );
 }
@@ -133,13 +101,13 @@ async function Watchlist({ market }: { market: Market }) {
   );
 }
 
-async function CryptoList() {
-  const [p, fx] = await Promise.all([getPortfolio("1d", { history: false }), getDisplayFx()]);
+async function YourCrypto() {
+  const p = await getPortfolio("1d", { history: false });
 
   // One row per chartable asset, merging wrapped/staked forms into the underlying.
   const rows = new Map<string, Row>();
   for (const h of p.holdings) {
-    if (h.kind === "loan" || h.value < 10) continue;
+    if (h.kind === "loan" || h.value < 1) continue;
     const sym = chartSymbol(h.symbol);
     if (!sym) continue;
     const isBase = h.symbol.toUpperCase() === sym;
@@ -158,21 +126,37 @@ async function CryptoList() {
       });
     }
   }
-  const list = [...rows.values()].sort((a, b) => b.value - a.value);
+  return <Holdings market="crypto" title="Your crypto" rows={[...rows.values()]} empty="No coins worth $1 or more in your wallets." />;
+}
 
+async function YourStocks() {
+  const b = await getBrokerage();
+  if (!b.data) {
+    return (
+      <p className="p-6 rounded-2xl bg-surface border border-foreground/5 text-sm text-muted">
+        <Link href="/portfolio/stocks" className="text-accent hover:underline">Connect Schwab</Link> to see your stocks and live prices here.
+      </p>
+    );
+  }
+  const rows = b.data.positions.filter((p) => p.chartable && p.qty > 0).map((p): Row => {
+    const before = p.dayChangeUsd == null ? 0 : p.valueUsd - p.dayChangeUsd;
+    return { symbol: p.symbol, name: p.name, value: p.valueUsd, price: p.valueUsd / p.qty, change24hPct: before > 0 ? (p.dayChangeUsd! / before) * 100 : null };
+  });
+  return <Holdings market="stock" title="Your stocks" rows={rows} empty="No stocks in your Schwab account yet." />;
+}
+
+async function Holdings({ market, title, rows, empty }: { market: Market; title: string; rows: Row[]; empty: string }) {
+  const fx = await getDisplayFx();
   return (
     <section className="rounded-2xl bg-surface border border-foreground/5 overflow-hidden">
-      <h2 className="px-6 pt-5 pb-3 text-sm font-mono text-muted uppercase tracking-wider">Your crypto</h2>
-      {list.length === 0 ? (
-        <p className="px-6 pb-6 text-sm text-muted">No chartable holdings.</p>
+      <h2 className="px-6 pt-5 pb-3 text-sm font-mono text-muted uppercase tracking-wider">{title}</h2>
+      {rows.length === 0 ? (
+        <p className="px-6 pb-6 text-sm text-muted">{empty}</p>
       ) : (
         <ul className="divide-y divide-foreground/5">
-          {list.map((r) => (
+          {rows.sort((a, b) => b.value - a.value).map((r) => (
             <li key={r.symbol}>
-              <Link
-                href={`/portfolio/markets/crypto/${encodeURIComponent(r.symbol)}`}
-                className="flex items-center gap-3 px-6 py-3 hover:bg-surface-2/40 transition-colors"
-              >
+              <Link href={`/portfolio/markets/${market}/${encodeURIComponent(r.symbol)}`} className="flex items-center gap-3 px-6 py-3 hover:bg-surface-2/40 transition-colors">
                 <TokenIcon src={r.iconUrl} symbol={r.symbol} />
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold">{r.symbol}</div>
@@ -180,15 +164,9 @@ async function CryptoList() {
                 </div>
                 <div className="text-right tabular-nums">
                   <div className="text-sm">{fmtPrice(r.price)}</div>
-                  {r.change24hPct != null && (
-                    <div className={`text-xs ${r.change24hPct >= 0 ? "text-gain" : "text-loss"}`}>
-                      {fmtPct(r.change24hPct, true)}
-                    </div>
-                  )}
+                  <Change pct={r.change24hPct} />
                 </div>
-                <div className="w-28 text-right text-sm tabular-nums text-muted">
-                  {fmtMoney(r.value * fx.perUsd, fx.currency)}
-                </div>
+                <div className="w-28 text-right text-sm tabular-nums text-muted">{fmtMoney(r.value * fx.perUsd, fx.currency)}</div>
               </Link>
             </li>
           ))}
@@ -198,27 +176,40 @@ async function CryptoList() {
   );
 }
 
-function StockList() {
+function Change({ pct }: { pct: number | null }) {
+  return pct == null ? null : <div className={`text-xs ${pct >= 0 ? "text-gain" : "text-loss"}`}>{fmtPct(pct, true)}</div>;
+}
+
+async function PopularGrids({ market }: { market: Market }) {
+  const quotes = await popularQuotes(market);
   return (
     <>
-      <p className="text-sm text-muted">
-        Your Schwab positions will be listed here once the API is connected. Until then, open any US stock or ETF
-        above, or pick one below.
-      </p>
-      {POPULAR_STOCKS.map((g) => (
+      {POPULAR[market].map((g) => (
         <section key={g.group} className="p-6 rounded-2xl bg-surface border border-foreground/5">
           <h2 className="text-sm font-mono text-muted uppercase tracking-wider mb-3">{g.group}</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-            {g.items.map(([sym, name]) => (
-              <Link
-                key={sym}
-                href={`/portfolio/markets/stock/${encodeURIComponent(sym)}`}
-                className="px-4 py-3 rounded-xl border border-foreground/5 hover:border-accent/40 hover:bg-surface-2/40 transition-colors"
-              >
-                <div className="font-semibold font-mono">{sym}</div>
-                <div className="text-xs text-muted truncate">{name}</div>
-              </Link>
-            ))}
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2">
+            {g.items.map(({ symbol, name }) => {
+              const q = quotes[symbol];
+              return (
+                <Link
+                  key={symbol}
+                  href={`/portfolio/markets/${market}/${encodeURIComponent(symbol)}`}
+                  className="flex items-center gap-3 px-4 py-3 rounded-xl border border-foreground/5 hover:border-accent/40 hover:bg-surface-2/40 transition-colors"
+                >
+                  {market === "crypto" && <TokenIcon src={q?.iconUrl} symbol={symbol} />}
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold">{symbol}</div>
+                    <div className="text-xs text-muted truncate">{name}</div>
+                  </div>
+                  {q && (
+                    <div className="text-right tabular-nums">
+                      <div className="text-sm">{fmtPrice(q.priceUsd)}</div>
+                      <Change pct={q.changePct} />
+                    </div>
+                  )}
+                </Link>
+              );
+            })}
           </div>
         </section>
       ))}
