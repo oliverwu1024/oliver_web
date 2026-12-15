@@ -37,36 +37,42 @@ impl Net {
         Ok(Self { http, cache: Mutex::default() })
     }
 
+    /// Asks a question that is sent as JSON but only reads, like the ones blockchain servers take.
+    pub async fn post<T: DeserializeOwned>(&self, url: &str, body: &str, fresh: Duration) -> Result<T, NetError> {
+        let request = self.http.post(url).header("content-type", "application/json").body(body.to_owned());
+        let text = self.remembered(&format!("{url}\n{body}"), fresh, request, &host(url)).await?;
+        serde_json::from_str(&text).map_err(|_| NetError::Shape(host(url)))
+    }
+
     /// The reply as text. Asking again within `fresh` gives the same one, and two askers share one request.
     /// Keys belong in `headers`: addresses are remembered and can show up in logs.
     pub async fn text(&self, url: &str, headers: &[(&str, &str)], fresh: Duration) -> Result<Arc<str>, NetError> {
+        let request = headers.iter().fold(self.http.get(url), |r, (name, value)| r.header(*name, *value));
+        self.remembered(url, fresh, request, &host(url)).await
+    }
+
+    async fn remembered(
+        &self,
+        key: &str,
+        fresh: Duration,
+        request: reqwest::RequestBuilder,
+        host: &str,
+    ) -> Result<Arc<str>, NetError> {
         let now = Instant::now();
         let answer = {
             let mut cache = self.cache.lock().await;
             cache.retain(|_, (until, _)| *until > now);
-            cache.entry(url.to_owned()).or_insert_with(|| (now + fresh, Answer::default())).1.clone()
+            cache.entry(key.to_owned()).or_insert_with(|| (now + fresh, Answer::default())).1.clone()
         };
-        let result = answer.get_or_init(|| self.fetch(url, headers)).await.clone();
+        let result = answer.get_or_init(|| fetch(request, host)).await.clone();
         if result.is_err() {
             // Failures aren't remembered, unless someone has already started a new request.
             let mut cache = self.cache.lock().await;
-            if cache.get(url).is_some_and(|(_, a)| Arc::ptr_eq(a, &answer)) {
-                cache.remove(url);
+            if cache.get(key).is_some_and(|(_, a)| Arc::ptr_eq(a, &answer)) {
+                cache.remove(key);
             }
         }
         result
-    }
-
-    async fn fetch(&self, url: &str, headers: &[(&str, &str)]) -> Result<Arc<str>, NetError> {
-        let mut request = self.http.get(url);
-        for (name, value) in headers {
-            request = request.header(*name, *value);
-        }
-        let reply = request.send().await.map_err(|_| NetError::Silent(host(url)))?;
-        if !reply.status().is_success() {
-            return Err(NetError::Status(host(url), reply.status().as_u16()));
-        }
-        reply.text().await.map(Arc::from).map_err(|_| NetError::Shape(host(url)))
     }
 
     pub async fn json<T: DeserializeOwned>(
@@ -78,4 +84,12 @@ impl Net {
         let text = self.text(url, headers, fresh).await?;
         serde_json::from_str(&text).map_err(|_| NetError::Shape(host(url)))
     }
+}
+
+async fn fetch(request: reqwest::RequestBuilder, host: &str) -> Result<Arc<str>, NetError> {
+    let reply = request.send().await.map_err(|_| NetError::Silent(host.to_owned()))?;
+    if !reply.status().is_success() {
+        return Err(NetError::Status(host.to_owned(), reply.status().as_u16()));
+    }
+    reply.text().await.map(Arc::from).map_err(|_| NetError::Shape(host.to_owned()))
 }

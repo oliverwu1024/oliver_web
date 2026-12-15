@@ -10,19 +10,19 @@ addresses (`lib/desk/types.ts`), so the pages in `desk/` don't change.
 | 1 | Dip scores, risk, plans for new money, average costs, encrypted boxes | Done, matches TypeScript |
 | 2a | Price history and `/api/desk/asset` | Done, matches the site side by side |
 | 2b | Cash, journal, alerts, briefs and markets | Done, matches the site side by side |
-| 2c | Wallets and the trading bot: crypto, bot | Next |
-| 2d | Everything that combines them: overview, radar, ideas, news, stocks | |
+| 2c | Wallets and the trading bot: crypto, bot | Done, matches the site side by side |
+| 2d | Everything that combines them: overview, radar, ideas, news, stocks | Next |
 | 3 | Saved data, alerts, briefs, Telegram | |
 | 4 | Sign-in and sessions | |
 | 5 | Placing orders | Last |
 
 ## How it's kept honest
 
-`test/golden.test.ts` records answers from the TypeScript code in `fixtures/golden.json`, and `tests/golden.rs` must
-reproduce them. Change the maths on either side and a test fails. After an intended change:
+`test/golden.test.ts` and `test/golden-wallets.test.ts` record answers from the TypeScript code in `fixtures/`, and
+`tests/golden.rs` and `tests/wallets.rs` must reproduce them. Change the maths on either side and a test fails. After an intended change:
 
 ```sh
-UPDATE_GOLDEN=1 npx vitest run test/golden.test.ts   # record the new answers
+UPDATE_GOLDEN=1 npx vitest run test/golden         # record the new answers
 cargo test                                           # then make Rust agree
 ```
 

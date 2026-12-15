@@ -18,6 +18,7 @@ async fn ask(path: &str, auth: Option<&str>) -> (StatusCode, String, bool) {
         store: Store::new(Place::Folder("/nonexistent".into()), key).expect("client"),
         net: Net::new().expect("client"),
         about: About::default(),
+        wallets: Default::default(),
         secret: SECRET.into(),
     };
     let mut req = Request::get(path);
@@ -43,6 +44,8 @@ async fn strangers_cannot_tell_real_addresses_from_made_up_ones() {
             "/api/desk/alerts",
             "/api/desk/markets",
             "/api/desk/briefs",
+            "/api/desk/crypto",
+            "/api/desk/bot",
             "/nothing",
         ] {
             assert_eq!(ask(path, auth).await, (StatusCode::NOT_FOUND, "Not Found".into(), true), "{path} {auth:?}");

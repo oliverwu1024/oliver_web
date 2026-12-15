@@ -2,6 +2,7 @@
 
 use crate::asset::{AssetError, Query, asset};
 use crate::candles::Prices;
+use crate::holdings;
 use crate::net::Net;
 use crate::store::Store;
 use crate::{fx, pages};
@@ -19,6 +20,7 @@ pub struct App {
     pub store: Store,
     pub net: Net,
     pub about: About,
+    pub wallets: holdings::Settings,
     /// What a caller must present. Signing in with GitHub moves here in a later step.
     pub secret: String,
 }
@@ -30,7 +32,6 @@ pub struct About {
     pub telegram: bool,
     /// The most Claude may cost in a month.
     pub budget_usd: f64,
-    pub coingecko_key: Option<String>,
 }
 
 type Shared = Arc<App>;
@@ -96,6 +97,24 @@ async fn markets(State(app): State<Shared>) -> Response {
 }
 
 #[derive(serde::Deserialize)]
+struct Over {
+    range: Option<String>,
+}
+
+async fn crypto(
+    State(app): State<Shared>,
+    axum::extract::Query(q): axum::extract::Query<Over>,
+    headers: HeaderMap,
+) -> Response {
+    let range = q.range.as_deref().and_then(holdings::Range::parse).unwrap_or(holdings::Range::Month);
+    Json(pages::crypto(&app, currency(&headers), range).await).into_response()
+}
+
+async fn bot(State(app): State<Shared>, headers: HeaderMap) -> Response {
+    answer(pages::bot(&app, currency(&headers)).await)
+}
+
+#[derive(serde::Deserialize)]
 struct One {
     id: Option<String>,
 }
@@ -118,6 +137,8 @@ pub fn router(app: App) -> Router {
         .route("/api/desk/journal", get(journal))
         .route("/api/desk/alerts", get(alerts))
         .route("/api/desk/markets", get(markets))
+        .route("/api/desk/crypto", get(crypto))
+        .route("/api/desk/bot", get(bot))
         .route("/api/desk/briefs", get(briefs))
         .fallback(|| async { not_found() })
         .layer(from_fn_with_state(app.clone(), owner_only))

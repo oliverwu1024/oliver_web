@@ -6,10 +6,13 @@
 pub mod alerts;
 pub mod allocation;
 pub mod asset;
+pub mod bitcoin;
 pub mod boxes;
 pub mod candles;
 pub mod daily;
 pub mod fx;
+pub mod holdings;
+pub mod hyperliquid;
 pub mod indicators;
 pub mod journal;
 pub mod market;
