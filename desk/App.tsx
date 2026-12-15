@@ -2,9 +2,11 @@
 
 import { useState } from "react";
 import { CURRENCIES } from "@/lib/portfolio/cash-shared";
+import Briefs from "./pages/Briefs";
 import Buy from "./pages/Buy";
 import Desk from "./pages/Desk";
 import Orders from "./pages/Orders";
+import Radar from "./pages/Radar";
 import { href, refresh, send, useQuery } from "./store";
 import { Go } from "./ui";
 
@@ -13,8 +15,8 @@ const PAGES: { name: string; page?: string; old?: string }[] = [
   { name: "Desk" },
   { name: "Buy", page: "buy" },
   { name: "Orders", page: "orders" },
-  { name: "Radar", old: "/portfolio/insights" },
-  { name: "Briefs", old: "/portfolio/briefs" },
+  { name: "Radar", page: "radar" },
+  { name: "Briefs", page: "briefs" },
   { name: "News", old: "/portfolio/news" },
   { name: "Journal", old: "/portfolio/journal" },
   { name: "Bot", old: "/portfolio/bot" },
@@ -64,6 +66,16 @@ function Settings({ currency, signOut }: { currency: string; signOut: () => Prom
   );
 }
 
+function Page({ name }: { name?: string }) {
+  switch (name) {
+    case "buy": return <Buy />;
+    case "orders": return <Orders />;
+    case "radar": return <Radar />;
+    case "briefs": return <Briefs />;
+    default: return <Desk />;
+  }
+}
+
 const TABS = ["Desk", "Buy", "Radar", "Briefs"];
 
 export default function App({ currency, signOut }: { currency: string; signOut: () => Promise<void> }) {
@@ -85,7 +97,7 @@ export default function App({ currency, signOut }: { currency: string; signOut: 
           <nav aria-label="More pages" className="dk-links">{PAGES.filter((p) => !TABS.includes(p.name)).map(link)}</nav>
           <Settings currency={currency} signOut={signOut} />
         </main>
-      ) : page === "buy" ? <Buy /> : page === "orders" ? <Orders /> : <Desk />}
+      ) : <Page name={page} />}
       {/* Phones: the main pages sit under the thumb. */}
       <nav aria-label="Portfolio" className="dk-tabs">
         {PAGES.filter((p) => TABS.includes(p.name)).map(link)}
