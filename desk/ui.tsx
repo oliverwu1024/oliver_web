@@ -1,8 +1,8 @@
 "use client";
 
-import type { MouseEvent, ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import { fmtMoney, fmtPct } from "@/lib/portfolio/format";
-import { go, type Loaded } from "./store";
+import { go, type Answer, type Loaded } from "./store";
 
 /** A link inside the desk. Opening in a new tab still works. */
 export function Go({ to, className, current, children }: { to: string; className?: string; current?: boolean; children: ReactNode }) {
@@ -35,8 +35,8 @@ export const percent = (v: number | null | undefined) => (v == null ? "" : Math.
 const melbourne = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", ...o });
 const weekdayTime = melbourne({ weekday: "long", hour: "numeric", minute: "2-digit" });
 const dateTime = melbourne({ weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-/** "Wednesday, 12:30 am" for the next few days, with the date after that. */
-export const when = (t: number, now = Date.now()) => (Math.abs(t - now) < 6 * 864e5 ? weekdayTime : dateTime).format(t).replace(" at ", ", ");
+/** "Wednesday 12:30 am" for the coming days, with the date for anything else. */
+export const when = (t: number, now = Date.now()) => (t > now - 12 * 36e5 && t < now + 6 * 864e5 ? weekdayTime : dateTime).format(t).replace(" at ", ", ");
 export const day = (t: number) => melbourne({ day: "numeric", month: "long", year: "numeric" }).format(t);
 
 export function ago(t: number, now = Date.now()) {
@@ -62,5 +62,22 @@ export function Show<T>({ from, what, children }: { from: Loaded<T>; what: strin
       )}
       {from.data !== undefined ? children(from.data) : !from.error && <p className="dk-soft dk-late">Loading {what}…</p>}
     </>
+  );
+}
+
+/** A button that asks once more before doing something that can't be undone. */
+export function Ask({ what, label, yes, run }: { what: string; label: string; yes: string; run: () => Promise<Answer> }) {
+  const [step, setStep] = useState<"rest" | "asking" | "busy">("rest");
+  const [note, setNote] = useState("");
+  if (note) return <span role="status" className="dk-soft">{note}</span>;
+  if (step === "rest") return <button type="button" className="dk-link" aria-label={what} onClick={() => setStep("asking")}>{label}</button>;
+  return (
+    <span className="dk-choice">
+      <button type="button" className="dk-option" disabled={step === "busy"} onClick={async () => {
+        setStep("busy");
+        setNote((await run()).message ?? "Done.");
+      }}>{step === "busy" ? "Working…" : yes}</button>
+      <button type="button" className="dk-option" disabled={step === "busy"} onClick={() => setStep("rest")}>Keep</button>
+    </span>
   );
 }

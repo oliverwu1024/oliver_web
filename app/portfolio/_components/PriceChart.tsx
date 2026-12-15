@@ -159,6 +159,7 @@ export default function PriceChart({
   markers = NO_MARKERS,
   visibleFrom = null,
   desk = false,
+  pick,
 }: {
   candles: Candle[];
   interval: Interval;
@@ -168,8 +169,16 @@ export default function PriceChart({
   markers?: ChartMarker[];
   /** The new design: indicator buttons tucked away, page font. */
   desk?: boolean;
+  /** A price the owner sets by clicking the chart. */
+  pick?: { price: number | null; label: string; onPick: (price: number) => void };
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [prices, setPrices] = useState<ISeriesApi<"Candlestick"> | null>(null);
+  const onPick = useRef(pick?.onPick);
+  useEffect(() => {
+    onPick.current = pick?.onPick;
+  });
+  const picking = !!pick;
   const [on, toggle] = useIndicators(desk ? DESK_STORAGE_KEY : STORAGE_KEY, desk ? DESK_ON : DEFAULT_ON);
   const theme = useThemeVersion();
   const [legend, setLegend] = useState<Legend | null>(null);
@@ -397,14 +406,38 @@ export default function PriceChart({
     const firstIdx = found === -1 ? candles.length - 1 : found;
     chart.timeScale().setVisibleLogicalRange({ from: firstIdx - 0.5, to: candles.length + 2 });
 
+    chart.subscribeClick((p) => {
+      const price = p.point && p.paneIndex !== undefined && p.paneIndex > 0 ? null : p.point && candleSeries.coordinateToPrice(p.point.y);
+      if (price != null && price > 0) onPick.current?.(price);
+    });
+    setPrices(candleSeries);
+
     const byTime = new Map(candles.map((x) => [x.t, x]));
     chart.subscribeCrosshairMove((param) => {
       const bar = param.time != null ? byTime.get(param.time as number) : undefined;
       setLegend(bar ? { o: bar.o, h: bar.h, l: bar.l, c: bar.c, t: bar.t } : null);
     });
 
-    return () => chart.remove();
+    return () => {
+      setPrices(null);
+      chart.remove();
+    };
   }, [candles, interval, on, theme, lines, markers, visibleFrom, desk]);
+
+  // Kept apart from the chart above, so typing a price doesn't redraw everything.
+  const pickPrice = pick?.price ?? null;
+  const pickLabel = pick?.label ?? "";
+  useEffect(() => {
+    if (!prices || pickPrice == null || !(pickPrice > 0)) return;
+    const line = prices.createPriceLine({ price: pickPrice, color: cssVar("--accent"), lineWidth: 2, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: pickLabel });
+    return () => {
+      try {
+        prices.removePriceLine(line);
+      } catch {
+        // The chart was already removed, and its lines with it.
+      }
+    };
+  }, [prices, pickPrice, pickLabel]);
 
   const shown = legend ?? (() => {
     const x = candles[candles.length - 1];
@@ -469,7 +502,7 @@ export default function PriceChart({
         </div>
       )}
 
-      <div ref={containerRef} style={{ height }} className="w-full" />
+      <div ref={containerRef} style={{ height, cursor: picking ? "crosshair" : undefined }} className="w-full" />
     </div>
   );
 }

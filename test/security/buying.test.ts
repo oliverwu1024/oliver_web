@@ -33,6 +33,7 @@ const { cancelOrder, cancelScheduled, confirmBuy, lookupStock, reviewBuy } = awa
 const { syncOrders } = await import("@/lib/schwab/orders");
 const { runScheduled } = await import("@/lib/schwab/scheduled");
 const { POST: runJob } = await import("@/app/api/jobs/[job]/route");
+const { GET: deskLookup, POST: deskOrders } = await import("@/app/api/desk/orders/route");
 
 // A small pretend Schwab.
 let price = 50;
@@ -390,6 +391,46 @@ describe("cancelling at Schwab", () => {
   });
 });
 
+describe("the desk's order address", () => {
+  const order = { symbol: "VOO", type: "MARKET", by: "usd", size: "50", when: "now", reason: "cheap" };
+  const post = (body: unknown, origin: string | null = "https://x.test") =>
+    deskOrders(new Request("https://x.test/api/desk/orders", { method: "POST", headers: origin ? { origin } : {}, body: JSON.stringify(body) }));
+  const reviewed = async () => ((await (await post({ do: "review", order })).json()) as { ticket: { id: string } }).ticket.id;
+
+  it("reviews, then buys exactly what was reviewed, once", async () => {
+    const id = await reviewed();
+    expect(placed).toEqual([]);
+    // Anything else in the confirm request is ignored.
+    const r = await post({ do: "confirm", id, order: { ...order, symbol: "GME", size: "999" }, shares: 99 });
+    expect(await r.json()).toMatchObject({ done: true, ok: true });
+    expect(placed.map((p) => p.body.orderLegCollection)).toEqual([[{ instruction: "BUY", quantity: 1, instrument: { symbol: "VOO", assetType: "EQUITY" } }]]);
+    expect(await (await post({ do: "confirm", id })).json()).toMatchObject({ done: false, ok: false });
+    expect(placed).toHaveLength(1);
+  });
+
+  it("can't be used from another website", async () => {
+    const id = await reviewed();
+    for (const origin of ["https://evil.test", "null", null]) expect((await post({ do: "confirm", id }, origin)).status).toBe(404);
+    expect(placed).toEqual([]);
+  });
+
+  it("is a plain 404 for anyone but the owner", async () => {
+    const id = await reviewed();
+    isOwner.mockResolvedValue(false);
+    for (const what of ["review", "confirm", "cancel", "cancel-scheduled"]) expect((await post({ do: what, id, order })).status).toBe(404);
+    expect((await deskLookup(new Request("https://x.test/api/desk/orders?symbol=VOO"))).status).toBe(404);
+    expect(placed).toEqual([]);
+  });
+
+  it("refuses anything it doesn't recognise", async () => {
+    for (const body of [null, [], {}, { do: "buy", order }, { do: "confirm", id: { $ne: 1 } }, { do: "review", order: "VOO" }]) {
+      await reviewed();
+      await post(body);
+    }
+    expect(placed).toEqual([]);
+  });
+});
+
 it("stock lookups are owner only", async () => {
   isOwner.mockResolvedValue(false);
   expect(await lookupStock("VOO")).toEqual({ error: "Not found." });
@@ -398,7 +439,7 @@ it("stock lookups are owner only", async () => {
 it("only orders the owner confirmed can reach the code that buys", () => {
   const files = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.name === "node_modules" ? [] : e.isDirectory() ? files(join(dir, e.name)) : /\.(ts|tsx|mjs)$/.test(e.name) && !/\.test\./.test(e.name) ? [join(dir, e.name)] : []));
-  const all = ["app", "lib", "worker"].flatMap(files).map((f) => ({ f, src: readFileSync(f, "utf8").replace(/^import type .*$/gm, "") }));
+  const all = ["app", "desk", "lib", "worker"].flatMap(files).map((f) => ({ f, src: readFileSync(f, "utf8").replace(/^import type .*$/gm, "") }));
   const using = (re: RegExp) => all.filter((x) => re.test(x.src)).map((x) => x.f).sort();
   const actions = "app/portfolio/stocks/order-actions.ts";
   expect(using(/placeBuy\(/)).toEqual(["lib/schwab/place.ts", "lib/schwab/submit.ts"]);
@@ -406,6 +447,8 @@ it("only orders the owner confirmed can reach the code that buys", () => {
   expect(using(/addScheduled/)).toEqual([actions, "lib/schwab/scheduled-store.ts"]); // only the owner can add to the list
   expect(using(/takeScheduled|cancelAtSchwab/)).toEqual([actions, "lib/schwab/place.ts", "lib/schwab/scheduled-store.ts", "lib/schwab/scheduled.ts"]); // the bot can't cancel
   expect(using(/schwab\/scheduled"/)).toEqual(["app/api/jobs/[job]/route.ts"]);
-  expect(using(/order-actions"/)).toEqual(["app/portfolio/stocks/OrderLists.tsx", "app/portfolio/stocks/buy/BuyScreen.tsx"]);
+  expect(using(/order-actions"/)).toEqual(["app/api/desk/orders/route.ts", "app/portfolio/stocks/OrderLists.tsx", "app/portfolio/stocks/buy/BuyScreen.tsx"]);
+  expect(using(/\("orders", \{/)).toEqual(["desk/pages/Buy.tsx", "desk/pages/Orders.tsx"]); // the only screens that send orders or cancel them
+  expect(using(/\/api\/desk\//)).toEqual(["desk/store.ts"]); // no job, bot or AI code calls the desk's addresses
   expect(using(/"SELL"/)).toEqual([]);
 });

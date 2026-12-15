@@ -2,14 +2,17 @@
 
 import { useState } from "react";
 import { CURRENCIES } from "@/lib/portfolio/cash-shared";
+import Buy from "./pages/Buy";
 import Desk from "./pages/Desk";
+import Orders from "./pages/Orders";
 import { href, refresh, send, useQuery } from "./store";
 import { Go } from "./ui";
 
 /** Pages not rebuilt yet open on the current site. */
 const PAGES: { name: string; page?: string; old?: string }[] = [
   { name: "Desk" },
-  { name: "Buy", old: "/portfolio/stocks/buy" },
+  { name: "Buy", page: "buy" },
+  { name: "Orders", page: "orders" },
   { name: "Radar", old: "/portfolio/insights" },
   { name: "Briefs", old: "/portfolio/briefs" },
   { name: "News", old: "/portfolio/news" },
@@ -82,7 +85,7 @@ export default function App({ currency, signOut }: { currency: string; signOut: 
           <nav aria-label="More pages" className="dk-links">{PAGES.filter((p) => !TABS.includes(p.name)).map(link)}</nav>
           <Settings currency={currency} signOut={signOut} />
         </main>
-      ) : <Desk />}
+      ) : page === "buy" ? <Buy /> : page === "orders" ? <Orders /> : <Desk />}
       {/* Phones: the main pages sit under the thumb. */}
       <nav aria-label="Portfolio" className="dk-tabs">
         {PAGES.filter((p) => TABS.includes(p.name)).map(link)}

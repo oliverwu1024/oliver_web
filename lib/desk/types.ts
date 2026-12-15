@@ -1,3 +1,6 @@
+import type { PositionRow } from "@/app/portfolio/stocks/PositionsTable";
+import type { OrderRecord } from "@/lib/schwab/order";
+import type { Scheduled } from "@/lib/schwab/scheduled-store";
 import type { ChartRange, Candle, Interval, Market } from "@/lib/market/types";
 
 /**
@@ -131,4 +134,26 @@ export interface DeskNews {
   source: string;
   time: number;
   assets: string[];
+}
+
+export interface DeskStocks {
+  status: "off" | "disconnected" | "expired" | "error" | "ok";
+  updatedAt: number | null;
+  signInExpires: number | null;
+  /** Schwab sends the browser to an address only the owner can copy back. */
+  pasteToFinish: boolean;
+  account: { totalUsd: number; cashUsd: number } | null;
+  positions: PositionRow[];
+  orders: OrderRecord[];
+  scheduled: Scheduled[];
+  buying: {
+    enabled: boolean;
+    watching: string[];
+    /** Cash not already promised to waiting orders. */
+    freeUsd: number;
+    limitUsd: number;
+    leftTodayUsd: number;
+    marketOpen: boolean;
+    times: { label: string; t: number; /** Melbourne wall clock, as a date-time field wants it. */ stamp: string }[];
+  };
 }
