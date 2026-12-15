@@ -221,7 +221,12 @@ th[aria-sort="descending"] .dk-sort { color: var(--foreground) !important; text-
 .desk .dk-sources ul { list-style: none; padding: 0; }
 
 .dk-one { grid-template-columns: minmax(0, 1fr); }
-.dk-one > .dk-main { grid-column: 1; width: 100%; max-width: 1180px; }
+.dk-one > .dk-main { grid-column: 1; width: 100%; }
+/* A main column with a narrower one beside it, which drops in between its two halves on small screens. */
+.dk-beside { display: grid; grid-template-columns: minmax(0, 1fr) 380px; grid-template-rows: auto 1fr; gap: 28px 56px; }
+.dk-beside > * { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+.dk-beside > .dk-beside-side { grid-column: 2; grid-row: 1 / span 2; gap: 40px; }
+.dk-beside > .dk-beside-rest { grid-column: 1; }
 .dk-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; align-items: end; }
 .dk-full { grid-column: 1 / -1; }
 .dk-block { display: flex; flex-direction: column; align-items: stretch; }
@@ -246,11 +251,13 @@ th[aria-sort="descending"] .dk-sort { color: var(--foreground) !important; text-
 .dk-tiles a { display: flex; justify-content: space-between; gap: 12px; min-height: 60px; padding: 8px 0; border-top: 1px solid var(--dk-line); color: var(--foreground); text-decoration: none !important; }
 .dk-tiles a:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .dk-pair { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; }
-.dk-wide-news li { gap: 4px; padding: 16px 0; max-width: 84ch; }
+.dk-wide-news { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr)); gap: 0 48px; }
+.dk-wide-news li { gap: 4px; padding: 16px 0; min-width: 0; overflow-wrap: anywhere; }
 .dk-wide-news a { font-size: 17px; font-weight: 500; }
 .dk-more summary { cursor: pointer; color: var(--accent); padding: 6px 0; }
 
 @media (max-width: 1240px) {
+  .dk-beside { display: flex; flex-direction: column; }
   .dk-body:not(.dk-two, .dk-one) { grid-template-columns: 310px minmax(0, 1fr); }
   .dk-body:not(.dk-two, .dk-one) { grid-template-rows: auto auto 1fr; }
   .dk-body > .dk-side { grid-row: 1 / span 3; }

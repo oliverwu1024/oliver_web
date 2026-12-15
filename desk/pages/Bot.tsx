@@ -65,6 +65,8 @@ function Account({ b, d }: { b: BotData; d: DeskBot }) {
   const s = b.stats;
   return (
     <>
+      <div className="dk-beside">
+      <div className="dk-beside-first">
       <div>
         <h1 className="dk-label">Trading bot</h1>
         <div className="dk-figure">{cash(b.accountUsd)}</div>
@@ -73,31 +75,37 @@ function Account({ b, d }: { b: BotData; d: DeskBot }) {
       </div>
       {b.unused && <p className="dk-note">Nothing has happened on this account yet. This page fills in by itself once the bot has money on Hyperliquid and starts trading. If it&apos;s already running, check that it trades from this wallet.</p>}
       <Performance b={b} cash={cash} change={change} />
-      <section>
-        <h2>How it trades</h2>
-        <dl className="dk-held dk-plain">
-          <div><dt>Finished trades</dt><dd>{s.count}</dd></div>
-          <div><dt>Won</dt><dd>{s.winRatePct == null ? "None yet" : fmtPct(s.winRatePct)}</dd></div>
-          <div><dt>Won for each $1 lost</dt><dd className={s.profitFactor == null ? undefined : tone(s.profitFactor - 1)}>{s.profitFactor == null ? "No losses yet" : `$${s.profitFactor.toFixed(2)}`}</dd></div>
-          <div><dt>Average win</dt><dd>{s.avgWinUsd == null ? "None yet" : gain(s.avgWinUsd)}</dd></div>
-          <div><dt>Average loss</dt><dd>{s.avgLossUsd == null ? "None yet" : gain(s.avgLossUsd)}</dd></div>
-          <div><dt>Fees paid</dt><dd>{cash(s.feesUsd)}</dd></div>
-          <div><dt>Funding, 7 days</dt><dd>{gain(b.fundingUsd)}</dd></div>
-          <div><dt>Open positions</dt><dd>{b.positions.length ? gain(open) : "None"}</dd></div>
-        </dl>
-        <p className="dk-soft dk-small">Trades count from opening a position until it&apos;s fully closed, after fees and before funding.{b.truncated && " Hyperliquid only shares the latest 2,000 fills, so older trades aren't counted."}</p>
-      </section>
-      <Table title="Open positions" empty="Nothing open." head={["Coin", "Side", "Size", "Entry", "Price now", "Value", "Profit", "On margin", "Liquidation", "Funding"]}
-        rows={b.positions.map((p) => [p.coin, side(p.side === "long", `${p.side} ${p.leverage}×`), fmtQty(p.size), fmtPrice(p.entryUsd), fmtPrice(p.markUsd), cash(p.valueUsd), gain(p.pnlUsd), <span key="r" className={tone(p.roePct)}>{fmtPct(p.roePct, true)}</span>, p.liquidationUsd == null ? "None" : fmtPrice(p.liquidationUsd), gain(p.fundingUsd)])} />
-      {b.orders.length > 0 && <Table title="Waiting orders" empty="" head={["Coin", "Side", "Type", "Size", "Price", "Placed"]} rows={b.orders.slice(0, 20).map((o) => [o.coin, side(o.buy, o.buy ? "buy" : "sell"), `${o.type}${o.reduceOnly ? ", closing" : ""}`, fmtQty(o.size), fmtPrice(o.priceUsd), when(o.placedAt)])} />}
-      {s.byCoin.length > 1 && <Table title="By coin" empty="" head={["Coin", "Trades", "Won", "Net profit"]} rows={s.byCoin.map((c) => [c.coin, c.count, fmtPct(c.winRatePct), gain(c.netUsd)])} />}
-      <Table title="Recent trades" empty="No finished trades yet." head={["Coin", "Side", "Size", "Held for", "Closed", "Fees", "Net profit"]}
-        rows={b.trades.map((t) => [t.coin, side(t.side === "long", t.side), cash(t.sizeUsd), held(t.closedAt - t.openedAt), when(t.closedAt), cash(t.feesUsd), gain(t.netUsd)])} />
-      {b.fills.length > 0 && (
-        <details className="dk-more"><summary>Every fill, latest {b.fills.length}</summary>
-          <Table title="Fills" empty="" head={["Coin", "What", "Size", "Price", "When"]} rows={b.fills.map((f) => [f.coin, f.action, fmtQty(f.size), fmtPrice(f.price), when(f.time)])} />
-        </details>
-      )}
+      </div>
+      <div className="dk-beside-side">
+        <section>
+          <h2>How it trades</h2>
+          <dl className="dk-facts">
+            <div><dt>Finished trades</dt><dd>{s.count}</dd></div>
+            <div><dt>Won</dt><dd>{s.winRatePct == null ? "None yet" : fmtPct(s.winRatePct)}</dd></div>
+            <div><dt>Won for each $1 lost</dt><dd className={s.profitFactor == null ? undefined : tone(s.profitFactor - 1)}>{s.profitFactor == null ? "No losses yet" : `$${s.profitFactor.toFixed(2)}`}</dd></div>
+            <div><dt>Average win</dt><dd>{s.avgWinUsd == null ? "None yet" : gain(s.avgWinUsd)}</dd></div>
+            <div><dt>Average loss</dt><dd>{s.avgLossUsd == null ? "None yet" : gain(s.avgLossUsd)}</dd></div>
+            <div><dt>Fees paid</dt><dd>{cash(s.feesUsd)}</dd></div>
+            <div><dt>Funding, 7 days</dt><dd>{gain(b.fundingUsd)}</dd></div>
+            <div><dt>Open positions</dt><dd>{b.positions.length ? gain(open) : "None"}</dd></div>
+          </dl>
+          <p className="dk-soft dk-small">Trades count from opening a position until it&apos;s fully closed, after fees and before funding.{b.truncated && " Hyperliquid only shares the latest 2,000 fills, so older trades aren't counted."}</p>
+        </section>
+        {s.byCoin.length > 1 && <Table title="By coin" empty="" head={["Coin", "Trades", "Won", "Net profit"]} rows={s.byCoin.map((c) => [c.coin, c.count, fmtPct(c.winRatePct), gain(c.netUsd)])} />}
+      </div>
+      <div className="dk-beside-rest">
+        <Table title="Open positions" empty="Nothing open." head={["Coin", "Side", "Size", "Entry", "Price now", "Value", "Profit", "On margin", "Liquidation", "Funding"]}
+          rows={b.positions.map((p) => [p.coin, side(p.side === "long", `${p.side} ${p.leverage}×`), fmtQty(p.size), fmtPrice(p.entryUsd), fmtPrice(p.markUsd), cash(p.valueUsd), gain(p.pnlUsd), <span key="r" className={tone(p.roePct)}>{fmtPct(p.roePct, true)}</span>, p.liquidationUsd == null ? "None" : fmtPrice(p.liquidationUsd), gain(p.fundingUsd)])} />
+        {b.orders.length > 0 && <Table title="Waiting orders" empty="" head={["Coin", "Side", "Type", "Size", "Price", "Placed"]} rows={b.orders.slice(0, 20).map((o) => [o.coin, side(o.buy, o.buy ? "buy" : "sell"), `${o.type}${o.reduceOnly ? ", closing" : ""}`, fmtQty(o.size), fmtPrice(o.priceUsd), when(o.placedAt)])} />}
+        <Table title="Recent trades" empty="No finished trades yet." head={["Coin", "Side", "Size", "Held for", "Closed", "Fees", "Net profit"]}
+          rows={b.trades.map((t) => [t.coin, side(t.side === "long", t.side), cash(t.sizeUsd), held(t.closedAt - t.openedAt), when(t.closedAt), cash(t.feesUsd), gain(t.netUsd)])} />
+        {b.fills.length > 0 && (
+          <details className="dk-more"><summary>Every fill, latest {b.fills.length}</summary>
+            <Table title="Fills" empty="" head={["Coin", "What", "Size", "Price", "When"]} rows={b.fills.map((f) => [f.coin, f.action, fmtQty(f.size), fmtPrice(f.price), when(f.time)])} />
+          </details>
+        )}
+      </div>
+      </div>
     </>
   );
 }
