@@ -6,7 +6,9 @@ import { BRIEF_META, BRIEF_SYSTEM, splitBriefText, templateBrief, type Brief, ty
 import { AiUnavailable, assertCanSpend, callClaude, deadline, sourcesOf, textOf } from "./client";
 import type { AiContext } from "./context";
 import { buildContext } from "./load-context";
-import { getHeadlines, type Headline } from "./news";
+import { getNews, headlinesForAi } from "@/lib/news/load";
+
+type Headlines = ReturnType<typeof headlinesForAi>;
 
 const DOC = "briefs";
 const KEEP = 90;
@@ -26,7 +28,7 @@ async function saveBrief(brief: Brief): Promise<void> {
   await writeEncrypted(DOC, [brief, ...all].slice(0, KEEP));
 }
 
-function userPrompt(kind: BriefKind, ctx: AiContext, news: Headline[]): string {
+function userPrompt(kind: BriefKind, ctx: AiContext, news: Headlines): string {
   return [
     `Write the "${BRIEF_META[kind].label}" brief. ${BRIEF_META[kind].focus}`,
     `Current time: ${ctx.melbourneTime} (Melbourne).`,
@@ -38,7 +40,7 @@ function userPrompt(kind: BriefKind, ctx: AiContext, news: Headline[]): string {
     .join("\n\n");
 }
 
-async function writeWithClaude(kind: BriefKind, ctx: AiContext, news: Headline[]) {
+async function writeWithClaude(kind: BriefKind, ctx: AiContext, news: Headlines) {
   const meta = BRIEF_META[kind];
   const messages: BetaMessageParam[] = [{ role: "user", content: userPrompt(kind, ctx, news) }];
   const content: BetaContentBlock[] = [];
@@ -81,7 +83,8 @@ export async function generateBrief(
   let brief: Brief;
   try {
     await assertCanSpend(); // skip the news fetch when we already know we can't call
-    const news = await getHeadlines();
+    const assets = ctx.radar.map((r) => ({ market: r.market, symbol: r.asset, name: r.name }));
+    const news = headlinesForAi(await getNews(assets, kind === "weekly" || kind === "monthly" || kind === "preview" ? 24 * 7 : 36));
     brief = { ...base, kind, mode: "ai", ...(await writeWithClaude(kind, ctx, news)) };
   } catch (e) {
     if (!(e instanceof AiUnavailable)) console.warn("[ai] brief failed", e);

@@ -2,7 +2,7 @@ import type { AiContext } from "./context";
 
 /** Client-safe brief types, prompt pieces and parsing. */
 
-export const BRIEF_KINDS = ["us-close", "asia", "us-pre", "weekend", "weekly", "monthly"] as const;
+export const BRIEF_KINDS = ["us-close", "asia", "us-pre", "weekend", "preview", "weekly", "monthly"] as const;
 export type BriefKind = (typeof BRIEF_KINDS)[number];
 export const isBriefKind = (v: unknown): v is BriefKind => BRIEF_KINDS.includes(v as BriefKind);
 
@@ -42,12 +42,19 @@ export const BRIEF_META: Record<BriefKind, BriefMeta> = {
     webSearches: 3,
     focus: "Stock markets are closed. A short crypto-only brief: key moves, notable news, and buy-zone status.",
   },
+  preview: {
+    label: "Week ahead",
+    task: "brief-weekly",
+    webSearches: 6,
+    focus:
+      "Written on Monday morning in Melbourne, before markets open. Look forward, not back. Cover: what matters this week day by day (central bank decisions, inflation, jobs and other major data, notable earnings, especially for watched stocks, and crypto events such as upgrades, token unlocks or court dates) with dates and Melbourne times where a source gives them; what could move the held and watched assets and in which direction; the price levels to watch; and a simple plan: what would make this a good week to add, and what would make waiting better. Check dates against a source and leave out anything you can't confirm.",
+  },
   weekly: {
     label: "Weekly review",
     task: "brief-weekly",
     webSearches: 5,
     focus:
-      "A review of the past week and a plan for the next: portfolio performance against target allocation, the week's most important market events, the top 2–3 buy candidates for the coming week with levels and reasoning, and key dates ahead. If buys were logged in the journal this week, review them honestly against their stated reason.",
+      "A review of the past week: portfolio performance against target allocation, the week's most important market events, the top 2–3 buy candidates for the coming week with levels and reasoning. Mention only the one or two biggest dates ahead; a separate week-ahead brief follows on Monday. If buys were logged in the journal this week, review them honestly against their stated reason.",
   },
   monthly: {
     label: "Monthly report",

@@ -10,6 +10,7 @@ export const SCHEDULE = [
   { job: "asia", tz: "Asia/Tokyo", at: "10:30", days: WEEKDAYS },
   { job: "us-pre", tz: "America/New_York", at: "08:30", days: WEEKDAYS },
   { job: "weekend", tz: "Australia/Melbourne", at: "09:00", days: [0, 6] },
+  { job: "preview", tz: "Australia/Melbourne", at: "08:30", days: [1] },
   { job: "weekly", tz: "Australia/Melbourne", at: "18:00", days: [0] },
   { job: "monthly", tz: "Australia/Melbourne", at: "18:00", dayOfMonth: 1 },
 ];

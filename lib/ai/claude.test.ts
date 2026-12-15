@@ -31,7 +31,7 @@ beforeEach(() => {
   requests.length = 0;
   vi.stubEnv("ANTHROPIC_API_KEY", "test");
   vi.stubEnv("AI_MONTHLY_BUDGET_USD", "40");
-  vi.stubEnv("FINNHUB_API_KEY", "");
+  vi.stubGlobal("fetch", async () => new Response("", { status: 503 })); // no news feeds, no network
   vi.spyOn(console, "warn").mockImplementation(() => {});
   __setClientForTests({ beta: { messages: { create } } });
 });

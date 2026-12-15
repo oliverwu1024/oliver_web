@@ -15,6 +15,7 @@ import { getDailyCandles } from "@/lib/market/daily";
 import { technicals } from "@/lib/market/technicals";
 import { normalizeSymbol, type Market } from "@/lib/market/types";
 import { fmtMoney, fmtPct, fmtPrice } from "@/lib/portfolio/format";
+import { assetsOf, getNews } from "@/lib/news/load";
 import { melbourneDate } from "@/lib/portfolio/snapshots";
 import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
 import { ownerTelegramId, sendToOwner, setCommands, whileTyping } from "./api";
@@ -25,9 +26,10 @@ const CHAT_DOC = "telegram-chat";
 const CHAT_IDLE_MS = 2 * 60 * 60_000;
 
 const COMMANDS = [
-  { command: "brief", description: "Latest brief, or /brief weekly for a new one" },
+  { command: "brief", description: "Latest brief, or /brief preview for a new one" },
   { command: "radar", description: "Dip scores and buy levels" },
   { command: "price", description: "/price BTC or /price AAPL" },
+  { command: "news", description: "Headlines on your assets, or /news NVDA" },
   { command: "deploy", description: "/deploy 1000 splits new money (USD)" },
   { command: "bought", description: "/bought 0.01 BTC 45000 why I bought (USD)" },
   { command: "journal", description: "Average cost and profit per asset" },
@@ -88,6 +90,21 @@ async function priceText(args: string[]): Promise<string> {
       .join("\n");
   }
   return `I couldn't find a price for ${symbol}.`;
+}
+
+async function newsText(args: string[]): Promise<string> {
+  let assets;
+  if (args.length) {
+    const found = await findMarket(args);
+    const symbol = found && cleanSymbol(found.market, found.rest[0] ?? "");
+    if (!symbol) return `I couldn't find ${args[0].toUpperCase()}.`;
+    assets = [{ market: found.market, symbol }];
+  } else assets = assetsOf((await loadInsights({ maxAgeMs: MAX_AGE })).radar);
+  const items = (await getNews(assets, args.length ? 24 * 7 : 72)).filter((n) => n.assets.length).slice(0, 8);
+  if (!items.length) return "No recent headlines.";
+  return items
+    .map((n) => `- [${n.title.replace(/[[\]]/g, "")}](${n.url.replace(/\(/g, "%28").replace(/\)/g, "%29")}) (${n.source}${args.length ? "" : `, ${n.assets.join(", ")}`})`)
+    .join("\n\n");
 }
 
 async function deployText(arg: string | undefined): Promise<string> {
@@ -218,6 +235,8 @@ async function respond(text: string): Promise<void> {
       return sendToOwner(await radarText(), { link: { text: "Open Insights", path: "/portfolio/insights" } });
     case "price":
       return sendToOwner(await priceText(args));
+    case "news":
+      return sendToOwner(await newsText(args), { link: { text: "All news", path: "/portfolio/news" } });
     case "deploy":
       return sendToOwner(await deployText(args[0]));
     case "bought":

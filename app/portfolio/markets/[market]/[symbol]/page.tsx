@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -9,6 +10,8 @@ import { costBasis } from "@/lib/journal/journal";
 import { loadBuys, loadWatchlist } from "@/lib/journal/store";
 import { isWatched } from "@/lib/journal/watchlist";
 import { getDailyCandles } from "@/lib/market/daily";
+import { getNews } from "@/lib/news/load";
+import type { NewsAsset } from "@/lib/news/rss";
 import { technicals } from "@/lib/market/technicals";
 import { LABEL_TEXT, radar } from "@/lib/analysis/radar";
 import {
@@ -26,6 +29,7 @@ import {
   type Interval,
 } from "@/lib/market/types";
 import PriceChart, { type ChartLine, type ChartMarker } from "../../../_components/PriceChart";
+import { NewsCard } from "../../../_components/NewsList";
 import Tile from "../../../_components/Tile";
 import { unwatch } from "../../../journal/actions";
 import TickerSearch from "../../TickerSearch";
@@ -41,6 +45,12 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 function signedPctClass(v: number | null) {
   if (v == null) return "";
   return v >= 0 ? "text-gain" : "text-loss";
+}
+
+async function SymbolNews({ asset }: { asset: NewsAsset }) {
+  const now = new Date().getTime();
+  const news = await getNews([asset], 24 * 7);
+  return <NewsCard title={`${asset.symbol} news`} now={now} items={news.filter((n) => n.assets.length).slice(0, 8)} />;
 }
 
 const errMessage = (e: unknown) => (e instanceof Error ? e.message : "Could not load price data");
@@ -221,6 +231,10 @@ export default async function SymbolPage({
           </p>
         </section>
       )}
+
+      <Suspense fallback={<p className="text-sm text-muted">Loading news…</p>}>
+        <SymbolNews asset={{ market, symbol }} />
+      </Suspense>
     </>
   );
 }

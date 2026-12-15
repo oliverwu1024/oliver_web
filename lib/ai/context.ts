@@ -41,7 +41,8 @@ export interface AiContext {
   defiLoans: { protocol: string; debtUsd: number; collateralUsd: number; loanToCollateralPct: number | null }[];
   radar: {
     asset: string;
-    market: string;
+    name: string;
+    market: "crypto" | "stock";
     held: boolean;
     onWatchlist: boolean;
     priceUsd: number;
@@ -114,6 +115,7 @@ export function shapeContext(
     })),
     radar: d.radar.map((x) => ({
       asset: x.key,
+      name: x.name,
       market: x.market,
       held: x.held,
       onWatchlist: x.watched,
