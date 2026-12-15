@@ -73,6 +73,25 @@ export async function sendToOwner(markdown: string, opts: SendOptions = {}): Pro
   }
 }
 
+/** Send a file to the owner. */
+export async function sendFileToOwner(name: string, content: string, caption: string): Promise<void> {
+  const chat = ownerTelegramId();
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!chat || !token) throw new Error("Telegram isn't set up");
+  const form = new FormData();
+  form.set("chat_id", chat);
+  form.set("caption", caption);
+  form.set("disable_notification", "true");
+  form.set("document", new Blob([content], { type: "application/json" }), name);
+  let res: Response;
+  try {
+    res = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, { method: "POST", body: form, cache: "no-store", signal: AbortSignal.timeout(60_000) });
+  } catch {
+    throw new Error("Telegram sendDocument: network error"); // the original error could contain the token
+  }
+  if (!res.ok) throw new Error(`Telegram sendDocument responded ${res.status}`);
+}
+
 /** Show "typing…" until `work` finishes (Telegram clears it after 5 seconds). */
 export async function whileTyping<T>(work: () => Promise<T>): Promise<T> {
   const ping = () => void call("sendChatAction", { chat_id: ownerTelegramId(), action: "typing" }).catch(() => {});
