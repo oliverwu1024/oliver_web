@@ -56,6 +56,8 @@ function Wallets({ d, range, setRange }: { d: DeskCrypto; range: Range; setRange
   return (
     <>
       {d.notices.map((n) => <p key={n} className="dk-note">{n}</p>)}
+      <div className="dk-beside">
+      <div className="dk-beside-first">
       <div>
         <h1 className="dk-label">{here ? `Wallets on ${when(here.t)}` : "Crypto"}</h1>
         <div className="dk-figure">{cash(here ? here.v : t.net)}</div>
@@ -70,37 +72,43 @@ function Wallets({ d, range, setRange }: { d: DeskCrypto; range: Range; setRange
           </>
         )}
       </section>
-      <section>
-        <h2>How it&apos;s spread</h2>
-        <Choice label="Group by" value={view} options={[["asset", "Asset"], ["chain", "Network"], ["wallet", "Wallet"], ["type", "Type"]]} onPick={setView} />
-        {groupHoldings(d.holdings, view).map((g) => <div key={g.name} className="dk-share"><span>{g.name}</span><span>{g.pct.toFixed(1)}%</span><i><b style={{ width: `${g.pct}%` }} /></i><small className="dk-soft">{cash(g.value)}</small></div>)}
-      </section>
-      {defi.length > 0 && (
+      </div>
+      <div className="dk-beside-side">
         <section>
-          <h2>DeFi</h2>
-          <div className="dk-split">{defi.map((g) => (
-            <div key={g.name}>
-              <div className="dk-item"><b>{g.name}</b><b>{cash(g.net)}</b></div>
-              {g.items.map((h) => <div key={h.id} className="dk-pair"><span className="dk-coin"><TokenIcon src={h.iconUrl} symbol={h.symbol} chain={h.chain} /><span>{fmtQty(h.quantity)} {h.symbol}<small className="dk-soft">{KIND_LABEL[h.kind]}, {chainName(h.chain)}, {h.walletLabel}</small></span></span><span className={h.value < 0 ? "dk-down" : undefined}>{cash(h.value)}</span></div>)}
-            </div>
-          ))}</div>
+          <h2>How it&apos;s spread</h2>
+          <Choice label="Group by" value={view} options={[["asset", "Asset"], ["chain", "Network"], ["wallet", "Wallet"], ["type", "Type"]]} onPick={setView} />
+          {groupHoldings(d.holdings, view).map((g) => <div key={g.name} className="dk-share"><span>{g.name}</span><span>{g.pct.toFixed(1)}%</span><i><b style={{ width: `${g.pct}%` }} /></i><small className="dk-soft">{cash(g.value)}</small></div>)}
         </section>
-      )}
-      <section>
-        <h2>Every holding</h2>
-        <div className="dk-controls">
-          <label className="dk-inline">Wallet<select value={wallet} onChange={(e) => setWallet(e.target.value)}><option value="">All</option>{all((h) => h.walletLabel).map((w) => <option key={w}>{w}</option>)}</select></label>
-          <label className="dk-inline">Network<select value={chain} onChange={(e) => setChain(e.target.value)}><option value="">All</option>{all((h) => h.chain).map((c) => <option key={c} value={c}>{chainName(c)}</option>)}</select></label>
-          <label className="dk-inline">Sort by<select value={sort} onChange={(e) => setSort(e.target.value as Sort)}><option value="value">Value</option><option value="name">Name</option><option value="move">Last day</option></select></label>
-        </div>
-        <div className="dk-scroll"><table className="dk-table dk-numbers">
-          <thead><tr>{["Holding", "Place", "Amount", "Price", "Last day", "Value", "Share"].map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
-          <tbody>{shown.map((h) => (
-            <tr key={h.id}><th scope="row"><span className="dk-coin"><TokenIcon src={h.iconUrl} symbol={h.symbol} chain={h.chain} /><span><b>{h.symbol}</b><small>{h.name}</small></span></span></th><td>{h.walletLabel}<small>{[h.protocol, chainName(h.chain)].filter(Boolean).join(", ")}</small></td><td>{fmtQty(h.quantity)}</td><td>{h.price == null ? "Unknown" : fmtPrice(h.price, d.currency)}</td><td className={tone(h.change24hPct)}>{percent(h.change24hPct)}</td><td className={h.value < 0 ? "dk-down" : undefined}>{cash(h.value)}</td><td>{h.value > 0 && t.assets > 0 ? `${((h.value / t.assets) * 100).toFixed(1)}%` : ""}</td></tr>
-          ))}</tbody>
-        </table></div>
-        {(hidden > 0 || small) && <button type="button" className="dk-link dk-left" onClick={() => setSmall(!small)}>{small ? "Hide tiny holdings" : `Show ${hidden} more worth under 1 ${d.currency}`}</button>}
-      </section>
+        {defi.length > 0 && (
+          <section>
+            <h2>DeFi</h2>
+            <div className="dk-split">{defi.map((g) => (
+              <div key={g.name}>
+                <div className="dk-item"><b>{g.name}</b><b>{cash(g.net)}</b></div>
+                {g.items.map((h) => <div key={h.id} className="dk-pair"><span className="dk-coin"><TokenIcon src={h.iconUrl} symbol={h.symbol} chain={h.chain} /><span>{fmtQty(h.quantity)} {h.symbol}<small className="dk-soft">{KIND_LABEL[h.kind]}, {chainName(h.chain)}, {h.walletLabel}</small></span></span><span className={h.value < 0 ? "dk-down" : undefined}>{cash(h.value)}</span></div>)}
+              </div>
+            ))}</div>
+          </section>
+        )}
+      </div>
+      <div className="dk-beside-rest">
+        <section>
+          <h2>Every holding</h2>
+          <div className="dk-controls">
+            <label className="dk-inline">Wallet<select value={wallet} onChange={(e) => setWallet(e.target.value)}><option value="">All</option>{all((h) => h.walletLabel).map((w) => <option key={w}>{w}</option>)}</select></label>
+            <label className="dk-inline">Network<select value={chain} onChange={(e) => setChain(e.target.value)}><option value="">All</option>{all((h) => h.chain).map((c) => <option key={c} value={c}>{chainName(c)}</option>)}</select></label>
+            <label className="dk-inline">Sort by<select value={sort} onChange={(e) => setSort(e.target.value as Sort)}><option value="value">Value</option><option value="name">Name</option><option value="move">Last day</option></select></label>
+          </div>
+          <div className="dk-scroll"><table className="dk-table dk-numbers">
+            <thead><tr>{["Holding", "Place", "Amount", "Price", "Last day", "Value", "Share"].map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
+            <tbody>{shown.map((h) => (
+              <tr key={h.id}><th scope="row"><span className="dk-coin"><TokenIcon src={h.iconUrl} symbol={h.symbol} chain={h.chain} /><span><b>{h.symbol}</b><small>{h.name}</small></span></span></th><td>{h.walletLabel}<small>{[h.protocol, chainName(h.chain)].filter(Boolean).join(", ")}</small></td><td>{fmtQty(h.quantity)}</td><td>{h.price == null ? "Unknown" : fmtPrice(h.price, d.currency)}</td><td className={tone(h.change24hPct)}>{percent(h.change24hPct)}</td><td className={h.value < 0 ? "dk-down" : undefined}>{cash(h.value)}</td><td>{h.value > 0 && t.assets > 0 ? `${((h.value / t.assets) * 100).toFixed(1)}%` : ""}</td></tr>
+            ))}</tbody>
+          </table></div>
+          {(hidden > 0 || small) && <button type="button" className="dk-link dk-left" onClick={() => setSmall(!small)}>{small ? "Hide tiny holdings" : `Show ${hidden} more worth under 1 ${d.currency}`}</button>}
+        </section>
+      </div>
+      </div>
     </>
   );
 }
