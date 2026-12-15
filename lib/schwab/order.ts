@@ -12,44 +12,108 @@ export const orderLimitUsd = () => usdSetting("ORDER_MAX_USD");
 /** Most that can be ordered in one New York trading day. */
 export const dailyLimitUsd = () => usdSetting("ORDER_DAILY_MAX_USD");
 
-export function parseOrderInput(raw: { symbol: string; amount: string }, limitUsd: number, cashUsd: number): { symbol: string; amountUsd: number } | string {
-  const symbol = raw.symbol.trim().toUpperCase();
-  if (!/^[A-Z][A-Z0-9]{0,5}(\.[A-Z])?$/.test(symbol)) return "Enter a US stock or ETF ticker, like VOO.";
-  const text = raw.amount.trim().replace(/^\$/, "").replace(/,/g, "");
-  const amountUsd = /^\d+(\.\d{1,2})?$/.test(text) ? Number(text) : NaN;
-  if (!(amountUsd >= 1)) return "Enter an amount of at least $1.";
-  if (amountUsd > limitUsd) return `That's over your limit of $${limitUsd} per order.`;
-  if (amountUsd > cashUsd) return "That's more than the cash in your Schwab account.";
-  return { symbol, amountUsd };
+export const ORDER_TYPES = ["MARKET", "LIMIT", "STOP", "STOP_LIMIT"] as const;
+export type OrderType = (typeof ORDER_TYPES)[number];
+export const ORDER_TYPE_LABEL: Record<OrderType, string> = { MARKET: "Market", LIMIT: "Limit", STOP: "Stop", STOP_LIMIT: "Stop limit" };
+
+/** What the owner asked for, before any live price is involved. */
+export interface Draft {
+  symbol: string;
+  type: OrderType;
+  /** Size in dollars (turned into shares at the live or limit price) or in shares. */
+  by: "usd" | "shares";
+  size: number;
+  limitUsd: number | null;
+  stopUsd: number | null;
+  /** Until the end of the day, or good till cancelled. Market orders are always DAY. */
+  duration: "DAY" | "GTC";
+  /** When to send it, ms; null = now. */
+  runAt: number | null;
+  /** Scheduled market orders only, optional: skip if the price is above this. null = buy at any price. */
+  maxPriceUsd: number | null;
+  reason: string;
+}
+
+const decimal = (raw: string | undefined, places: number) => {
+  const t = (raw ?? "").trim().replace(/^\$/, "").replace(/,/g, "");
+  return new RegExp(`^\\d+(\\.\\d{1,${places}})?$`).test(t) ? Number(t) : NaN;
+};
+
+export function parseSymbol(raw: string): string | null {
+  const s = raw.trim().toUpperCase();
+  return /^[A-Z][A-Z0-9]{0,5}(\.[A-Z])?$/.test(s) ? s : null;
+}
+
+/** Validate a submitted form. Returns a message when something is wrong. */
+export function parseDraft(raw: Record<string, string | undefined>, runAt: number | null): Draft | string {
+  const symbol = parseSymbol(raw.symbol ?? "");
+  if (!symbol) return "Enter a US stock or ETF ticker, like VOO.";
+  const type = ORDER_TYPES.find((t) => t === raw.type);
+  if (!type) return "Pick an order type.";
+  if (raw.by !== "usd" && raw.by !== "shares") return "Choose dollars or shares.";
+  const size = decimal(raw.size, raw.by === "usd" ? 2 : 4);
+  if (raw.by === "usd" && !(size >= 1)) return "Enter an amount of at least $1.";
+  if (raw.by === "shares" && !(size > 0)) return "Enter how many shares, with up to 4 decimals.";
+
+  const price = (v: string | undefined) => decimal(v, 4);
+  let limitUsd: number | null = null;
+  let stopUsd: number | null = null;
+  if (type === "LIMIT" || type === "STOP_LIMIT") {
+    limitUsd = price(raw.limit);
+    if (!(limitUsd > 0)) return "Enter a limit price.";
+    if (limitUsd >= 1 && limitUsd !== Math.round(limitUsd * 100) / 100) return "Prices of $1 or more can only have 2 decimals.";
+  }
+  if (type === "STOP" || type === "STOP_LIMIT") {
+    stopUsd = price(raw.stop);
+    if (!(stopUsd > 0)) return "Enter a stop price.";
+    if (stopUsd >= 1 && stopUsd !== Math.round(stopUsd * 100) / 100) return "Prices of $1 or more can only have 2 decimals.";
+  }
+  if (limitUsd != null && stopUsd != null && limitUsd < stopUsd) return "The limit should be at or above the stop, or the order may never fill.";
+
+  let maxPriceUsd: number | null = null;
+  if (runAt != null && type === "MARKET" && raw.maxPrice?.trim()) {
+    maxPriceUsd = price(raw.maxPrice);
+    if (!(maxPriceUsd > 0)) return "Enter a valid highest price, or leave it empty.";
+  }
+  return {
+    symbol, type, by: raw.by, size, limitUsd, stopUsd, runAt, maxPriceUsd,
+    duration: type !== "MARKET" && raw.duration === "GTC" ? "GTC" : "DAY",
+    reason: (raw.reason ?? "").trim().slice(0, 1000),
+  };
 }
 
 /** Shares for a dollar amount, rounded down to 4 decimals so the cost never goes over it. */
 export const sharesFor = (amountUsd: number, priceUsd: number) => Math.floor((amountUsd / priceUsd) * 10_000 + 1e-6) / 10_000;
 
 export interface BuyOrder {
-  orderType: "MARKET";
+  orderType: OrderType;
   session: "NORMAL";
-  duration: "DAY";
+  duration: "DAY" | "GOOD_TILL_CANCEL";
+  price?: string;
+  stopPrice?: string;
   orderStrategyType: "SINGLE";
-  orderLegCollection: [{
-    instruction: "BUY";
-    quantity: number;
-    instrument: { symbol: string; assetType: "EQUITY" };
-  }];
+  orderLegCollection: [{ instruction: "BUY"; quantity: number; instrument: { symbol: string; assetType: "EQUITY" } }];
 }
 
-export function marketBuy(symbol: string, quantity: number): BuyOrder {
+const priceText = (v: number) => v.toFixed(v >= 1 ? 2 : 4);
+
+export function buildBuy(d: Pick<Draft, "symbol" | "type" | "limitUsd" | "stopUsd" | "duration">, shares: number): BuyOrder {
   return {
-    orderType: "MARKET",
+    orderType: d.type,
     session: "NORMAL",
-    duration: "DAY",
+    duration: d.duration === "GTC" ? "GOOD_TILL_CANCEL" : "DAY",
+    ...(d.limitUsd != null ? { price: priceText(d.limitUsd) } : {}),
+    ...(d.stopUsd != null ? { stopPrice: priceText(d.stopUsd) } : {}),
     orderStrategyType: "SINGLE",
-    orderLegCollection: [{
-      instruction: "BUY",
-      quantity,
-      instrument: { symbol: symbol.replace(".", "/"), assetType: "EQUITY" },
-    }],
+    orderLegCollection: [{ instruction: "BUY", quantity: shares, instrument: { symbol: d.symbol.replace(".", "/"), assetType: "EQUITY" } }],
   };
+}
+
+/** Shares and expected cost at today's price. Limit and stop orders are sized at their own price. */
+export function sizeOrder(d: Draft, askUsd: number): { shares: number; priceUsd: number; amountUsd: number } {
+  const priceUsd = d.limitUsd ?? d.stopUsd ?? askUsd;
+  const shares = d.by === "shares" ? d.size : sharesFor(d.size, priceUsd);
+  return { shares, priceUsd, amountUsd: Math.round(shares * priceUsd * 100) / 100 };
 }
 
 type Obj = Record<string, unknown>;
@@ -113,14 +177,30 @@ export function readPreview(status: number, body: unknown): PreviewResult {
   };
 }
 
+export interface Session {
+  start: number;
+  end: number;
+}
+
+/** Regular trading hours in a market-calendar reply, or null on a holiday or weekend. */
+export function regularSession(body: unknown): (Session & { isOpen: boolean }) | null {
+  const equity = isObj(body) ? body.equity : undefined;
+  if (!isObj(equity)) return null;
+  for (const m of Object.values(equity)) {
+    if (!isObj(m) || !isObj(m.sessionHours) || !Array.isArray(m.sessionHours.regularMarket)) continue;
+    for (const w of m.sessionHours.regularMarket) {
+      const start = isObj(w) ? Date.parse(String(w.start)) : NaN;
+      const end = isObj(w) ? Date.parse(String(w.end)) : NaN;
+      if (start < end) return { start, end, isOpen: m.isOpen === true };
+    }
+  }
+  return null;
+}
+
 /** True only if Schwab says the regular session is open at this moment (covers holidays and early closes). */
 export function regularSessionOpen(body: unknown, now: number): boolean {
-  const equity = isObj(body) ? body.equity : undefined;
-  if (!isObj(equity)) return false;
-  return Object.values(equity).some((m) => {
-    if (!isObj(m) || m.isOpen !== true || !isObj(m.sessionHours) || !Array.isArray(m.sessionHours.regularMarket)) return false;
-    return m.sessionHours.regularMarket.some((w) => isObj(w) && Date.parse(String(w.start)) <= now && now < Date.parse(String(w.end)));
-  });
+  const s = regularSession(body);
+  return !!s && s.isOpen && s.start <= now && now < s.end;
 }
 
 export type OrderStatus = "submitting" | "unknown" | "working" | "filled" | "rejected" | "canceled" | "not-placed";
@@ -131,6 +211,8 @@ export interface OrderRecord {
   /** Schwab's id, once known. */
   schwabId: string | null;
   symbol: string;
+  type?: OrderType;
+  duration?: "DAY" | "GTC";
   shares: number;
   amountUsd: number;
   estPriceUsd: number;
@@ -151,6 +233,10 @@ export const spentToday = (orders: OrderRecord[], now: number) =>
   orders
     .filter((o) => nyDay(o.placedAt) === nyDay(now) && (isOpenOrder(o) || o.filledShares > 0))
     .reduce((a, o) => a + o.amountUsd, 0);
+
+/** Cash already promised to orders that are still waiting. */
+export const reservedUsd = (orders: OrderRecord[]) =>
+  orders.filter(isOpenOrder).reduce((a, o) => a + o.amountUsd * (1 - Math.min(1, o.filledShares / o.shares)), 0);
 
 export interface SchwabOrder {
   schwabId: string;

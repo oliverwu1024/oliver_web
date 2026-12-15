@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { CASH_KEY, planDeploy, type AllocationPosition, type Targets } from "@/lib/analysis/allocation";
 import { fmtMoney } from "@/lib/portfolio/format";
@@ -14,6 +15,7 @@ export default function DeployPlanner({
   usingCurrentMix,
   currency,
   perUsd,
+  stocks,
 }: {
   positions: AllocationPosition[];
   targets: Targets;
@@ -21,6 +23,8 @@ export default function DeployPlanner({
   usingCurrentMix: boolean;
   currency: string;
   perUsd: number; // display-currency units per USD
+  /** Tickers that can be bought at Schwab. */
+  stocks: string[];
 }) {
   const [amount, setAmount] = useState("1000");
   const [useTilt, setUseTilt] = useState(true);
@@ -73,7 +77,16 @@ export default function DeployPlanner({
           <tbody className="divide-y divide-foreground/5">
             {plan.map((l) => (
               <tr key={l.key}>
-                <td className="py-2 font-semibold">{l.key === CASH_KEY ? "Cash & stables" : l.key}</td>
+                <td className="py-2 font-semibold">{l.key === CASH_KEY ? "Cash & stables" : l.key}
+                  {stocks.includes(l.key) && l.amountUsd >= 1 && (
+                    <Link
+                      href={`/portfolio/stocks/buy?symbol=${encodeURIComponent(l.key)}&amount=${(Math.floor(l.amountUsd * 100) / 100).toFixed(2)}`}
+                      className="ml-2 text-xs font-normal text-accent hover:underline"
+                    >
+                      Buy
+                    </Link>
+                  )}
+                </td>
                 <td className="py-2 text-right tabular-nums">{fmtMoney(l.amountUsd * perUsd, currency)}</td>
                 <td className="py-2 text-right tabular-nums text-muted">{l.dipScore ?? "—"}</td>
                 <td className="py-2 text-right tabular-nums text-muted">

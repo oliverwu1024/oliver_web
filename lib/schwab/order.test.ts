@@ -1,19 +1,34 @@
 import { describe, expect, it, vi } from "vitest";
-import { askPrice, marketBuy, orderLimitUsd, parseOrderInput, readOrder, readPreview, regularSessionOpen, sharesFor, spentToday, type OrderRecord } from "./order";
+import { askPrice, buildBuy, orderLimitUsd, parseDraft, readOrder, readPreview, regularSession, regularSessionOpen, reservedUsd, sharesFor, sizeOrder, spentToday, type Draft, type OrderRecord } from "./order";
 
-const parse = (symbol: string, amount: string, limit = 1000, cash = 5000) => parseOrderInput({ symbol, amount }, limit, cash);
+const base = { symbol: "voo", type: "MARKET", by: "usd", size: "50" };
+const parse = (o: Record<string, string> = {}, runAt: number | null = null) => parseDraft({ ...base, ...o }, runAt);
 
 describe("order input", () => {
-  it("accepts normal amounts and enforces the limit and the cash balance", () => {
-    expect(parse("voo", "$5")).toEqual({ symbol: "VOO", amountUsd: 5 });
-    expect(parse("BRK.B", "1,000.00")).toEqual({ symbol: "BRK.B", amountUsd: 1000 });
-    expect(parse("VOO", "1000.01")).toMatch(/limit/);
-    expect(parse("VOO", "60", 1000, 50)).toMatch(/cash/);
+  it("accepts every order type, in dollars or shares", () => {
+    expect(parse()).toMatchObject({ symbol: "VOO", type: "MARKET", by: "usd", size: 50, limitUsd: null, stopUsd: null, duration: "DAY" });
+    expect(parse({ by: "shares", size: "0.0771" })).toMatchObject({ by: "shares", size: 0.0771 });
+    expect(parse({ type: "LIMIT", limit: "$600.50", duration: "GTC" })).toMatchObject({ limitUsd: 600.5, duration: "GTC" });
+    expect(parse({ type: "STOP", stop: "700" })).toMatchObject({ stopUsd: 700, limitUsd: null });
+    expect(parse({ type: "STOP_LIMIT", stop: "700", limit: "705" })).toMatchObject({ stopUsd: 700, limitUsd: 705 });
+    expect(parse({ duration: "GTC" })).toMatchObject({ duration: "DAY" }); // market orders never linger
   });
 
-  it.each([["VOO", ""], ["VOO", "-5"], ["VOO", "0.5"], ["VOO", "5e3"], ["VOO", "5.001"], ["VOO", "Infinity"], ["VOO;", "5"], ["../x", "5"], ["", "5"]])(
-    "rejects %s %s", (s, a) => expect(typeof parse(s, a)).toBe("string"),
-  );
+  it("ignores prices that don't belong to the type", () => {
+    expect(parse({ limit: "1", stop: "2" })).toMatchObject({ limitUsd: null, stopUsd: null });
+  });
+
+  it("treats the highest price as optional when scheduling", () => {
+    expect(parse({}, 1)).toMatchObject({ runAt: 1, maxPriceUsd: null });
+    expect(parse({ maxPrice: "650" }, 1)).toMatchObject({ maxPriceUsd: 650 });
+    expect(typeof parse({ maxPrice: "lots" }, 1)).toBe("string");
+  });
+
+  it.each([
+    { symbol: "../x" }, { symbol: "" }, { symbol: "VOO;" }, { type: "SELL" }, { type: "TRAILING_STOP" }, { by: "euros" }, { size: "" }, { size: "-5" }, { size: "0.5" },
+    { size: "5e3" }, { size: "5.001" }, { size: "Infinity" }, { by: "shares", size: "0" }, { by: "shares", size: "0.00001" }, { type: "LIMIT" },
+    { type: "LIMIT", limit: "0" }, { type: "LIMIT", limit: "10.005" }, { type: "STOP" }, { type: "STOP_LIMIT", stop: "700", limit: "690" },
+  ])("rejects %o", (bad) => expect(typeof parse(bad as unknown as Record<string, string>)).toBe("string"));
 
   it("defaults to $1,000 and treats junk settings as the default", () => {
     for (const [v, want] of [["", 1000], ["abc", 1000], ["-1", 1000], ["250", 250], ["0", 0]] as const) {
@@ -29,10 +44,34 @@ it("rounds shares down so the cost never exceeds the amount", () => {
   for (const [a, p] of [[99.99, 7.13], [5, 3.33], [1000, 641.02]]) expect(sharesFor(a, p) * p).toBeLessThanOrEqual(a + 1e-9);
 });
 
-it("only ever builds buys", () => {
-  expect(marketBuy("BRK.B", 5)).toMatchObject({
-    orderType: "MARKET", duration: "DAY", orderLegCollection: [{ instruction: "BUY", quantity: 5, instrument: { symbol: "BRK/B" } }],
+const draft = (o: Partial<Draft>): Draft => ({ ...(parse() as Draft), ...o });
+
+it("builds the exact order for each type, and only ever buys", () => {
+  expect(buildBuy(draft({ symbol: "BRK.B" }), 0.5)).toEqual({
+    orderType: "MARKET", session: "NORMAL", duration: "DAY", orderStrategyType: "SINGLE",
+    orderLegCollection: [{ instruction: "BUY", quantity: 0.5, instrument: { symbol: "BRK/B", assetType: "EQUITY" } }],
   });
+  expect(buildBuy(draft({ type: "STOP_LIMIT", stopUsd: 700, limitUsd: 705.5, duration: "GTC" }), 1)).toMatchObject({
+    orderType: "STOP_LIMIT", price: "705.50", stopPrice: "700.00", duration: "GOOD_TILL_CANCEL",
+  });
+  expect(buildBuy(draft({ type: "LIMIT", limitUsd: 0.1234 }), 1).price).toBe("0.1234");
+});
+
+it("sizes at the price the order would pay", () => {
+  expect(sizeOrder(draft({ size: 50 }), 100)).toEqual({ shares: 0.5, priceUsd: 100, amountUsd: 50 });
+  expect(sizeOrder(draft({ size: 50, type: "LIMIT", limitUsd: 80 }), 100)).toEqual({ shares: 0.625, priceUsd: 80, amountUsd: 50 });
+  expect(sizeOrder(draft({ by: "shares", size: 2 }), 100)).toEqual({ shares: 2, priceUsd: 100, amountUsd: 200 });
+});
+
+it("sets aside cash for orders still waiting, less what already filled", () => {
+  const o = (status: OrderRecord["status"], filledShares = 0) => ({ status, filledShares, shares: 4, amountUsd: 100 }) as OrderRecord;
+  expect(reservedUsd([o("working"), o("working", 1), o("filled", 4), o("canceled")])).toBe(175);
+});
+
+it("reads a future day's hours even though that session isn't open yet", () => {
+  const body = { equity: { EQ: { isOpen: false, sessionHours: { regularMarket: [{ start: "2026-12-16T09:30:00-05:00", end: "2026-12-16T16:00:00-05:00" }] } } } };
+  expect(regularSession(body)).toMatchObject({ start: Date.parse("2026-12-16T14:30:00Z"), isOpen: false });
+  expect(regularSession({ equity: { equity: { isOpen: false } } })).toBeNull(); // holiday
 });
 
 it("uses the ask, then the last trade, and refuses to guess", () => {

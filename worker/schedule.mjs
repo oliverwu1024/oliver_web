@@ -36,6 +36,12 @@ export function localParts(date, tz) {
   return { weekday: DAY_NAMES.indexOf(p.weekday), day: Number(p.day), time: `${p.hour}:${p.minute}` };
 }
 
+/** Every minute of normal US trading hours. The site checks holidays and early closes itself. @param {Date} date */
+export function ordersDue(date) {
+  const ny = localParts(date, "America/New_York");
+  return ny.weekday >= 1 && ny.weekday <= 5 && ny.time >= "09:30" && ny.time < "16:05";
+}
+
 /** Jobs due in the minute containing `date`. @param {Date} date @returns {string[]} */
 export function dueJobs(date) {
   const due = date.getUTCMinutes() === ALERT_MINUTE ? ["alerts"] : [];

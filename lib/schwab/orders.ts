@@ -1,7 +1,7 @@
 import "server-only";
 import { logFill } from "@/lib/journal/store";
 import { fmtMoney, fmtPrice, fmtQty } from "@/lib/portfolio/format";
-import { claimOnce } from "@/lib/portfolio/once";
+import { claimOnce, withLock } from "@/lib/portfolio/once";
 import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
 import { melbourneDate } from "@/lib/portfolio/snapshots";
 import { sendToOwner, telegramConfigured } from "@/lib/telegram/api";
@@ -19,10 +19,13 @@ export async function loadOrders(): Promise<OrderRecord[]> {
   return Array.isArray(o) ? o : [];
 }
 
-export async function putOrder(record: OrderRecord): Promise<void> {
-  const rest = (await loadOrders()).filter((o) => o.id !== record.id);
-  await writeEncrypted(DOC, [record, ...rest].sort((a, b) => b.placedAt - a.placedAt).slice(0, KEEP));
-}
+export const putOrder = (record: OrderRecord): Promise<void> =>
+  withLock("orders", async () => {
+    const rest = (await loadOrders()).filter((o) => o.id !== record.id);
+    const sorted = [record, ...rest].sort((x, y) => y.placedAt - x.placedAt);
+    // Never trim an order that is still open, however old.
+    await writeEncrypted(DOC, sorted.filter((o, i) => i < KEEP || isOpenOrder(o)));
+  });
 
 /** Find an order whose id we never received, by what it was and when. */
 async function findLost(hash: string, o: OrderRecord, taken: Set<string>): Promise<SchwabOrder | null> {

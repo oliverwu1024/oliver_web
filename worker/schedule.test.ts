@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueJobs, SCHEDULE } from "./schedule.mjs";
+import { dueJobs, ordersDue, SCHEDULE } from "./schedule.mjs";
 
 const at = (iso: string) => dueJobs(new Date(iso));
 
@@ -31,6 +31,13 @@ describe("worker schedule", () => {
     for (let t = Date.UTC(2026, 0, 1); t < Date.UTC(2027, 0, 1); t += 300_000) for (const j of dueJobs(new Date(t))) n[j] = (n[j] ?? 0) + 1;
     expect(n).toEqual({ alerts: 8760, "us-close": 261, "us-pre": 261, asia: 261, weekend: 104, weekly: 52, preview: 52, monthly: 12 });
   }, 30_000);
+
+  it("checks scheduled orders through US trading hours only, in both seasons", () => {
+    const open = (iso: string) => ordersDue(new Date(iso));
+    expect([open("2026-12-15T14:29:00Z"), open("2026-12-15T14:30:00Z"), open("2026-12-15T21:00:00Z"), open("2026-12-15T21:05:00Z")]).toEqual([false, true, true, false]);
+    expect([open("2026-07-15T13:30:00Z"), open("2026-07-15T20:30:00Z")]).toEqual([true, false]);
+    expect(open("2026-12-19T16:00:00Z")).toBe(false); // Saturday
+  });
 
   it("only names jobs the site accepts", async () => {
     const { isBriefKind } = await import("@/lib/ai/briefs-shared");
