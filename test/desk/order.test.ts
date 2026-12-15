@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimate, orderSentence, type OrderForm } from "@/desk/order";
+import { estimate, orderSentence, plainPrice, type OrderForm } from "@/desk/order";
 
 const f = (o: Partial<OrderForm> = {}): OrderForm => ({
   symbol: "VOO", type: "MARKET", by: "usd", size: "50", limit: "", stop: "", duration: "GTC", when: "now", runAt: "", maxPrice: "", reason: "", ...o,
@@ -33,4 +33,8 @@ describe("the order sentence", () => {
 it("sizes limit orders at their own price, like the server does", () => {
   expect(estimate(f({ type: "LIMIT", limit: "500" }), 640)).toMatchObject({ shares: 0.1, cost: 50 });
   expect(estimate(f({ by: "shares", size: "2" }), 640)).toMatchObject({ shares: 2, cost: 1280 });
+});
+
+it("writes prices the way someone would type them, without losing tiny ones", () => {
+  expect([45000, 1.005, 0.98765, 0.00000123, 0.000000045678].map(plainPrice)).toEqual(["45000.00", "1.00", "0.9877", "0.000001230", "0.00000004568"]);
 });

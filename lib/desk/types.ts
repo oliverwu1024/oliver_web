@@ -60,6 +60,9 @@ export interface DeskPoint {
   t: number;
   date: string;
   total: number;
+  crypto: number;
+  stocks: number;
+  cash: number;
   partial: boolean;
 }
 
@@ -121,6 +124,13 @@ export interface DeskAsset {
   candles: Candle[];
   priceUsd: number;
   rangePct: number | null;
+  more: {
+    vs50Pct: number | null;
+    /** Average true range, as a share of the price. */
+    dailyMovePct: number | null;
+    support: number | null;
+    resistance: number | null;
+  };
   dip: DeskDip | null;
   /** From the buy journal. */
   journal: { qty: number; avgUsd: number; buys: number[] } | null;
@@ -145,6 +155,9 @@ export interface DeskNews {
 }
 
 export interface DeskStocks {
+  /** For showing account amounts. Everything below is in US dollars. */
+  currency: string;
+  perUsd: number;
   status: "off" | "disconnected" | "expired" | "error" | "ok";
   updatedAt: number | null;
   signInExpires: number | null;

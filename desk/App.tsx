@@ -40,8 +40,7 @@ function setCurrency(v: string) {
   }
 }
 
-function Settings({ currency, signOut }: { currency: string; signOut: () => Promise<void> }) {
-  const [ccy, setCcy] = useState(currency);
+function Settings({ ccy, setCcy, signOut }: { ccy: string; setCcy: (c: string) => void; signOut: () => Promise<void> }) {
   const [note, setNote] = useState("");
   return (
       <div className="dk-settings">
@@ -76,6 +75,7 @@ function Settings({ currency, signOut }: { currency: string; signOut: () => Prom
 }
 
 export default function App({ currency, signOut }: { currency: string; signOut: () => Promise<void> }) {
+  const [ccy, setCcy] = useState(currency); // here, so it outlives the menu and the More page
   const page = useQuery().get("page") ?? undefined;
   const link = (p: (typeof PAGES)[number]) => <Go key={p.name} to={href({ page: p.page })} current={p.page === page}>{p.name}</Go>;
   const { show: Page } = PAGES.find((p) => p.page === page) ?? PAGES[0];
@@ -85,14 +85,14 @@ export default function App({ currency, signOut }: { currency: string; signOut: 
         <nav aria-label="Portfolio">{PAGES.map(link)}</nav>
         <details className="dk-menu">
           <summary>Settings</summary>
-          <div className="dk-menu-body"><Settings currency={currency} signOut={signOut} /></div>
+          <div className="dk-menu-body"><Settings ccy={ccy} setCcy={setCcy} signOut={signOut} /></div>
         </details>
       </header>
       {page === "more" ? (
         <main className="dk-main">
           <h1 className="dk-label">More</h1>
           <nav aria-label="More pages" className="dk-links">{PAGES.filter((p) => !p.tab).map(link)}</nav>
-          <Settings currency={currency} signOut={signOut} />
+          <Settings ccy={ccy} setCcy={setCcy} signOut={signOut} />
         </main>
       ) : <Page />}
       {/* Phones: the main pages sit under the thumb. */}

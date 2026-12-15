@@ -19,6 +19,9 @@ export interface OrderForm {
   reason: string;
 }
 
+/** A price as someone would type it: cents above a dollar, four useful digits below. */
+export const plainPrice = (v: number) => v.toFixed(v >= 1 ? 2 : Math.min(20, 3 - Math.floor(Math.log10(v))));
+
 export const num = (s: string) => Number(s.replace(/[$,\s]/g, "")) || 0;
 
 /** Shares and cost, as far as they can be known now. */

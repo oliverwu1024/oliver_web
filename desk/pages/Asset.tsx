@@ -8,6 +8,7 @@ import { nameOf } from "@/lib/desk/names";
 import { CHART_RANGE_LABEL, CHART_RANGES, INTERVAL_LABEL, INTERVALS, isChartRange, isInterval, RANGE_INTERVAL, type Market } from "@/lib/market/types";
 import { fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { go, href, refresh, send, useQuery, useSteady } from "../store";
+import { plainPrice } from "../order";
 import { Choice, Go, money, percent, Show, signed, tone } from "../ui";
 
 const RANGE_OPTIONS = CHART_RANGES.map((r) => [r, CHART_RANGE_LABEL[r]] as const);
@@ -56,6 +57,10 @@ function Moment({ a }: { a: DeskAsset }) {
             <div><dt>RSI, day and week</dt><dd>{d.rsiDaily?.toFixed(0) ?? "None"} / {d.rsiWeekly?.toFixed(0) ?? "None"}</dd></div>
             <div><dt>Against 200-day average</dt><dd className={tone(d.vs200Pct)}>{d.vs200Pct == null ? "Too new" : fmtPct(d.vs200Pct, true)}</dd></div>
             <div><dt>From 1-year high</dt><dd>{d.fromHighPct == null ? "Too new" : fmtPct(d.fromHighPct, true)}</dd></div>
+            <div><dt>Against 50-day average</dt><dd className={tone(a.more.vs50Pct)}>{a.more.vs50Pct == null ? "Too new" : fmtPct(a.more.vs50Pct, true)}</dd></div>
+            <div><dt>Usual daily move</dt><dd>{a.more.dailyMovePct == null ? "Too new" : `${a.more.dailyMovePct.toFixed(1)}%`}</dd></div>
+            <div><dt>Nearest support</dt><dd>{a.more.support == null ? "None" : fmtPrice(a.more.support)}</dd></div>
+            <div><dt>Nearest resistance</dt><dd>{a.more.resistance == null ? "None" : fmtPrice(a.more.resistance)}</dd></div>
           </dl>
           {d.levels.length > 0 && <h3>Where to buy</h3>}
           {d.levels.map((l) => (
@@ -65,7 +70,7 @@ function Moment({ a }: { a: DeskAsset }) {
       )}
       {a.market === "stock" && <Go className="dk-primary" to={href({ page: "buy", symbol: a.symbol })}>Buy {a.symbol}</Go>}
       <Watch a={a} />
-      <Go className="dk-option" to={href({ page: "alerts", market: a.market, symbol: a.symbol, price: d?.levels[0]?.priceUsd.toFixed(d.levels[0].priceUsd >= 1 ? 2 : 6) })}>{d?.levels[0] ? `Alert me at ${fmtPrice(d.levels[0].priceUsd)}` : "Set a price alert"}</Go>
+      <Go className="dk-option" to={href({ page: "alerts", market: a.market, symbol: a.symbol, price: d?.levels[0] && plainPrice(d.levels[0].priceUsd) })}>{d?.levels[0] ? `Alert me at ${fmtPrice(d.levels[0].priceUsd)}` : "Set a price alert"}</Go>
       <Go className="dk-option" to={href({ page: "journal", market: a.market, symbol: a.symbol })}>Log a buy</Go>
     </section>
   );

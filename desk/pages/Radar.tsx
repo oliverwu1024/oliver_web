@@ -79,6 +79,11 @@ function Plan({ d }: { d: DeskRadar }) {
   const saved = Object.keys(d.targets).length > 0;
   const now = useMemo(() => new Map(drift(d.positions, d.targets).map((r) => [r.key, r])), [d]);
   const [rows, setRows] = useState<Row[]>(() => rowsOf(d.targets));
+  const [from, setFrom] = useState(() => JSON.stringify(d.targets));
+  if (from !== JSON.stringify(d.targets)) {
+    setFrom(JSON.stringify(d.targets));
+    setRows(rowsOf(d.targets)); // saved, here or elsewhere: show what was stored
+  }
   const [amount, setAmount] = useState("1000");
   const [lean, setLean] = useState(true);
   const [note, setNote] = useState<{ ok: boolean; message?: string } | null>(null);
@@ -221,7 +226,7 @@ export default function Radar() {
           {(x) => (
             <>
               {x.notices.map((n) => <p key={n} className="dk-note">{n}</p>)}
-              {view === "plan" ? <Plan key={JSON.stringify(x.targets)} d={x} /> : view === "risk" ? <Risk d={x} /> : <><h1 className="dk-say">{scoreSentence(x.scores)}</h1><Scores d={x} picked={picked} /></>}
+              {view === "plan" ? <Plan d={x} /> : view === "risk" ? <Risk d={x} /> : <><h1 className="dk-say">{scoreSentence(x.scores)}</h1><Scores d={x} picked={picked} /></>}
             </>
           )}
         </Show>

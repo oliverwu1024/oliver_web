@@ -13,10 +13,10 @@ export default function NetWorth({ o, sentence }: { o: DeskOverview; sentence: s
   const [at, setAt] = useState<number | null>(null);
 
   const points = useMemo(() => {
-    const now = { t: o.updatedAt, v: o.net };
+    const now = { t: o.updatedAt, v: o.net, split: null };
     const first = range === "0" ? 0 : o.updatedAt - Number(range) * 864e5;
     // Days with a missing source would look like a crash, so they're left out.
-    return [...o.history.filter((p) => !p.partial && p.t >= first && p.t < o.updatedAt).map((p) => ({ t: p.t, v: p.total })), now];
+    return [...o.history.filter((p) => !p.partial && p.t >= first && p.t < o.updatedAt).map((p) => ({ t: p.t, v: p.total, split: p })), now];
   }, [o, range]);
 
   const past = at != null && at < points.length - 1 ? points[at] : null;
@@ -27,7 +27,7 @@ export default function NetWorth({ o, sentence }: { o: DeskOverview; sentence: s
       <div>
         <h1 className="dk-label">{past ? `Net worth on ${day(past.t)}` : "Net worth"}</h1>
         <div className="dk-figure">{money(past ? past.v : o.net, o.currency)}</div>
-        <p className="dk-lead">{sentence}</p>
+        <p className="dk-lead">{past?.split ? `Crypto ${money(past.split.crypto, o.currency)}, stocks ${money(past.split.stocks, o.currency)} and cash ${money(past.split.cash, o.currency)}.` : sentence}</p>
         {o.since && (
           <p className="dk-soft">
             <span className={tone(o.since.change)}>{signed(o.since.change, o.currency)}</span> {percent(o.since.pct) && `(${percent(o.since.pct)}) `}

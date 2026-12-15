@@ -2,6 +2,7 @@ import { loadWatchlist } from "@/lib/journal/store";
 import { localStamp } from "@/lib/market/zoned";
 import { respond } from "@/lib/desk/respond";
 import type { DeskStocks } from "@/lib/desk/types";
+import { getDisplayFx } from "@/lib/portfolio/fx";
 import { getBrokerage } from "@/lib/schwab/brokerage";
 import { nextSession } from "@/lib/schwab/checks";
 import { callbackIsOurs } from "@/lib/schwab/oauth";
@@ -18,7 +19,8 @@ const MINUTE = 60_000;
 /** The Schwab account: positions, orders, and what the buy page needs to know. */
 export const GET = () =>
   respond(async () => {
-    const [b, orders, scheduled, watchlist] = await Promise.all([
+    const [fx, b, orders, scheduled, watchlist] = await Promise.all([
+      getDisplayFx(),
       getBrokerage(), syncOrders().catch(() => []), loadScheduled().catch(() => []), loadWatchlist().catch(() => []),
     ]);
     const now = Date.now();
@@ -31,6 +33,8 @@ export const GET = () =>
       ? [["Just after the open", session.start + 5 * MINUTE], ["An hour after the open", session.start + 60 * MINUTE], ["Before the close", session.end - 30 * MINUTE]] as const
       : [];
     return {
+      currency: fx.currency,
+      perUsd: fx.perUsd,
       status: b.status,
       updatedAt: b.updatedAt,
       signInExpires: b.signInExpires,

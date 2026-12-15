@@ -14,6 +14,12 @@ const RANGES: [Range, string][] = [["1d", "Day"], ["1w", "Week"], ["1m", "Month"
 const VIEWS = { asset: (h: Holding) => h.symbol, chain: (h: Holding) => chainName(h.chain), wallet: (h: Holding) => h.walletLabel, type: (h: Holding) => KIND_LABEL[h.kind] ?? h.kind };
 type View = keyof typeof VIEWS;
 const MOST = 8;
+const SORTS = {
+  value: (a: Holding, b: Holding) => Math.abs(b.value) - Math.abs(a.value),
+  name: (a: Holding, b: Holding) => a.symbol.localeCompare(b.symbol),
+  move: (a: Holding, b: Holding) => Math.abs(b.change24hPct ?? 0) - Math.abs(a.change24hPct ?? 0),
+};
+type Sort = keyof typeof SORTS;
 
 /** What you own (debts aside) grouped one way, biggest first, with the long tail added together. */
 export function groupHoldings(holdings: Holding[], view: View): { name: string; value: number; pct: number }[] {
@@ -38,8 +44,13 @@ function Wallets({ d, range, setRange }: { d: DeskCrypto; range: Range; setRange
     for (const h of d.holdings) if (h.kind !== "wallet") groups.set(h.protocol ?? "Other", [...(groups.get(h.protocol ?? "Other") ?? []), h]);
     return [...groups].map(([name, items]) => ({ name, items, net: items.reduce((a, h) => a + h.value, 0) })).sort((a, b) => b.net - a.net);
   }, [d.holdings]);
-  const shown = small ? d.holdings : d.holdings.filter((h) => Math.abs(h.value) >= 1);
-  const hidden = d.holdings.length - shown.length;
+  const [wallet, setWallet] = useState("");
+  const [chain, setChain] = useState("");
+  const [sort, setSort] = useState<Sort>("value");
+  const matching = d.holdings.filter((h) => (!wallet || h.walletLabel === wallet) && (!chain || h.chain === chain)).sort(SORTS[sort]);
+  const shown = small ? matching : matching.filter((h) => Math.abs(h.value) >= 1);
+  const hidden = matching.length - shown.length;
+  const all = (pick: (h: Holding) => string) => [...new Set(d.holdings.map(pick))].sort();
   const change = d.history.length > 1 ? d.history[d.history.length - 1].v - d.history[0].v : null;
 
   return (
@@ -77,10 +88,15 @@ function Wallets({ d, range, setRange }: { d: DeskCrypto; range: Range; setRange
       )}
       <section>
         <h2>Every holding</h2>
+        <div className="dk-controls">
+          <label className="dk-inline">Wallet<select value={wallet} onChange={(e) => setWallet(e.target.value)}><option value="">All</option>{all((h) => h.walletLabel).map((w) => <option key={w}>{w}</option>)}</select></label>
+          <label className="dk-inline">Network<select value={chain} onChange={(e) => setChain(e.target.value)}><option value="">All</option>{all((h) => h.chain).map((c) => <option key={c} value={c}>{chainName(c)}</option>)}</select></label>
+          <label className="dk-inline">Sort by<select value={sort} onChange={(e) => setSort(e.target.value as Sort)}><option value="value">Value</option><option value="name">Name</option><option value="move">Last day</option></select></label>
+        </div>
         <div className="dk-scroll"><table className="dk-table dk-numbers">
-          <thead><tr>{["Holding", "Place", "Amount", "Price", "Last day", "Value"].map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
+          <thead><tr>{["Holding", "Place", "Amount", "Price", "Last day", "Value", "Share"].map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
           <tbody>{shown.map((h) => (
-            <tr key={h.id}><th scope="row"><span className="dk-coin"><TokenIcon src={h.iconUrl} symbol={h.symbol} chain={h.chain} /><span><b>{h.symbol}</b><small>{h.name}</small></span></span></th><td>{h.walletLabel}<small>{[h.protocol, chainName(h.chain)].filter(Boolean).join(", ")}</small></td><td>{fmtQty(h.quantity)}</td><td>{h.price == null ? "Unknown" : fmtPrice(h.price, d.currency)}</td><td className={tone(h.change24hPct)}>{percent(h.change24hPct)}</td><td className={h.value < 0 ? "dk-down" : undefined}>{cash(h.value)}</td></tr>
+            <tr key={h.id}><th scope="row"><span className="dk-coin"><TokenIcon src={h.iconUrl} symbol={h.symbol} chain={h.chain} /><span><b>{h.symbol}</b><small>{h.name}</small></span></span></th><td>{h.walletLabel}<small>{[h.protocol, chainName(h.chain)].filter(Boolean).join(", ")}</small></td><td>{fmtQty(h.quantity)}</td><td>{h.price == null ? "Unknown" : fmtPrice(h.price, d.currency)}</td><td className={tone(h.change24hPct)}>{percent(h.change24hPct)}</td><td className={h.value < 0 ? "dk-down" : undefined}>{cash(h.value)}</td><td>{h.value > 0 && t.assets > 0 ? `${((h.value / t.assets) * 100).toFixed(1)}%` : ""}</td></tr>
           ))}</tbody>
         </table></div>
         {(hidden > 0 || small) && <button type="button" className="dk-link dk-left" onClick={() => setSmall(!small)}>{small ? "Hide tiny holdings" : `Show ${hidden} more worth under 1 ${d.currency}`}</button>}

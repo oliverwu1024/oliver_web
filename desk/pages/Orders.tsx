@@ -5,12 +5,14 @@ import type { PositionRow } from "@/app/portfolio/stocks/PositionsTable";
 import type { DeskStocks } from "@/lib/desk/types";
 import { fmtMoney, fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { ORDER_TYPE_LABEL, type OrderStatus } from "@/lib/schwab/order";
-import { href, refresh, send, useData, type Answer } from "../store";
-import { Ask, Go, Show, signed, tone, when } from "../ui";
+import { href, refresh, send, useData, useQuery, type Answer } from "../store";
+import { Ask, Go, money, Show, signed, tone, when } from "../ui";
 
 const STATUS: Record<OrderStatus, string> = {
   submitting: "Sending", unknown: "Unconfirmed, check Schwab", working: "Waiting to fill", filled: "Bought", rejected: "Refused", canceled: "Cancelled", "not-placed": "Not placed",
 };
+
+const CONNECT = "/api/schwab/connect?from=desk";
 
 const after = (r: Answer) => {
   refresh("stocks", "overview");
@@ -33,7 +35,7 @@ function SignIn({ s }: { s: DeskStocks }) {
       <p>{why}{s.account && s.updatedAt && ` These are your positions from ${when(s.updatedAt)}.`}</p>
       {s.status !== "off" && (
         <>
-          <a className="dk-primary" href="/api/schwab/connect" {...(s.pasteToFinish ? { target: "_blank", rel: "noreferrer" } : {})}>Sign in at Schwab</a>
+          <a className="dk-primary" href={CONNECT} {...(s.pasteToFinish ? { target: "_blank", rel: "noreferrer" } : {})}>Sign in at Schwab</a>
           {s.pasteToFinish && (
             <form className="dk-stack" onSubmit={async (e) => {
               e.preventDefault();
@@ -58,20 +60,22 @@ function Account({ s }: { s: DeskStocks }) {
   const costed = s.positions.filter((p) => p.cost != null);
   const cost = costed.reduce((n, p) => n + p.cost!, 0);
   const gain = costed.reduce((n, p) => n + p.value, 0) - cost;
+  const cash = (v: number) => money(v * s.perUsd, s.currency);
+  const change = (v: number) => signed(v * s.perUsd, s.currency);
   const pct = (part: number, of: number) => (of > 0 ? fmtPct((part / of) * 100, true) : "");
   return (
     <>
       <div>
         <h1 className="dk-label">Schwab account</h1>
-        <div className="dk-figure">{fmtMoney(a.totalUsd)}</div>
-        <p className="dk-soft">In US dollars{s.updatedAt && `, loaded ${when(s.updatedAt)}`}</p>
+        <div className="dk-figure">{cash(a.totalUsd)}</div>
+        <p className="dk-soft">{s.updatedAt && `Loaded ${when(s.updatedAt)}`}</p>
       </div>
       <dl className="dk-held">
-        <div><dt>Day change</dt><dd className={tone(day)}>{day == null ? "Unknown" : signed(day, "USD")} <small>{day != null && pct(day, value - day)}</small></dd></div>
-        <div><dt>Gain or loss</dt><dd className={tone(gain)}>{signed(gain, "USD")} <small>{pct(gain, cost)}</small></dd></div>
-        <div><dt>In shares</dt><dd>{fmtMoney(value)}</dd></div>
-        <div><dt>Paid for them</dt><dd>{fmtMoney(cost)}</dd></div>
-        <div><dt>Cash</dt><dd>{fmtMoney(a.cashUsd)}</dd></div>
+        <div><dt>Day change</dt><dd className={tone(day)}>{day == null ? "Unknown" : change(day)} <small>{day != null && pct(day, value - day)}</small></dd></div>
+        <div><dt>Gain or loss</dt><dd className={tone(gain)}>{change(gain)} <small>{pct(gain, cost)}</small></dd></div>
+        <div><dt>In shares</dt><dd>{cash(value)}</dd></div>
+        <div><dt>Paid for them</dt><dd>{cash(cost)}</dd></div>
+        <div><dt>Cash</dt><dd>{cash(a.cashUsd)}</dd></div>
       </dl>
     </>
   );
@@ -80,7 +84,7 @@ function Account({ s }: { s: DeskStocks }) {
 type Key = "symbol" | "qty" | "price" | "priceChange" | "value" | "dayChange" | "cost" | "gain";
 const COLUMNS: [Key, string][] = [["symbol", "Stock"], ["qty", "Shares"], ["price", "Price"], ["priceChange", "Price change"], ["value", "Value"], ["dayChange", "Day change"], ["cost", "Cost"], ["gain", "Gain or loss"]];
 
-function Positions({ rows }: { rows: PositionRow[] }) {
+function Positions({ rows, currency, perUsd }: { rows: PositionRow[]; currency: string; perUsd: number }) {
   const [sort, setSort] = useState<{ key: Key; up: boolean }>({ key: "value", up: false });
   const sorted = [...rows].sort((a, b) => {
     const x = a[sort.key];
@@ -89,7 +93,7 @@ function Positions({ rows }: { rows: PositionRow[] }) {
     const c = typeof x === "string" ? x.localeCompare(String(y)) : x - Number(y);
     return sort.up ? c : -c;
   });
-  const change = (v: number | null, p: number | null) => <td className={tone(v)}>{v == null ? "Unknown" : signed(v, "USD")}{p != null && <small>{fmtPct(p, true)}</small>}</td>;
+  const change = (v: number | null, p: number | null, rate = perUsd, ccy = currency) => <td className={tone(v)}>{v == null ? "Unknown" : signed(v * rate, ccy)}{p != null && <small>{fmtPct(p, true)}</small>}</td>;
   return (
     <section>
       <h2>Positions</h2>
@@ -105,16 +109,16 @@ function Positions({ rows }: { rows: PositionRow[] }) {
               <th scope="row">{r.chartable ? <Go to={href({ a: `stock:${r.symbol}` })}>{r.symbol}</Go> : r.symbol}<small>{r.name}</small></th>
               <td>{fmtQty(r.qty)}</td>
               <td title={r.lastUsd == null ? undefined : `Last trade ${fmtPrice(r.lastUsd)}${r.regularUsd != null ? `, regular hours ${fmtPrice(r.regularUsd)}` : ""}`}>{r.price == null ? "Unknown" : fmtPrice(r.price)}{r.lastAt != null && <small>{when(r.lastAt)}</small>}</td>
-              {change(r.priceChange, r.priceChangePct)}
-              <td>{fmtMoney(r.value)}</td>
+              {change(r.priceChange, r.priceChangePct, 1, "USD")}
+              <td>{money(r.value * perUsd, currency)}</td>
               {change(r.dayChange, r.dayChangePct)}
-              <td>{r.cost == null ? "Unknown" : fmtMoney(r.cost)}</td>
+              <td>{r.cost == null ? "Unknown" : money(r.cost * perUsd, currency)}</td>
               {change(r.gain, r.gainPct)}
             </tr>
           ))}</tbody>
         </table>
       </div>
-      <p className="dk-soft dk-small">Prices can include trading before and after hours, so they may differ from Schwab&apos;s site while the market is closed.</p>
+      <p className="dk-soft dk-small">Share prices are in US dollars. They can include trading before and after hours, so they may differ from Schwab&apos;s site while the market is closed.</p>
     </section>
   );
 }
@@ -156,18 +160,20 @@ function Lists({ s }: { s: DeskStocks }) {
 
 export default function Orders() {
   const stocks = useData<DeskStocks>("stocks", 60_000);
+  const failed = useQuery().get("connect") === "failed";
   return (
     <div className="dk-body dk-two">
       <main className="dk-main">
+        {failed && stocks.data?.status !== "ok" && <p role="alert" className="dk-note">The Schwab sign-in didn&apos;t finish. Try it again.</p>}
         <Show from={stocks} what="your Schwab account">
           {(s) => (
             <>
               {s.status !== "ok" && <SignIn s={s} />}
               {s.account && <Account s={s} />}
-              {s.positions.length > 0 && <Positions rows={s.positions} />}
-              {s.status === "ok" && (
+              {s.positions.length > 0 && <Positions rows={s.positions} currency={s.currency} perUsd={s.perUsd} />}
+              {(s.status === "ok" || s.account) && (
                 <div className="dk-item">
-                  <div className="dk-soft">{s.signInExpires && `Signed in until ${when(s.signInExpires)}. `}<a href="/api/schwab/connect">Renew now</a></div>
+                  <div className="dk-soft">{s.status === "ok" && <>{s.signInExpires && `Signed in until ${when(s.signInExpires)}. `}<a href={CONNECT}>Renew now</a></>}</div>
                   <Ask what="Disconnect Schwab" label="Disconnect" yes="Yes, disconnect" run={async () => after(await send("act/schwab-disconnect"))} />
                 </div>
               )}

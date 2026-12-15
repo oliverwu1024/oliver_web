@@ -67,15 +67,24 @@ export function Show<T>({ from, what, children }: { from: Loaded<T>; what: strin
 
 /** A button that asks once more before doing something that can't be undone. */
 export function Ask({ what, label, yes, run }: { what: string; label: string; yes: string; run: () => Promise<Answer> }) {
-  const [step, setStep] = useState<"rest" | "asking" | "busy">("rest");
+  const [step, setStep] = useState<"rest" | "asking" | "busy" | "done">("rest");
   const [note, setNote] = useState("");
-  if (note) return <span role="status" className="dk-soft">{note}</span>;
-  if (step === "rest") return <button type="button" className="dk-link" aria-label={what} onClick={() => setStep("asking")}>{label}</button>;
+  if (step === "done") return <span role="status" className="dk-soft">{note}</span>;
+  if (step === "rest") {
+    return (
+      <span>
+        <button type="button" className="dk-link" aria-label={what} onClick={() => setStep("asking")}>{label}</button>
+        {note && <span role="alert" className="dk-down"> {note}</span>}
+      </span>
+    );
+  }
   return (
     <span className="dk-choice">
       <button type="button" className="dk-option" disabled={step === "busy"} onClick={async () => {
         setStep("busy");
-        setNote((await run()).message ?? "Done.");
+        const r = await run();
+        setNote(r.message ?? (r.ok ? "Done." : "That didn't work."));
+        setStep(r.ok ? "done" : "rest"); // a failure can be tried again
       }}>{step === "busy" ? "Working…" : yes}</button>
       <button type="button" className="dk-option" disabled={step === "busy"} onClick={() => setStep("rest")}>Keep</button>
     </span>

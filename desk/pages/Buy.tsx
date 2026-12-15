@@ -25,13 +25,16 @@ const spoken = (stamp: string) => zonedToUtc(stamp.slice(0, 16), TZ);
 type Ticket = Extract<ReviewState, { step: "review" }>;
 
 /** The last step. It shows what the server is holding, not what the form says. */
-function Confirm({ review, onBack }: { review: Ticket; onBack: (done: boolean) => void }) {
+function Confirm({ review, onBack, lock }: { review: Ticket; onBack: (done: boolean) => void; lock: (on: boolean) => void }) {
   const { draft: d, ...t } = review.ticket;
   const [left, setLeft] = useState(90);
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<ConfirmState | null>(null);
   const top = useRef<HTMLHeadingElement>(null);
-  useEffect(() => top.current?.scrollIntoView({ block: "center" }), []); // on a phone it would open off screen
+  useEffect(() => {
+    // On a phone it would open off screen. The braces matter: newer browsers return a promise here, and React would take it for a clean-up.
+    void top.current?.scrollIntoView({ block: "center" });
+  }, []);
   useEffect(() => {
     const timer = setInterval(() => setLeft(Math.max(0, Math.round((t.expires - Date.now()) / 1000))), 1000);
     return () => clearInterval(timer);
@@ -59,9 +62,11 @@ function Confirm({ review, onBack }: { review: Ticket; onBack: (done: boolean) =
   ];
   const confirm = async () => {
     setSending(true);
+    lock(true);
     const r = await send<ConfirmState>("orders", { do: "confirm", id: t.id });
     // No answer isn't the same as no order, so never invite a second try.
     setResult("done" in r ? r : { done: true, ok: false, message: "The connection dropped, so this order may or may not have been sent. Check your orders here and at Schwab before trying again." });
+    lock(false);
     refresh("stocks", "overview");
   };
   return (
@@ -80,7 +85,7 @@ function Confirm({ review, onBack }: { review: Ticket; onBack: (done: boolean) =
   );
 }
 
-function Form({ s, f, set, price, onReview }: { s: DeskStocks; f: OrderForm; set: (p: Partial<OrderForm>) => void; price: number; onReview: (r: Ticket) => void }) {
+function Form({ s, f, set, price, onReview, lock }: { s: DeskStocks; f: OrderForm; set: (p: Partial<OrderForm>) => void; price: number; onReview: (r: Ticket) => void; lock: (on: boolean) => void }) {
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState("");
   const b = s.buying;
@@ -91,9 +96,11 @@ function Form({ s, f, set, price, onReview }: { s: DeskStocks; f: OrderForm; set
 
   const review = async () => {
     setChecking(true);
+    lock(true);
     setProblem("");
     const r = await send<ReviewState & { ok: boolean }>("orders", { do: "review", order: f });
     setChecking(false);
+    lock(false);
     if ("step" in r && r.step === "review") onReview(r);
     else setProblem(r.message ?? "That didn't work. Try again.");
   };
@@ -102,6 +109,8 @@ function Form({ s, f, set, price, onReview }: { s: DeskStocks; f: OrderForm; set
     <form className="dk-stack" onSubmit={(e) => { e.preventDefault(); void review(); }}>
       <p className="dk-say" aria-live="polite">{orderSentence(f, price, runAt)}</p>
 
+      {/* Frozen while Schwab checks it, so the answer is always for what is on screen. */}
+      <fieldset disabled={checking} className="dk-stack">
       <fieldset>
         <legend>How much</legend>
         <Choice label="Dollars or shares" value={f.by} options={[["usd", "Dollars"], ["shares", "Shares"]]} onPick={(by) => by !== f.by && set({ by, size: "" })} />
@@ -141,6 +150,7 @@ function Form({ s, f, set, price, onReview }: { s: DeskStocks; f: OrderForm; set
       </fieldset>
 
       <label>Why are you buying? Goes in your journal (optional)<input maxLength={1000} value={f.reason} onChange={(e) => set({ reason: e.target.value })} /></label>
+      </fieldset>
       {problem && <p role="alert" className="dk-warn">{problem}</p>}
       <button className="dk-primary" disabled={checking || !b.enabled || !f.symbol}>{checking ? "Checking with Schwab…" : "Review order"}</button>
       <p className="dk-soft dk-small">
@@ -175,7 +185,12 @@ export default function Buy() {
   const asked = parseSymbol(q.get("symbol") ?? "");
   const stocks = useData<DeskStocks>("stocks");
   const s = stocks.data;
-  const symbol = asked ?? s?.positions.find((p) => p.chartable)?.symbol ?? "";
+  const largest = s?.positions.find((p) => p.chartable)?.symbol;
+  const symbol = asked ?? "";
+  // Settle on a stock once and keep it in the address. Following the largest holding could switch stocks under a half-filled form.
+  useEffect(() => {
+    if (!asked && largest) go(href({ page: "buy", symbol: largest }), true);
+  }, [asked, largest]);
   const info = useData<StockInfo | { error: string }>(symbol ? `orders?symbol=${encodeURIComponent(symbol)}` : null);
   const asset = useData<DeskAsset>(symbol ? `asset?market=stock&symbol=${encodeURIComponent(symbol)}&range=6m` : null);
   const known = info.data && !("error" in info.data) ? info.data : null;
@@ -187,6 +202,13 @@ export default function Buy() {
   });
   const [review, setReview] = useState<Ticket | null>(null);
   const [typed, setTyped] = useState("");
+  // True while Schwab is checking or receiving an order. Nothing on the page can change until it answers.
+  const [locked, lock] = useState(false);
+  const [filledFor, setFilledFor] = useState(symbol);
+  if (symbol !== filledFor) {
+    setFilledFor(symbol);
+    setForm((x) => ({ ...x, limit: "", stop: "", maxPrice: "" })); // prices for one stock mean nothing for another
+  }
   const f: OrderForm = {
     ...form, symbol,
     // While the market is closed, a market order can only be sent later.
@@ -194,19 +216,21 @@ export default function Buy() {
     runAt: form.runAt ?? s?.buying.times[0]?.stamp ?? "",
   };
   const set = (p: Partial<OrderForm>) => {
+    if (locked) return;
     setForm((x) => ({ ...x, ...p }));
     setReview(null);
   };
   const show = (next: string) => {
     const t = parseSymbol(next);
-    if (!t || t === symbol) return;
-    set({ limit: "", stop: "", maxPrice: "" }); // prices for one stock mean nothing for another
+    if (!t || t === symbol || locked) return;
+    setReview(null);
     go(href({ page: "buy", symbol: t }), true);
   };
 
   const lines = useMemo<ChartLine[]>(() => asset.data?.dip?.levels.map((l) => ({ price: l.priceUsd, label: "Buy", color: "level" as const })) ?? NONE, [asset.data]);
   const field = f.type === "STOP" ? "stop" : f.type === "MARKET" ? null : "limit";
-  const pick = field && !review ? { price: Number(f[field]) || null, label: "Your price", onPick: (p: number) => set({ [field]: priceText(p) }) } : undefined;
+  const shown = review && (locked || review.ticket.draft.symbol === symbol) ? review : null;
+  const pick = field && !shown ? { price: Number(f[field]) || null, label: "Your price", onPick: (p: number) => set({ [field]: priceText(p) }) } : undefined;
   const owned = s?.positions.filter((p) => p.chartable).map((p) => p.symbol) ?? [];
   const names = [...new Set([...owned, ...(s?.buying.watching ?? []), ...(symbol ? [symbol] : [])])];
 
@@ -217,8 +241,8 @@ export default function Buy() {
           {(x) => x.status === "ok" ? null : <p className="dk-note">You need to be signed in to Schwab to buy. <Go to={href({ page: "orders" })}>Sign in</Go></p>}
         </Show>
         <form className="dk-pick" onSubmit={(e) => { e.preventDefault(); show(typed); setTyped(""); }}>
-          {names.map((n) => <button key={n} type="button" className="dk-option" aria-pressed={n === symbol} onClick={() => show(n)}>{n}</button>)}
-          <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Another ticker" aria-label="Another ticker" maxLength={8} autoComplete="off" />
+          {names.map((n) => <button key={n} type="button" disabled={locked} className="dk-option" aria-pressed={n === symbol} onClick={() => show(n)}>{n}</button>)}
+          <input disabled={locked} value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Another ticker" aria-label="Another ticker" maxLength={8} autoComplete="off" />
           {typed && <button className="dk-option">Look up</button>}
         </form>
         {!symbol ? s && <p className="dk-lead">Type a US stock or ETF ticker to start, like VOO.</p> : (
@@ -230,7 +254,7 @@ export default function Buy() {
             </div>
             <div className="dk-chart"><Show from={asset} what={`the ${symbol} chart`}>{(a) => <PriceChart desk candles={a.candles} interval={a.interval} visibleFrom={a.from} lines={lines} pick={pick} />}</Show></div>
             <p className="dk-soft">{pick ? "Click the chart to set your price. Gold lines are the suggested buying levels." : "Gold lines are the suggested buying levels."}</p>
-            {field === "limit" && !!asset.data?.dip?.levels.length && (
+            {field === "limit" && !shown && !!asset.data?.dip?.levels.length && (
               <div className="dk-choice">{asset.data.dip.levels.map((l) => <button key={l.priceUsd} type="button" className="dk-option" onClick={() => set({ limit: priceText(l.priceUsd) })}>Use {fmtPrice(l.priceUsd)} <span className="dk-soft">&nbsp;{fmtPct(l.awayPct, true)}</span></button>)}</div>
             )}
             {info.data && "error" in info.data ? <p className="dk-note">{info.data.error}</p> : known && <After info={known} f={f} price={price} />}
@@ -239,8 +263,8 @@ export default function Buy() {
         )}
       </main>
       <aside className="dk-aside dk-order" aria-label="Your order">
-        {review ? <Confirm key={review.ticket.id} review={review} onBack={(done) => { setReview(null); if (done) set({ size: "", reason: "" }); }} />
-          : s && <Form s={s} f={f} set={set} price={price} onReview={setReview} />}
+        {shown ? <Confirm key={shown.ticket.id} review={shown} lock={lock} onBack={(done) => { setReview(null); if (done) set({ size: "", reason: "" }); }} />
+          : s && <Form lock={lock} s={s} f={f} set={set} price={price} onReview={setReview} />}
       </aside>
     </div>
   );
