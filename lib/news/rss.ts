@@ -54,7 +54,7 @@ export function parseRss(xml: string, source: string, topic: NewsItem["topic"]):
 }
 
 /** Names headlines use instead of the ticker. */
-const NAMES: Record<string, string[]> = {
+export const COIN_NAMES: Record<string, string[]> = {
   BTC: ["Bitcoin"], ETH: ["Ethereum", "Ether"], SOL: ["Solana"], XRP: ["Ripple"], DOGE: ["Dogecoin"], ADA: ["Cardano"],
   ARB: ["Arbitrum"], OP: ["Optimism"], LINK: ["Chainlink"], AVAX: ["Avalanche"], AERO: ["Aerodrome"], JUP: ["Jupiter"],
   UNI: ["Uniswap"], AAVE: ["Aave"], POL: ["Polygon"], BNB: ["Binance Coin"], HYPE: ["Hyperliquid"], SUI: ["Sui"],
@@ -69,7 +69,7 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  */
 export function mentions(text: string, asset: NewsAsset): boolean {
   const s = asset.symbol.toUpperCase();
-  const words = [...(NAMES[s] ?? (asset.name && asset.name.length > 3 && asset.name !== s ? [asset.name] : []))];
+  const words = [...(COIN_NAMES[s] ?? (asset.name && asset.name.length > 3 && asset.name !== s ? [asset.name] : []))];
   if (s.length > 2) words.push(s);
   return words.length > 0 && new RegExp(`(?<![\\w])(?:${words.map(esc).join("|")})(?![\\w])`).test(text);
 }

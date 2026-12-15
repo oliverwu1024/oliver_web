@@ -1,12 +1,12 @@
 // Client-safe symbol helpers: which holdings get a chart, and under what ticker.
 
-const STABLECOINS = new Set([
+export const STABLECOINS = new Set([
   "USDC", "USDT", "DAI", "USDE", "SUSDE", "PYUSD", "FDUSD", "USDS", "SUSDS", "GHO",
   "FRAX", "LUSD", "TUSD", "USDB", "USD0", "USDC.E", "USDT0", "CRVUSD", "RLUSD", "EURC",
 ]);
 
 /** Wrapped, staked and bridged forms charted as their underlying asset. */
-const ALIASES: Record<string, string> = {
+export const ALIASES: Record<string, string> = {
   WETH: "ETH", STETH: "ETH", WSTETH: "ETH", RETH: "ETH", CBETH: "ETH", WEETH: "ETH",
   EZETH: "ETH", METH: "ETH", SETH2: "ETH", OETH: "ETH",
   WBTC: "BTC", CBBTC: "BTC", TBTC: "BTC", LBTC: "BTC", SOLVBTC: "BTC",

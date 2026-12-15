@@ -187,5 +187,112 @@
     }
    ]
   }
- ]
+ ],
+ "stablecoins": [
+  "USDC",
+  "USDT",
+  "DAI",
+  "USDE",
+  "SUSDE",
+  "PYUSD",
+  "FDUSD",
+  "USDS",
+  "SUSDS",
+  "GHO",
+  "FRAX",
+  "LUSD",
+  "TUSD",
+  "USDB",
+  "USD0",
+  "USDC.E",
+  "USDT0",
+  "CRVUSD",
+  "RLUSD",
+  "EURC"
+ ],
+ "aliases": {
+  "WETH": "ETH",
+  "STETH": "ETH",
+  "WSTETH": "ETH",
+  "RETH": "ETH",
+  "CBETH": "ETH",
+  "WEETH": "ETH",
+  "EZETH": "ETH",
+  "METH": "ETH",
+  "SETH2": "ETH",
+  "OETH": "ETH",
+  "WBTC": "BTC",
+  "CBBTC": "BTC",
+  "TBTC": "BTC",
+  "LBTC": "BTC",
+  "SOLVBTC": "BTC",
+  "WSOL": "SOL",
+  "JITOSOL": "SOL",
+  "MSOL": "SOL",
+  "JUPSOL": "SOL",
+  "BSOL": "SOL",
+  "INF": "SOL",
+  "WPOL": "POL",
+  "WMATIC": "POL",
+  "MATIC": "POL",
+  "WAVAX": "AVAX",
+  "WBNB": "BNB"
+ },
+ "inNews": {
+  "BTC": [
+   "Bitcoin"
+  ],
+  "ETH": [
+   "Ethereum",
+   "Ether"
+  ],
+  "SOL": [
+   "Solana"
+  ],
+  "XRP": [
+   "Ripple"
+  ],
+  "DOGE": [
+   "Dogecoin"
+  ],
+  "ADA": [
+   "Cardano"
+  ],
+  "ARB": [
+   "Arbitrum"
+  ],
+  "OP": [
+   "Optimism"
+  ],
+  "LINK": [
+   "Chainlink"
+  ],
+  "AVAX": [
+   "Avalanche"
+  ],
+  "AERO": [
+   "Aerodrome"
+  ],
+  "JUP": [
+   "Jupiter"
+  ],
+  "UNI": [
+   "Uniswap"
+  ],
+  "AAVE": [
+   "Aave"
+  ],
+  "POL": [
+   "Polygon"
+  ],
+  "BNB": [
+   "Binance Coin"
+  ],
+  "HYPE": [
+   "Hyperliquid"
+  ],
+  "SUI": [
+   "Sui"
+  ]
+ }
 }

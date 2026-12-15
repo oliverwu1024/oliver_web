@@ -6,6 +6,8 @@ import { riskReport } from "@/lib/analysis/risk";
 import { cleanSettings } from "@/lib/alerts/rules";
 import { nextBriefs } from "@/lib/desk/coming";
 import { parseQuotes } from "@/lib/schwab/quotes";
+import { ALIASES, STABLECOINS } from "@/lib/market/symbols";
+import { COIN_NAMES } from "@/lib/news/rss";
 import { POPULAR } from "@/lib/market/popular-names";
 import { costBasis, type Buy } from "@/lib/journal/journal";
 import type { Candle } from "@/lib/market/types";
@@ -120,10 +122,11 @@ it("the TypeScript maths still gives the recorded answers", () => {
   expect(open(parseKey(saved.box.key, "test"), saved.box.sealed)).toBe(SECRET);
 });
 
-it("gives Rust the same list of well-known names", () => {
+it("gives Rust the same names for things", () => {
+  const all = { ...POPULAR, stablecoins: [...STABLECOINS], aliases: ALIASES, inNews: COIN_NAMES };
   const names = "server/data/names.json";
-  if (process.env.UPDATE_GOLDEN) writeFileSync(names, `${JSON.stringify(POPULAR, null, 1)}\n`);
-  expect(JSON.parse(readFileSync(names, "utf8"))).toEqual(POPULAR);
+  if (process.env.UPDATE_GOLDEN) writeFileSync(names, `${JSON.stringify(all, null, 1)}\n`);
+  expect(JSON.parse(readFileSync(names, "utf8"))).toEqual(all);
 });
 
 it("opens a box locked by Rust", () => {

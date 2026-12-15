@@ -1,8 +1,10 @@
-//! Well-known names to browse. `data/names.json` is written by the website's
-//! tests from `lib/market/popular-names.ts`, so the two can't drift apart.
+//! Names for things: what to browse, what counts as a dollar coin, and which
+//! coins are the same thing in another form. `data/names.json` is written by
+//! the website's tests from its own lists, so the two can't drift apart.
 
 use crate::candles::Market;
 use serde::Deserialize;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 #[derive(Deserialize)]
@@ -20,9 +22,13 @@ pub struct Group {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Names {
     crypto: Vec<Group>,
     stock: Vec<Group>,
+    stablecoins: HashSet<String>,
+    aliases: HashMap<String, String>,
+    in_news: HashMap<String, Vec<String>>,
 }
 
 static NAMES: LazyLock<Names> =
@@ -39,4 +45,19 @@ pub fn popular(market: Market) -> &'static [Group] {
 pub fn name_of(market: Market, symbol: &str, name: &str) -> String {
     let known = || popular(market).iter().flat_map(|g| &g.items).find(|i| i.symbol == symbol);
     if name == symbol { known().map_or(name, |i| &i.name).to_owned() } else { name.to_owned() }
+}
+
+pub fn is_stablecoin(symbol: &str) -> bool {
+    NAMES.stablecoins.contains(&symbol.to_uppercase())
+}
+
+/// The ticker a token is charted under: wrapped and staked versions count as the coin itself. None for stablecoins.
+pub fn chart_symbol(symbol: &str) -> Option<String> {
+    let s = symbol.to_uppercase();
+    if NAMES.stablecoins.contains(&s) { None } else { Some(NAMES.aliases.get(&s).cloned().unwrap_or(s)) }
+}
+
+/// What headlines call a coin instead of its ticker.
+pub fn in_news(symbol: &str) -> Option<&'static [String]> {
+    NAMES.in_news.get(symbol).map(Vec::as_slice)
 }
