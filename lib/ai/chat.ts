@@ -8,7 +8,7 @@ import { technicals } from "@/lib/market/technicals";
 import { isInterval, isMarket, normalizeSymbol } from "@/lib/market/types";
 import { loadSnapshots } from "@/lib/portfolio/snapshots";
 import { loadBriefs } from "./briefs";
-import { callClaude, sourcesOf, textOf } from "./client";
+import { callClaude, deadline, sourcesOf, textOf } from "./client";
 import { shapeContext } from "./context";
 import { getHeadlines } from "./news";
 
@@ -96,9 +96,9 @@ export const CHAT_TOOLS: BetaToolUnion[] = [
 ];
 
 /** Runs one tool. Inputs come from the model, so every field is re-validated. Portfolio data is loaded once per question. */
-export function makeToolRunner() {
+export function makeToolRunner(maxAgeMs?: number) {
   let insights: Promise<InsightsData> | null = null;
-  const getInsights = () => (insights ??= loadInsights());
+  const getInsights = () => (insights ??= loadInsights({ maxAgeMs }));
 
   return async function run(name: string, raw: unknown): Promise<unknown> {
     const input = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -155,7 +155,7 @@ export function toMessages(turns: ChatTurn[]): BetaMessageParam[] {
   return clean;
 }
 
-export async function ask(turns: ChatTurn[]): Promise<ChatAnswer> {
+export async function ask(turns: ChatTurn[], opts: { maxAgeMs?: number } = {}): Promise<ChatAnswer> {
   const messages = toMessages(turns);
   if (!messages.length || messages[messages.length - 1].role !== "user") throw new Error("Ask a question first");
   const now = new Date().toLocaleString("en-AU", { timeZone: "Australia/Melbourne", dateStyle: "full", timeStyle: "short" });
@@ -163,11 +163,12 @@ export async function ask(turns: ChatTurn[]): Promise<ChatAnswer> {
   const lastTurn = messages[messages.length - 1];
   lastTurn.content = `${lastTurn.content as string}\n\n(Asked ${now}, Melbourne time.)`;
 
-  const run = makeToolRunner();
+  const run = makeToolRunner(opts.maxAgeMs);
+  const signal = deadline();
   let cost = 0;
   let container: string | undefined;
   for (let step = 0; step < MAX_STEPS; step++) {
-    const { message, costUsd } = await callClaude({ task: "chat", system: CHAT_SYSTEM, messages, tools: CHAT_TOOLS, container });
+    const { message, costUsd } = await callClaude({ task: "chat", system: CHAT_SYSTEM, messages, tools: CHAT_TOOLS, container, signal });
     cost += costUsd;
     container = message.container?.id ?? container;
 

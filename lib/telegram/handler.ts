@@ -1,0 +1,180 @@
+import "server-only";
+import { ask, MAX_QUESTION, type ChatTurn } from "@/lib/ai/chat";
+import { generateBrief, loadBriefs } from "@/lib/ai/briefs";
+import { BRIEF_KINDS, isBriefKind } from "@/lib/ai/briefs-shared";
+import { AiUnavailable } from "@/lib/ai/client";
+import { buildContext } from "@/lib/ai/load-context";
+import { loadSettings } from "@/lib/alerts/store";
+import { planDeploy } from "@/lib/analysis/allocation";
+import { loadInsights } from "@/lib/analysis/load";
+import { FLAG_TEXT, LABEL_TEXT, radar } from "@/lib/analysis/radar";
+import { getCandles } from "@/lib/market/candles";
+import { technicals } from "@/lib/market/technicals";
+import { normalizeSymbol, type Market } from "@/lib/market/types";
+import { fmtMoney, fmtPct, fmtPrice } from "@/lib/portfolio/format";
+import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
+import { ownerTelegramId, sendToOwner, setCommands, whileTyping } from "./api";
+import { sendBrief } from "./briefs";
+
+const MAX_AGE = 60 * 60_000;
+const CHAT_DOC = "telegram-chat";
+const CHAT_IDLE_MS = 2 * 60 * 60_000;
+
+const COMMANDS = [
+  { command: "brief", description: "Latest brief, or /brief weekly for a new one" },
+  { command: "radar", description: "Dip scores and buy levels" },
+  { command: "price", description: "/price BTC or /price AAPL" },
+  { command: "deploy", description: "/deploy 1000 splits new money (USD)" },
+  { command: "networth", description: "Net worth and recent change" },
+  { command: "alerts", description: "What I'm watching" },
+  { command: "new", description: "Start a fresh conversation" },
+];
+
+const HELP = `Ask me anything about your portfolio or the markets, or use:\n\n${COMMANDS.map((c) => `/${c.command} — ${c.description}`).join("\n")}`;
+
+interface Update {
+  message?: { text?: unknown; from?: { id?: unknown; is_bot?: unknown }; chat?: { id?: unknown; type?: unknown } };
+}
+
+/** The text of a private message from the owner; null for everyone and everything else. */
+export function ownerText(update: unknown): string | null {
+  const owner = ownerTelegramId();
+  const m = (update as Update | null)?.message;
+  if (!owner || !m || m.from?.is_bot) return null;
+  if (String(m.from?.id) !== owner || String(m.chat?.id) !== owner || m.chat?.type !== "private") return null;
+  return typeof m.text === "string" && m.text.trim() ? m.text.trim() : null;
+}
+
+async function radarText(): Promise<string> {
+  const d = await loadInsights({ maxAgeMs: MAX_AGE });
+  if (!d.radar.length) return "No radar data right now.";
+  return d.radar
+    .slice(0, 15)
+    .map((r) => {
+      const levels = r.levels.map((l) => fmtPrice(l.price)).join(", ");
+      return (
+        `**${r.key}** ${fmtPrice(r.price)}: ${Math.round(r.score)} · ${LABEL_TEXT[r.label]}` +
+        (levels ? `\nBuy levels: ${levels}` : "") +
+        (r.flags.includes("downtrend") ? `\n⚠️ ${FLAG_TEXT.downtrend}` : "")
+      );
+    })
+    .join("\n\n");
+}
+
+async function priceText(args: string[]): Promise<string> {
+  const explicit = args.find((a) => /^(stock|crypto)$/i.test(a))?.toLowerCase() as Market | undefined;
+  const raw = args.find((a) => !/^(stock|crypto)$/i.test(a)) ?? "";
+  const symbol = raw.includes("%") ? null : normalizeSymbol(raw);
+  if (!symbol) return "Try /price BTC, /price AAPL or /price stock COIN";
+  for (const market of explicit ? [explicit] : (["crypto", "stock"] as const)) {
+    const c = await getCandles(market, symbol, "1d").catch(() => null);
+    const t = c && technicals(c.candles, "1d");
+    if (!c || !t) continue;
+    const dip = radar(c.candles);
+    return [
+      `**${symbol}** (${market}) ${fmtPrice(t.price)}${t.changePct == null ? "" : ` (${fmtPct(t.changePct, true)} today)`}`,
+      dip ? `Dip score ${Math.round(dip.score)} · ${LABEL_TEXT[dip.label]}` : "",
+      t.rsi14 == null ? "" : `RSI ${t.rsi14.toFixed(0)}${t.vsSma200Pct == null ? "" : ` · ${fmtPct(t.vsSma200Pct, true)} vs 200-day average`}`,
+      dip?.levels.length ? `Buy levels: ${dip.levels.map((l) => fmtPrice(l.price)).join(", ")}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+  return `I couldn't find a price for ${symbol}.`;
+}
+
+async function deployText(arg: string | undefined): Promise<string> {
+  const amount = Number((arg ?? "").replace(/[$,]/g, ""));
+  if (!(amount > 0) || amount > 10_000_000) return "Try /deploy 1000 (in USD)";
+  const d = await loadInsights({ maxAgeMs: MAX_AGE });
+  if (!Object.keys(d.targets).length) return "Set your target allocation on the Insights page first, then I can split new money.";
+  const plan = planDeploy(amount, d.positions, d.targets).filter((l) => l.amountUsd >= 0.01);
+  return `**Splitting ${fmtMoney(amount)}**\n${plan
+    .map((l) => `- ${l.key}: ${fmtMoney(l.amountUsd)} → ${l.afterPct.toFixed(1)}% (target ${l.targetPct}%)`)
+    .join("\n")}`;
+}
+
+async function networthText(): Promise<string> {
+  const c = await buildContext(new Date(), MAX_AGE);
+  const n = c.netWorth;
+  const p = (v: number | null) => (v == null ? "n/a" : fmtPct(v, true));
+  return [
+    c.demoData ? "(Demo holdings)" : "",
+    `**Net worth ${fmtMoney(n.assetsUsd + n.defiDebtUsd)}**`,
+    `Cash & stables ${fmtMoney(n.cashAndStablesUsd)}${n.defiDebtUsd ? ` · DeFi debt ${fmtMoney(n.defiDebtUsd)}` : ""}`,
+    `1d ${p(n.change1dPct)} · 7d ${p(n.change7dPct)} · 30d ${p(n.change30dPct)}`,
+    c.incompleteSources.length ? `⚠️ Not loaded: ${c.incompleteSources.join(", ")}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function alertsText(): Promise<string> {
+  const s = await loadSettings();
+  const on = [
+    s.buyZone && "an asset entering the strong buy zone",
+    s.bigDip && `BTC or ETH down ${s.majorsDipPct}% in 7 days (others ${s.othersDipPct}%)`,
+    s.loan && `a DeFi loan above ${s.loanLtvPct}% of its collateral`,
+    s.depeg && `a stablecoin below $${s.depegBelow}`,
+    s.housekeeping && "data sources failing, or AI spend near the cap",
+    ...s.levels.filter((l) => !l.firedAt).map((l) => `${l.symbol} ${l.direction} ${fmtPrice(l.price)}`),
+  ].filter(Boolean);
+  return on.length ? `I check every hour for:\n${on.map((x) => `- ${x}`).join("\n")}` : "All alerts are off.";
+}
+
+async function chat(text: string): Promise<string> {
+  const saved = await readEncrypted<{ t: number; turns: ChatTurn[] }>(CHAT_DOC).catch(() => null);
+  const history = saved && Date.now() - saved.t < CHAT_IDLE_MS ? saved.turns : [];
+  const turns: ChatTurn[] = [...history, { role: "user", text: text.slice(0, MAX_QUESTION) }];
+  const a = await ask(turns, { maxAgeMs: MAX_AGE });
+  await writeEncrypted(CHAT_DOC, { t: Date.now(), turns: [...turns, { role: "assistant", text: a.text }].slice(-10) });
+  return a.text;
+}
+
+async function respond(text: string): Promise<void> {
+  const [head, ...args] = text.split(/\s+/);
+  if (!head.startsWith("/")) return sendToOwner(await chat(text));
+
+  switch (head.slice(1).split("@")[0].toLowerCase()) {
+    case "start":
+      await setCommands(COMMANDS).catch((e) => console.warn("[telegram]", e));
+      return sendToOwner(`Hi! ${HELP}`);
+    case "help":
+      return sendToOwner(HELP);
+    case "brief": {
+      const kind = args[0]?.toLowerCase();
+      if (isBriefKind(kind)) return sendBrief(await generateBrief(kind));
+      if (kind) return sendToOwner(`Pick one of: ${BRIEF_KINDS.join(", ")}`);
+      const [latest] = await loadBriefs();
+      return latest ? sendBrief(latest) : sendToOwner(`No briefs yet. Try /brief ${BRIEF_KINDS[0]}`);
+    }
+    case "radar":
+      return sendToOwner(await radarText(), { link: { text: "Open Insights", path: "/portfolio/insights" } });
+    case "price":
+      return sendToOwner(await priceText(args));
+    case "deploy":
+      return sendToOwner(await deployText(args[0]));
+    case "networth":
+      return sendToOwner(await networthText());
+    case "alerts":
+      return sendToOwner(await alertsText(), { link: { text: "Change alerts", path: "/portfolio/alerts" } });
+    case "new":
+      await writeEncrypted(CHAT_DOC, { t: 0, turns: [] });
+      return sendToOwner("Fresh start. What would you like to know?");
+    default:
+      return sendToOwner(`I don't know that command.\n\n${HELP}`);
+  }
+}
+
+/** Handle one Telegram update. Anyone but the owner is ignored without a reply. */
+export async function handleUpdate(update: unknown): Promise<"ok" | "ignored"> {
+  const text = ownerText(update);
+  if (!text) return "ignored";
+  try {
+    await whileTyping(() => respond(text));
+  } catch (e) {
+    console.error("[telegram]", e instanceof Error ? e.message : e);
+    await sendToOwner(e instanceof AiUnavailable ? `I can't answer that right now: ${e.message}.` : "Something went wrong. Try again in a minute.");
+  }
+  return "ok";
+}

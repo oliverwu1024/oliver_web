@@ -1,11 +1,13 @@
 import "server-only";
 import { getPortfolio } from "@/lib/portfolio";
+import { getCachedPortfolio } from "@/lib/portfolio/cached";
 import { getCash } from "@/lib/portfolio/cash";
 import { loadSnapshots } from "@/lib/portfolio/snapshots";
 import { getCandles } from "@/lib/market/candles";
 import { chartSymbol, isStablecoin } from "@/lib/market/symbols";
 import type { Candle } from "@/lib/market/types";
 import { CASH_KEY, type AllocationPosition, type Targets } from "./allocation";
+import { loanPositions, type LoanPosition } from "./loans";
 import { radar, type RadarResult } from "./radar";
 import { riskReport, type RiskReport } from "./risk";
 import { loadTargets } from "./targets-store";
@@ -34,6 +36,8 @@ export interface InsightsData {
   totalUsd: number; // gross assets incl. cash
   cashUsd: number; // cash accounts + stablecoins
   debtUsd: number; // ≤ 0
+  loans: LoanPosition[];
+  stables: { symbol: string; valueUsd: number; price: number | null }[];
   netWorthVsPeakPct: number | null;
   sourcesFailing: string[];
   demo: boolean;
@@ -59,9 +63,10 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R
   return out;
 }
 
-export async function loadInsights(): Promise<InsightsData> {
+/** `maxAgeMs` lets background jobs reuse stored holdings (see cached.ts); prices are still live. */
+export async function loadInsights(opts: { maxAgeMs?: number } = {}): Promise<InsightsData> {
   const [crypto, cash, targets, snapshots] = await Promise.all([
-    getPortfolio("1d", { history: false }),
+    opts.maxAgeMs ? getCachedPortfolio(opts.maxAgeMs) : getPortfolio("1d", { history: false }),
     getCash(),
     loadTargets().catch(() => ({}) as Targets),
     loadSnapshots().catch(() => []),
@@ -71,6 +76,7 @@ export async function loadInsights(): Promise<InsightsData> {
   const meta = new Map<string, { name: string; iconUrl?: string }>();
   const walletPrice = new Map<string, number>();
   let stables = 0;
+  const stableCoins = new Map<string, InsightsData["stables"][number]>();
   let debtUsd = 0;
   for (const h of crypto.holdings) {
     if (h.kind === "loan" || h.value < 0) {
@@ -79,6 +85,9 @@ export async function loadInsights(): Promise<InsightsData> {
     }
     if (isStablecoin(h.symbol)) {
       stables += h.value;
+      const symbol = h.symbol.toUpperCase();
+      const seen = stableCoins.get(symbol);
+      stableCoins.set(symbol, { symbol, valueUsd: (seen?.valueUsd ?? 0) + h.value, price: seen?.price ?? h.price });
       continue;
     }
     const key = chartSymbol(h.symbol);
@@ -146,6 +155,8 @@ export async function loadInsights(): Promise<InsightsData> {
     totalUsd: positions.reduce((a, p) => a + p.valueUsd, 0),
     cashUsd,
     debtUsd,
+    loans: loanPositions(crypto.holdings),
+    stables: [...stableCoins.values()].filter((s) => s.valueUsd >= MIN_VALUE_USD),
     netWorthVsPeakPct: peak && latest != null ? ((latest - peak) / peak) * 100 : null,
     sourcesFailing: crypto.sources.filter((s) => !s.ok).map((s) => s.label),
     demo: crypto.demo,

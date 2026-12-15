@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { BetaContentBlock, BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
 import { BRIEF_META, BRIEF_SYSTEM, splitBriefText, templateBrief, type Brief, type BriefKind } from "./briefs-shared";
-import { AiUnavailable, assertCanSpend, callClaude, sourcesOf, textOf } from "./client";
+import { AiUnavailable, assertCanSpend, callClaude, deadline, sourcesOf, textOf } from "./client";
 import type { AiContext } from "./context";
 import { buildContext } from "./load-context";
 import { getHeadlines, type Headline } from "./news";
@@ -15,6 +15,10 @@ const MAX_CONTINUES = 4;
 export async function loadBriefs(): Promise<Brief[]> {
   const b = await readEncrypted<Brief[]>(DOC);
   return Array.isArray(b) ? b : [];
+}
+
+export async function markDelivered(id: string): Promise<void> {
+  await writeEncrypted(DOC, (await loadBriefs()).map((b) => (b.id === id ? { ...b, delivered: true } : b)));
 }
 
 async function saveBrief(brief: Brief): Promise<void> {
@@ -40,6 +44,7 @@ async function writeWithClaude(kind: BriefKind, ctx: AiContext, news: Headline[]
   const content: BetaContentBlock[] = [];
   let cost = 0;
   let container: string | undefined;
+  const signal = deadline();
   for (let i = 0; ; i++) {
     const { message, costUsd } = await callClaude({
       task: meta.task,
@@ -47,6 +52,7 @@ async function writeWithClaude(kind: BriefKind, ctx: AiContext, news: Headline[]
       messages,
       tools: [{ type: "web_search_20260318", name: "web_search", max_uses: meta.webSearches }],
       container,
+      signal,
     });
     cost += costUsd;
     content.push(...message.content);
@@ -65,9 +71,13 @@ async function writeWithClaude(kind: BriefKind, ctx: AiContext, news: Headline[]
  * (no key, budget reached, API error) it falls back to a numbers-only brief,
  * so a scheduled brief always arrives.
  */
-export async function generateBrief(kind: BriefKind, now = new Date()): Promise<Brief> {
-  const ctx = await buildContext(now);
-  const base = { id: randomUUID(), createdAt: now.toISOString() };
+export async function generateBrief(
+  kind: BriefKind,
+  opts: { now?: Date; scheduled?: boolean } = {},
+): Promise<Brief> {
+  const now = opts.now ?? new Date();
+  const ctx = await buildContext(now, opts.scheduled ? 60 * 60_000 : undefined);
+  const base = { ...(opts.scheduled ? { scheduled: true } : {}), id: randomUUID(), createdAt: now.toISOString() };
   let brief: Brief;
   try {
     await assertCanSpend(); // skip the news fetch when we already know we can't call

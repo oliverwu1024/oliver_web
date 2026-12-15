@@ -65,6 +65,7 @@ export interface RadarResult {
   rsiWeekly: number | null;
   vsSma200Pct: number | null;
   drawdown1yPct: number | null;
+  change7dPct: number | null;
 }
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
@@ -199,5 +200,6 @@ export function radar(daily: Candle[]): RadarResult | null {
     rsiWeekly: rsiW,
     vsSma200Pct: vs200,
     drawdown1yPct: dd1y,
+    change7dPct: ret7,
   };
 }
