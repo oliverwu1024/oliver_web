@@ -20,8 +20,8 @@ describe("pricing", () => {
     expect(costUsd(null)).toBe(0);
   });
 
-  it("reads the cap, defaulting to $40 for unset or junk values", () => {
-    for (const [v, want] of [["", 40], ["abc", 40], ["-5", 40], ["0", 0], ["12.5", 12.5]] as const) {
+  it("reads the cap, defaulting to $60 for unset or junk values", () => {
+    for (const [v, want] of [["", 60], ["abc", 60], ["-5", 60], ["0", 0], ["12.5", 12.5]] as const) {
       vi.stubEnv("AI_MONTHLY_BUDGET_USD", v);
       expect(monthlyBudgetUsd()).toBe(want);
     }

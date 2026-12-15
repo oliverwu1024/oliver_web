@@ -6,7 +6,7 @@ import { loadUsage, recordUsage } from "./usage-store";
 
 /**
  * The one place that talks to the Claude API. Every call:
- *  - checks the monthly spend cap first (AI_MONTHLY_BUDGET_USD, default $40),
+ *  - checks the monthly spend cap first (AI_MONTHLY_BUDGET_USD, default $60),
  *  - runs Claude Opus 5.5 with adaptive thinking (always on for this model) at
  *    the task's effort level,
  *  - caches the frozen system prompt,
