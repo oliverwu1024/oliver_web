@@ -14,7 +14,7 @@ import { accountHash } from "@/lib/schwab/oauth";
 import { parseDraft, parseSymbol, type Draft } from "@/lib/schwab/order";
 import { loadOrders, syncOrders } from "@/lib/schwab/orders";
 import { cancelAtSchwab } from "@/lib/schwab/place";
-import { addScheduled, MAX_SCHEDULED, takeScheduled } from "@/lib/schwab/scheduled";
+import { addScheduled, MAX_SCHEDULED, takeScheduled } from "@/lib/schwab/scheduled-store";
 import { submitOrder } from "@/lib/schwab/submit";
 
 /**

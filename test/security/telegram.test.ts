@@ -140,6 +140,22 @@ describe("journal commands", () => {
   });
 });
 
+it("/orders lists what is scheduled, waiting and done, without changing anything", async () => {
+  const say = () => telegram.POST(post("/api/telegram/handle", update("/orders")));
+  await say();
+  expect(messages().at(-1)!.text).toContain("No orders yet");
+  const draft = { symbol: "VOO", type: "MARKET", by: "usd", size: 5, limitUsd: null, runAt: Date.parse("2026-12-15T14:35:00Z") };
+  docs.set("scheduled-orders", [{ id: "s", draft }]);
+  const order = { id: "o", symbol: "NVDA", shares: 0.5, estPriceUsd: 120, fillPriceUsd: 121, filledShares: 0.5, status: "filled", placedAt: 0 };
+  docs.set("orders", [order]);
+  const before = JSON.stringify([...docs]);
+  await say();
+  const text = String(messages().at(-1)!.text);
+  expect(text).toMatch(/\$5\.00 of VOO, market order, Wed,? 16 Dec,? 1:35/);
+  expect(text).toContain("0.5 NVDA at $121.00");
+  expect(JSON.stringify([...docs])).toBe(before);
+});
+
 describe("scheduled jobs", () => {
   it("sends a brief once; the midnight one is silent", async () => {
     expect(await (await runJob("us-pre")).json()).toEqual({ status: "sent" });

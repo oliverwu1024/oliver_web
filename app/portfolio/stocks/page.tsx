@@ -8,7 +8,7 @@ import { getDisplayFx } from "@/lib/portfolio/fx";
 import { getBrokerage } from "@/lib/schwab/brokerage";
 import { callbackIsOurs } from "@/lib/schwab/oauth";
 import { syncOrders } from "@/lib/schwab/orders";
-import { loadScheduled } from "@/lib/schwab/scheduled";
+import { loadScheduled } from "@/lib/schwab/scheduled-store";
 import Delta from "../_components/Delta";
 import Tile from "../_components/Tile";
 import { disconnectSchwab } from "./actions";

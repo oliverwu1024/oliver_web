@@ -18,6 +18,9 @@ import { fmtMoney, fmtPct, fmtPrice } from "@/lib/portfolio/format";
 import { assetsOf, getNews } from "@/lib/news/load";
 import { melbourneDate } from "@/lib/portfolio/snapshots";
 import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
+import { isOpenOrder, ORDER_TYPE_LABEL } from "@/lib/schwab/order";
+import { syncOrders } from "@/lib/schwab/orders";
+import { describeDraft, loadScheduled } from "@/lib/schwab/scheduled-store";
 import { ownerTelegramId, sendToOwner, setCommands, whileTyping } from "./api";
 import { sendBrief } from "./briefs";
 
@@ -31,6 +34,7 @@ const COMMANDS = [
   { command: "price", description: "/price BTC or /price AAPL" },
   { command: "news", description: "Headlines on your assets, or /news NVDA" },
   { command: "deploy", description: "/deploy 1000 splits new money (USD)" },
+  { command: "orders", description: "Scheduled, waiting and recent stock orders" },
   { command: "bought", description: "/bought 0.01 BTC 45000 why I bought (USD)" },
   { command: "journal", description: "Average cost and profit per asset" },
   { command: "watch", description: "/watch NVDA follows it, /unwatch stops" },
@@ -192,6 +196,26 @@ async function unwatchText(arg = ""): Promise<string> {
   return `Stopped watching ${arg.toUpperCase()}.`;
 }
 
+const melbourneTime = (t: number) =>
+  new Date(t).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+/** Read-only view of the order lists. Placing and cancelling only happen on the site. */
+async function ordersText(): Promise<string> {
+  const [scheduled, orders] = await Promise.all([loadScheduled(), syncOrders()]);
+  const waiting = orders.filter(isOpenOrder);
+  const done = orders.filter((o) => !isOpenOrder(o)).slice(0, 5);
+  const price = (o: (typeof orders)[number]) => fmtPrice(o.fillPriceUsd ?? o.estPriceUsd);
+  const parts = [
+    scheduled.length &&
+      `**Scheduled**\n${scheduled.map(({ draft: d }) => `- ${describeDraft(d)}, ${ORDER_TYPE_LABEL[d.type].toLowerCase()} order, ${melbourneTime(d.runAt)}`).join("\n")}`,
+    waiting.length &&
+      `**Waiting at Schwab**\n${waiting.map((o) => `- ${o.shares} ${o.symbol} at ${price(o)}${o.status === "unknown" ? " ⚠️ unconfirmed, check Schwab" : ""}`).join("\n")}`,
+    done.length &&
+      `**Recent**\n${done.map((o) => (o.filledShares > 0 ? `- ✅ ${o.filledShares} ${o.symbol} at ${price(o)}` : `- ❌ ${o.symbol}: ${o.status.replace("-", " ")}`) + `, ${melbourneTime(o.placedAt)}`).join("\n")}`,
+  ].filter(Boolean);
+  return parts.length ? parts.join("\n\n") : "No orders yet. You can place or schedule one on the Stocks tab.";
+}
+
 async function alertsText(): Promise<string> {
   const s = await loadSettings();
   const on = [
@@ -239,6 +263,8 @@ async function respond(text: string): Promise<void> {
       return sendToOwner(await newsText(args), { link: { text: "All news", path: "/portfolio/news" } });
     case "deploy":
       return sendToOwner(await deployText(args[0]));
+    case "orders":
+      return sendToOwner(await ordersText(), { link: { text: "Open Stocks", path: "/portfolio/stocks" } });
     case "bought":
       return sendToOwner(await boughtText(args));
     case "journal":

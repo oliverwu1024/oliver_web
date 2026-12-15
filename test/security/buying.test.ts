@@ -403,8 +403,9 @@ it("only orders the owner confirmed can reach the code that buys", () => {
   const actions = "app/portfolio/stocks/order-actions.ts";
   expect(using(/placeBuy\(/)).toEqual(["lib/schwab/place.ts", "lib/schwab/submit.ts"]);
   expect(using(/submitOrder\(/)).toEqual([actions, "lib/schwab/scheduled.ts", "lib/schwab/submit.ts"]);
-  expect(using(/addScheduled/)).toEqual([actions, "lib/schwab/scheduled.ts"]); // only the owner can add to the list
-  expect(using(/schwab\/scheduled"/)).toEqual(["app/api/jobs/[job]/route.ts", actions, "app/portfolio/stocks/page.tsx"]);
+  expect(using(/addScheduled/)).toEqual([actions, "lib/schwab/scheduled-store.ts"]); // only the owner can add to the list
+  expect(using(/takeScheduled|cancelAtSchwab/)).toEqual([actions, "lib/schwab/place.ts", "lib/schwab/scheduled-store.ts", "lib/schwab/scheduled.ts"]); // the bot can't cancel
+  expect(using(/schwab\/scheduled"/)).toEqual(["app/api/jobs/[job]/route.ts"]);
   expect(using(/order-actions"/)).toEqual(["app/portfolio/stocks/OrderLists.tsx", "app/portfolio/stocks/buy/BuyScreen.tsx"]);
   expect(using(/"SELL"/)).toEqual([]);
 });
