@@ -46,6 +46,15 @@ export async function putBuy(input: BuyInput, id?: string): Promise<string | nul
   return null;
 }
 
+/** Log a filled order. The order's id becomes the entry's id, so logging it twice does nothing. */
+export async function logFill(id: string, f: { date: string; symbol: string; qty: number; priceUsd: number; reason: string }): Promise<void> {
+  const all = await loadBuys();
+  if (all.some((b) => b.id === id)) return;
+  await saveBuys([...all, {
+    id, date: f.date, market: "stock", symbol: f.symbol, qty: f.qty, price: f.priceUsd, fees: 0, currency: "USD", usdRate: 1, thesis: f.reason, createdAt: Date.now(),
+  }]);
+}
+
 export async function removeBuy(id: string): Promise<boolean> {
   const all = await loadBuys();
   const next = all.filter((b) => b.id !== id);

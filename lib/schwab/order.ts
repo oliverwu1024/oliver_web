@@ -1,13 +1,16 @@
-/** Stock order building and preview parsing. Pure. Buy only: there is no way to express a sale here. */
+/** Stock order building and reply parsing. Pure. Buy only: there is no way to express a sale here. */
 
 export const DEFAULT_LIMIT_USD = 1000;
 
-/** Most a single order may cost; ORDER_MAX_USD overrides the default. */
-export function orderLimitUsd(): number {
-  const raw = process.env.ORDER_MAX_USD?.trim();
+function usdSetting(name: string): number {
+  const raw = process.env[name]?.trim();
   const v = Number(raw);
   return raw && Number.isFinite(v) && v >= 0 ? v : DEFAULT_LIMIT_USD;
 }
+/** Most a single order may cost. */
+export const orderLimitUsd = () => usdSetting("ORDER_MAX_USD");
+/** Most that can be ordered in one New York trading day. */
+export const dailyLimitUsd = () => usdSetting("ORDER_DAILY_MAX_USD");
 
 export function parseOrderInput(raw: { symbol: string; amount: string }, limitUsd: number, cashUsd: number): { symbol: string; amountUsd: number } | string {
   const symbol = raw.symbol.trim().toUpperCase();
@@ -31,12 +34,11 @@ export interface BuyOrder {
   orderLegCollection: [{
     instruction: "BUY";
     quantity: number;
-    quantityType?: "DOLLARS";
     instrument: { symbol: string; assetType: "EQUITY" };
   }];
 }
 
-export function marketBuy(symbol: string, quantity: number, quantityType?: "DOLLARS"): BuyOrder {
+export function marketBuy(symbol: string, quantity: number): BuyOrder {
   return {
     orderType: "MARKET",
     session: "NORMAL",
@@ -45,7 +47,6 @@ export function marketBuy(symbol: string, quantity: number, quantityType?: "DOLL
     orderLegCollection: [{
       instruction: "BUY",
       quantity,
-      ...(quantityType ? { quantityType } : {}),
       instrument: { symbol: symbol.replace(".", "/"), assetType: "EQUITY" },
     }],
   };
@@ -73,8 +74,6 @@ export function redact(v: unknown): unknown {
 export interface PreviewResult {
   verdict: "accepted" | "refused";
   messages: string[];
-  /** Schwab's full reply, account details removed. */
-  raw: string;
 }
 
 /** Every human-readable message in the reply, wherever Schwab put it. */
@@ -111,6 +110,91 @@ export function readPreview(status: number, body: unknown): PreviewResult {
   return {
     verdict: ok ? "accepted" : "refused",
     messages: messages.length || ok ? messages : [`Schwab responded ${status}`],
-    raw: (JSON.stringify(clean, null, 2) ?? "").slice(0, 6000),
+  };
+}
+
+/** True only if Schwab says the regular session is open at this moment (covers holidays and early closes). */
+export function regularSessionOpen(body: unknown, now: number): boolean {
+  const equity = isObj(body) ? body.equity : undefined;
+  if (!isObj(equity)) return false;
+  return Object.values(equity).some((m) => {
+    if (!isObj(m) || m.isOpen !== true || !isObj(m.sessionHours) || !Array.isArray(m.sessionHours.regularMarket)) return false;
+    return m.sessionHours.regularMarket.some((w) => isObj(w) && Date.parse(String(w.start)) <= now && now < Date.parse(String(w.end)));
+  });
+}
+
+export type OrderStatus = "submitting" | "unknown" | "working" | "filled" | "rejected" | "canceled" | "not-placed";
+
+/** One order placed from this site. */
+export interface OrderRecord {
+  id: string;
+  /** Schwab's id, once known. */
+  schwabId: string | null;
+  symbol: string;
+  shares: number;
+  amountUsd: number;
+  estPriceUsd: number;
+  reason: string;
+  placedAt: number;
+  status: OrderStatus;
+  filledShares: number;
+  fillPriceUsd: number | null;
+  message?: string;
+}
+
+export const isOpenOrder = (o: OrderRecord) => o.status === "submitting" || o.status === "unknown" || o.status === "working";
+
+const nyDay = (t: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(t);
+
+/** Dollars already committed today. An order with an unclear outcome counts as placed. */
+export const spentToday = (orders: OrderRecord[], now: number) =>
+  orders
+    .filter((o) => nyDay(o.placedAt) === nyDay(now) && (isOpenOrder(o) || o.filledShares > 0))
+    .reduce((a, o) => a + o.amountUsd, 0);
+
+export interface SchwabOrder {
+  schwabId: string;
+  symbol: string;
+  shares: number;
+  enteredAt: number;
+  status: OrderStatus;
+  filledShares: number;
+  fillPriceUsd: number | null;
+  message?: string;
+}
+
+/** Read GET …/orders/{id}. Null if it isn't a recognisable single-leg buy. */
+export function readOrder(body: unknown): SchwabOrder | null {
+  if (!isObj(body)) return null;
+  const leg = Array.isArray(body.orderLegCollection) ? body.orderLegCollection[0] : undefined;
+  const symbol = isObj(leg) && isObj(leg.instrument) ? leg.instrument.symbol : undefined;
+  const id = body.orderId;
+  if (!isObj(leg) || leg.instruction !== "BUY" || typeof leg.quantity !== "number" || typeof symbol !== "string") return null;
+  if (typeof id !== "number" && typeof id !== "string") return null;
+
+  const raw = String(body.status);
+  const filledShares = typeof body.filledQuantity === "number" ? body.filledQuantity : 0;
+  const status: OrderStatus =
+    raw === "FILLED" ? "filled" : raw === "REJECTED" ? "rejected" : raw === "CANCELED" || raw === "EXPIRED" || raw === "REPLACED" ? "canceled" : "working";
+
+  let qty = 0;
+  let cost = 0;
+  for (const a of Array.isArray(body.orderActivityCollection) ? body.orderActivityCollection : []) {
+    for (const e of isObj(a) && Array.isArray(a.executionLegs) ? a.executionLegs : []) {
+      if (isObj(e) && typeof e.quantity === "number" && typeof e.price === "number") {
+        qty += e.quantity;
+        cost += e.quantity * e.price;
+      }
+    }
+  }
+  return {
+    schwabId: String(id),
+    symbol: symbol.replace("/", "."),
+    shares: leg.quantity,
+    enteredAt: Date.parse(String(body.enteredTime)),
+    status,
+    filledShares,
+    fillPriceUsd: qty > 0 ? cost / qty : null,
+    ...(typeof body.statusDescription === "string" && body.statusDescription ? { message: String(redact(body.statusDescription)).slice(0, 300) } : {}),
   };
 }

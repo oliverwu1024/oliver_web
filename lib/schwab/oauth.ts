@@ -9,7 +9,8 @@ import { SITE_URL } from "@/lib/telegram/api";
  * 30 minutes and is renewed on its own; after 7 days Schwab requires a new login.
  */
 
-const BASE = "https://api.schwabapi.com";
+export const SCHWAB_BASE = "https://api.schwabapi.com";
+const BASE = SCHWAB_BASE;
 const DOC = "schwab-tokens";
 export const SIGN_IN_DAYS = 7;
 const DAY = 86_400_000;
@@ -94,7 +95,7 @@ export async function signInExpiry(): Promise<number | null> {
   return t ? (t.rejected ? 0 : t.connectedAt + SIGN_IN_DAYS * DAY) : null;
 }
 
-async function accessToken(force = false, now = Date.now()): Promise<string> {
+export async function accessToken(force = false, now = Date.now()): Promise<string> {
   const t = await readEncrypted<Tokens>(DOC);
   if (!t || t.rejected || now >= t.connectedAt + SIGN_IN_DAYS * DAY) throw new SchwabSignInNeeded();
   if (!force && now < t.accessExpires - 120_000) return t.access;
@@ -125,14 +126,27 @@ export async function schwabGet(path: string): Promise<unknown> {
   }
 }
 
+export function assertAccountHash(hash: string): void {
+  if (!/^[A-Za-z0-9]{16,128}$/.test(hash)) throw new Error("Unexpected Schwab account id");
+}
+
+/** The opaque id Schwab uses for the account in order requests. */
+export async function accountHash(): Promise<string> {
+  const accounts = await schwabGet("/trader/v1/accounts/accountNumbers");
+  if (!Array.isArray(accounts) || accounts.length !== 1) throw new Error("Ordering works with exactly one Schwab account for now");
+  const hash = String((accounts[0] as { hashValue?: unknown }).hashValue ?? "");
+  assertAccountHash(hash);
+  return hash;
+}
+
 /**
- * Ask Schwab to check an order WITHOUT placing it. This is the only write-style
- * request in the app, and its path is fixed: nothing here can place an order.
+ * Ask Schwab to check an order WITHOUT placing it. The path is fixed: placing
+ * one is only possible through place.ts.
  */
-export async function schwabPreviewOrder(accountHash: string, order: BuyOrder): Promise<{ status: number; body: unknown }> {
-  if (!/^[A-Za-z0-9]{16,128}$/.test(accountHash)) throw new Error("Unexpected Schwab account id");
+export async function schwabPreviewOrder(hash: string, order: BuyOrder): Promise<{ status: number; body: unknown }> {
+  assertAccountHash(hash);
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(`${BASE}/trader/v1/accounts/${accountHash}/previewOrder`, {
+    const res = await fetch(`${BASE}/trader/v1/accounts/${hash}/previewOrder`, {
       method: "POST",
       headers: { authorization: `Bearer ${await accessToken(attempt > 0)}`, accept: "application/json", "content-type": "application/json" },
       body: JSON.stringify(order),
