@@ -11,6 +11,7 @@ export async function respond(load: () => Promise<unknown>): Promise<Response> {
   if (!(await isOwner())) return notFound();
   try {
     const body = await load();
+    if (body instanceof Response) return body;
     if (body === null) return Response.json({ error: "That isn't a valid request" }, { status: 400, headers });
     return Response.json(body, { headers });
   } catch (e) {
