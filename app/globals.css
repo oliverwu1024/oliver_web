@@ -46,6 +46,7 @@
 
 html {
   scroll-behavior: smooth;
+  scrollbar-gutter: stable; /* pages with and without a scrollbar line up */
 }
 
 body {
@@ -185,6 +186,31 @@ body {
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
   pointer-events: none;
   z-index: 50;
+}
+
+/*
+ * Dashboard pages: same look, without effects that repaint the whole screen
+ * on every frame or scroll.
+ */
+body:has([data-dashboard])::before {
+  display: none;
+}
+body:has([data-dashboard]) .glow-orb {
+  animation: none;
+  opacity: 0.6;
+}
+body:has([data-dashboard]) > nav {
+  backdrop-filter: none;
+  transition: none;
+}
+
+/* Loading placeholder: stays hidden on quick loads, so it never just flashes. */
+@keyframes appear-late {
+  0%, 40% { opacity: 0; }
+  100% { opacity: 1; }
+}
+.appear-late {
+  animation: appear-late 0.6s ease-out both;
 }
 
 /* Subtle floating particles for section backgrounds */
