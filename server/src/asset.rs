@@ -1,12 +1,12 @@
 //! One asset's chart, dip score and buying levels: `GET /api/desk/asset`.
 
-use crate::candles::{Interval, Market, PriceError, Prices, clean_symbol, now_seconds};
+use crate::candles::{Interval, Market, PriceError, clean_symbol, now_seconds};
 use crate::daily::daily;
 use crate::indicators::{atr, closes, last, resistance, sma, supports};
 use crate::journal::{Buy, cost_basis};
 use crate::market::{Candle, DAY};
 use crate::radar::{Radar, radar};
-use crate::store::Store;
+use crate::web::App;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -178,19 +178,23 @@ fn word<T: serde::de::DeserializeOwned>(s: &str) -> Option<T> {
     serde_json::from_value(serde_json::Value::String(s.to_owned())).ok()
 }
 
-pub async fn asset(prices: &Prices, store: &Store, q: &Query) -> Result<Asset, AssetError> {
+pub async fn asset(app: &App, q: &Query) -> Result<Asset, AssetError> {
     let market: Market = word(&q.market).ok_or(AssetError::Request)?;
     let symbol = clean_symbol(&q.symbol).ok_or(AssetError::Request)?;
     let range = q.range.as_deref().and_then(word).unwrap_or(Range::Quarter);
     let interval = q.bars.as_deref().and_then(word).unwrap_or(range.interval());
 
-    let daily = daily(prices, store, market, &symbol);
+    let daily = daily(app, market, &symbol);
     let chart = async {
-        if interval == Interval::D1 { Ok(None) } else { prices.history(market, &symbol, interval).await.map(Some) }
+        if interval == Interval::D1 { Ok(None) } else { app.prices.history(market, &symbol, interval).await.map(Some) }
     };
     // The journal and watchlist are extras: the chart still shows if they can't be read.
-    let (daily, chart, logged, watchlist) =
-        tokio::join!(daily, chart, store.read::<Vec<Logged>>("journal"), store.read::<Vec<Watched>>("watchlist"));
+    let (daily, chart, logged, watchlist) = tokio::join!(
+        daily,
+        chart,
+        app.store.read::<Vec<Logged>>("journal"),
+        app.store.read::<Vec<Watched>>("watchlist")
+    );
     let daily = daily?;
     let chart = chart?.unwrap_or_else(|| daily.clone());
     let price_usd = chart.candles.last().ok_or(AssetError::Empty)?.c;

@@ -11,21 +11,26 @@ use tower::ServiceExt;
 
 const SECRET: &str = "a-made-up-secret-for-these-tests-only";
 
-async fn ask(path: &str, auth: Option<&str>) -> (StatusCode, String, bool) {
+fn app() -> App {
     let key = Key::parse("CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=").expect("key");
-    let app = App {
+    App {
         prices: Prices::new().expect("client"),
         store: Store::new(Place::Folder("/nonexistent".into()), key).expect("client"),
         net: Net::new().expect("client"),
         about: About::default(),
         wallets: Default::default(),
+        telegram_token: None,
+        telegram_owner: Default::default(),
         secret: SECRET.into(),
-    };
+    }
+}
+
+async fn ask(path: &str, auth: Option<&str>) -> (StatusCode, String, bool) {
     let mut req = Request::get(path);
     if let Some(a) = auth {
         req = req.header("authorization", a);
     }
-    let res = router(app).oneshot(req.body(Body::empty()).expect("request")).await.expect("answer");
+    let res = router(app()).oneshot(req.body(Body::empty()).expect("request")).await.expect("answer");
     let private = res.headers().get("cache-control").is_some_and(|v| v == "private, no-store");
     let status = res.status();
     let body = to_bytes(res.into_body(), 10_000).await.expect("body");
@@ -50,6 +55,8 @@ async fn strangers_cannot_tell_real_addresses_from_made_up_ones() {
             "/api/desk/news",
             "/api/desk/crypto",
             "/api/desk/bot",
+            "/api/desk/would-alert",
+            "/api/jobs/alerts",
             "/nothing",
         ] {
             assert_eq!(ask(path, auth).await, (StatusCode::NOT_FOUND, "Not Found".into(), true), "{path} {auth:?}");
@@ -77,6 +84,22 @@ async fn refreshing_needs_the_secret_and_a_post() {
     let auth = format!("Bearer {SECRET}");
     assert_eq!(ask("/api/desk/refresh", Some(&auth)).await.0, StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(ask("/api/desk/refresh", None).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn jobs_need_the_secret_and_do_not_start_without_telegram_and_saving() {
+    let auth = format!("Bearer {SECRET}");
+    let wrong = format!("Bearer {SECRET}x");
+    for (name, auth, want) in [
+        ("alerts", &wrong, StatusCode::NOT_FOUND),
+        ("orders", &auth, StatusCode::NOT_FOUND),
+        ("alerts", &auth, StatusCode::SERVICE_UNAVAILABLE),
+        ("bot", &auth, StatusCode::SERVICE_UNAVAILABLE),
+    ] {
+        let req = Request::post(format!("/api/jobs/{name}")).header("authorization", auth);
+        let res = router(app()).oneshot(req.body(Body::empty()).expect("request")).await.expect("answer");
+        assert_eq!(res.status(), want, "{name}");
+    }
 }
 
 #[tokio::test]

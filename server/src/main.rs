@@ -27,17 +27,18 @@ async fn main() -> Result<(), Box<dyn Error>> {
         net: Net::new()?,
         about: About {
             ai: setting("ANTHROPIC_API_KEY").is_some(),
-            telegram: setting("TELEGRAM_BOT_TOKEN").is_some()
-                && setting("ALLOWED_TELEGRAM_USER_ID").is_some_and(|id| id.chars().all(|c| c.is_ascii_digit())),
             budget_usd: setting("AI_MONTHLY_BUDGET_USD")
                 .and_then(|v| v.parse().ok())
                 .filter(|v: &f64| v.is_finite() && *v >= 0.0)
                 .unwrap_or(60.0),
         },
         wallets: Default::default(),
+        telegram_token: setting("TELEGRAM_BOT_TOKEN"),
+        telegram_owner: Default::default(),
         secret,
     };
     app.load_settings().await;
+    println!("Saved data: {}", if app.store.check_writable().await { "can be changed" } else { "read only" });
 
     // A host that sets PORT expects us to be reachable. Otherwise stay on this computer.
     let (ip, port) = match setting("PORT") {

@@ -3,6 +3,7 @@ import { isBriefKind } from "@/lib/ai/briefs-shared";
 import { runAlerts } from "@/lib/alerts/run";
 import { runBotAlerts } from "@/lib/alerts/run-bot";
 import { bearerMatches } from "@/lib/bearer";
+import { askRust, rustDoes } from "@/lib/desk/rust-jobs";
 import { rotateKeys, sendBackup } from "@/lib/portfolio/maintenance";
 import { keyFingerprintMatches } from "@/lib/portfolio/secure-store";
 import { telegramConfigured } from "@/lib/telegram/api";
@@ -32,6 +33,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ job: string }>
   }
   if (!telegramConfigured()) return reply({ status: "telegram-not-configured" }, 503);
   try {
+    const done = rustDoes(job) ? await askRust(job) : null;
+    if (done) return reply(done);
     if (job === "alerts") return reply({ status: "ok", alerts: await runAlerts() });
     if (job === "rotate-key") return reply(await rotateKeys());
     if (job === "backup") return reply({ status: await sendBackup() });

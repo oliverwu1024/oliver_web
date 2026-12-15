@@ -5,13 +5,15 @@ use crate::candles::{Market, Prices, clean_symbol};
 use crate::holdings;
 use crate::net::Net;
 use crate::store::Store;
-use crate::{fx, pages};
-use axum::extract::{Request, State, rejection::QueryRejection};
+use crate::telegram::Telegram;
+use crate::{fx, jobs, pages};
+use axum::extract::{Path, Request, State, rejection::QueryRejection};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state, map_response};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{Arc, PoisonError, RwLock};
 use subtle::ConstantTimeEq;
@@ -23,6 +25,9 @@ pub struct App {
     pub about: About,
     /// Filled by `load_settings`.
     pub wallets: RwLock<Arc<holdings::Settings>>,
+    pub telegram_token: Option<String>,
+    /// The only Telegram account it writes to. Filled by `load_settings`.
+    pub telegram_owner: RwLock<Option<String>>,
     /// What a caller must present. Signing in with GitHub moves here in a later step.
     pub secret: String,
 }
@@ -37,6 +42,17 @@ impl App {
         self.wallets.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
+    /// None until both the bot's token and the owner's id are known.
+    pub fn telegram(&self) -> Option<Telegram> {
+        let owner = self.telegram_owner.read().unwrap_or_else(PoisonError::into_inner).clone();
+        let mut telegram = Telegram::new(self.net.http.clone(), self.telegram_token.clone()?, owner?)?;
+        // For trying things out: a pretend Telegram, on this computer and nowhere else.
+        if let Some(host) = setting("TELEGRAM_TEST_HOST").filter(|h| h.starts_with("http://127.0.0.1:")) {
+            telegram.host = host;
+        }
+        Some(telegram)
+    }
+
     /// Wallets and price sources: from the environment, or else as the website
     /// last shared them through the encrypted storage.
     pub async fn load_settings(&self) {
@@ -46,6 +62,7 @@ impl App {
         });
         let shared = shared.unwrap_or_default();
         let get = |name: &str| setting(name).or_else(|| shared.get(name).cloned());
+        *self.telegram_owner.write().unwrap_or_else(PoisonError::into_inner) = get("ALLOWED_TELEGRAM_USER_ID");
         self.prices.set_twelve_data_key(get("TWELVEDATA_API_KEY"));
         *self.wallets.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(holdings::Settings::read(get));
     }
@@ -55,7 +72,6 @@ impl App {
 #[derive(Default)]
 pub struct About {
     pub ai: bool,
-    pub telegram: bool,
     /// The most Claude may cost in a month.
     pub budget_usd: f64,
 }
@@ -67,7 +83,7 @@ fn not_found() -> Response {
 }
 
 fn problem(status: StatusCode, message: String) -> Response {
-    (status, Json(serde_json::json!({ "error": message }))).into_response()
+    (status, Json(json!({ "error": message }))).into_response()
 }
 
 /// Anyone without the secret gets the same answer as for a wrong address.
@@ -88,7 +104,7 @@ async fn asset_route(State(app): State<Shared>, q: Result<axum::extract::Query<Q
     let Ok(axum::extract::Query(q)) = q else {
         return problem(StatusCode::BAD_REQUEST, AssetError::Request.to_string());
     };
-    match asset(&app.prices, &app.store, &q).await {
+    match asset(&app, &q).await {
         Ok(a) => Json(a).into_response(),
         Err(e @ AssetError::Request) => problem(StatusCode::BAD_REQUEST, e.to_string()),
         Err(e) => problem(StatusCode::BAD_GATEWAY, e.to_string()),
@@ -199,6 +215,35 @@ async fn briefs(State(app): State<Shared>, axum::extract::Query(q): axum::extrac
     }
 }
 
+/// The alerts that are true right now, sent before or not. Only for comparing with the site.
+async fn would_alert(State(app): State<Shared>) -> Response {
+    answer(jobs::would_alert(&app, jiff::Timestamp::now().as_millisecond()).await)
+}
+
+/// Replies with a status only, never with portfolio data.
+async fn job(State(app): State<Shared>, Path(name): Path<String>) -> Response {
+    let reply = |code: StatusCode, body: serde_json::Value| (code, Json(body)).into_response();
+    if !["alerts", "bot"].contains(&name.as_str()) {
+        return not_found();
+    }
+    // A job that can't save what it sent would send it again next time, so it doesn't start.
+    if app.telegram().is_none() || !(app.store.writable() || app.store.check_writable().await) {
+        return reply(StatusCode::SERVICE_UNAVAILABLE, json!({ "status": "not-ready" }));
+    }
+    let now = jiff::Timestamp::now().as_millisecond();
+    let done = match name.as_str() {
+        "alerts" => jobs::run_alerts(&app, now).await.map(|n| json!({ "status": "ok", "alerts": n })),
+        _ => jobs::run_bot(&app, now).await.map(|n| json!({ "status": if n > 0 { "sent" } else { "idle" } })),
+    };
+    match done {
+        Ok(body) => reply(StatusCode::OK, body),
+        Err(e) => {
+            eprintln!("[job:{name}] {e}");
+            reply(StatusCode::INTERNAL_SERVER_ERROR, json!({ "status": "error" }))
+        }
+    }
+}
+
 pub fn router(app: App) -> Router {
     let app = Arc::new(app);
     Router::new()
@@ -215,6 +260,8 @@ pub fn router(app: App) -> Router {
         .route("/api/desk/crypto", get(crypto))
         .route("/api/desk/bot", get(bot))
         .route("/api/desk/briefs", get(briefs))
+        .route("/api/desk/would-alert", get(would_alert))
+        .route("/api/jobs/{name}", axum::routing::post(job))
         .fallback(|| async { not_found() })
         .layer(from_fn_with_state(app.clone(), owner_only))
         .route("/health", get(|| async { "ok" }))

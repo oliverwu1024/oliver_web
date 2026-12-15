@@ -4,7 +4,7 @@ use crate::asset::Dip;
 use crate::candles::Market;
 use crate::daily::{daily, daily_all};
 use crate::fx::{Display, display, usd_rates};
-use crate::holdings::{Holding, Point, Range, older_copies, portfolio};
+use crate::holdings::{Holding, Point, Range, older_copies};
 use crate::insights::{self, Insights, Position, Unscored};
 use crate::journal::{Buy, Cost, cost_basis};
 use crate::names::{name_of, popular};
@@ -116,7 +116,7 @@ pub async fn journal(app: &App, currency: &str) -> Result<Journal, StoreError> {
             assets.push((market, b.symbol.clone()));
         }
     }
-    let found = daily_all(&app.prices, &app.store, &assets).await;
+    let found = daily_all(app, &assets).await;
     let prices = assets
         .iter()
         .zip(found)
@@ -128,7 +128,7 @@ pub async fn journal(app: &App, currency: &str) -> Result<Journal, StoreError> {
 
 pub async fn alert_settings(app: &App) -> Result<Value, StoreError> {
     let saved = app.store.read::<Value>("alerts").await?.unwrap_or(Value::Null);
-    Ok(json!({ "settings": alerts::clean(&saved), "telegram": app.about.telegram }))
+    Ok(json!({ "settings": alerts::clean(&saved), "telegram": app.telegram().is_some() }))
 }
 
 #[derive(Serialize)]
@@ -246,7 +246,7 @@ pub async fn markets(app: &App) -> Result<Markets, StoreError> {
     let (watched, coins, stocks) =
         tokio::join!(app.store.read::<Vec<Watched>>("watchlist"), coin_moves(app), stock_moves(app));
     let watching = join_all(watched?.unwrap_or_default().into_iter().map(|Watched { market, symbol }| async move {
-        let found = daily(&app.prices, &app.store, market, &symbol).await.ok();
+        let found = daily(app, market, &symbol).await.ok();
         let dip = found.as_ref().and_then(|h| radar(&h.candles));
         Watching {
             name: name_of(market, &symbol, &symbol),
@@ -294,9 +294,7 @@ pub struct Crypto {
 
 /// Every wallet and DeFi holding, in the currency shown.
 pub async fn crypto(app: &App, currency: &str, range: Range) -> Crypto {
-    let wallets = app.wallets();
-    let saved = insights::saved_wallets(app).await;
-    let (p, shown) = tokio::join!(portfolio(&app.net, &wallets, &saved, range, true), display(&app.net, currency));
+    let (p, shown) = tokio::join!(insights::read_wallets(app, range, true), display(&app.net, currency));
     let k = shown.per_usd;
     let mut notices = Vec::new();
     if p.demo {
@@ -344,12 +342,10 @@ pub async fn bot(app: &App, currency: &str) -> Result<BotPage, hyperliquid::BotE
 }
 
 pub async fn overview(app: &App, currency: &str) -> Overview {
-    let wallets = app.wallets();
     const DAY_MS: i64 = 86_400_000;
-    let saved = insights::saved_wallets(app).await;
     let waiting = async { app.store.read::<Vec<Waiting>>("scheduled-orders").await.ok().flatten().unwrap_or_default() };
     let (crypto, bank, shown, snapshots, brokerage, waiting) = tokio::join!(
-        portfolio(&app.net, &wallets, &saved, Range::Day, false),
+        insights::read_wallets(app, Range::Day, false),
         bank(app),
         display(&app.net, currency),
         insights::snapshots(app),

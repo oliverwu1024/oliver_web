@@ -3,7 +3,7 @@
 
 use crate::indicators::{adx, atr, bollinger, closes, fibonacci, last, rsi, sma, supports};
 use crate::market::{Candle, WEEK, WEEK_OFFSET, aggregate};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -34,7 +34,7 @@ impl Label {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Flag {
     Downtrend,

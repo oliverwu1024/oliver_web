@@ -5,9 +5,10 @@
 //! Stablecoins and bank accounts are one cash position. Debt is reported, not
 //! taken off.
 
+use crate::alerts::{Loan, loans};
 use crate::candles::{History, Market};
 use crate::daily::daily_all;
-use crate::holdings::{BOT, Kind, Portfolio, Range, Saved, portfolio};
+use crate::holdings::{BOT, Copy, Kind, Portfolio, Range, Saved, portfolio};
 use crate::market::Candle;
 use crate::names::{chart_symbol, is_stablecoin};
 use crate::radar::{Radar, radar};
@@ -159,6 +160,10 @@ pub struct Insights {
     pub vs_peak_pct: Option<f64>,
     pub failing: Vec<String>,
     pub demo: bool,
+    pub loans: Vec<Loan>,
+    /// Each stablecoin worth holding count of, with the price the wallet source gave.
+    pub stables: Vec<(String, Option<f64>)>,
+    pub sign_in_expires: Option<i64>,
 }
 
 /// Holdings sorted out, and what to fetch prices for.
@@ -172,6 +177,8 @@ pub struct Plan {
     assets: Vec<(Market, String)>,
     cash_usd: f64,
     debt_usd: f64,
+    /// Symbol, value and price.
+    stables: Vec<(String, f64, Option<f64>)>,
 }
 
 impl Plan {
@@ -181,11 +188,20 @@ impl Plan {
         let mut wallet_price = HashMap::new();
         let mut unscored: HashSet<String> = HashSet::new(); // options, bonds and the bot: counted, not scored
         let (mut stables, mut debt_usd) = (0.0, 0.0);
+        let mut coins: Vec<(String, f64, Option<f64>)> = Vec::new();
         for h in &inputs.crypto.holdings {
             if h.kind == Kind::Loan || h.value < 0.0 {
                 debt_usd += h.value.min(0.0);
             } else if is_stablecoin(&h.symbol) {
                 stables += h.value;
+                let symbol = h.symbol.to_uppercase();
+                match coins.iter_mut().find(|(s, ..)| *s == symbol) {
+                    Some((_, v, p)) => {
+                        *v += h.value;
+                        *p = p.or(h.price);
+                    }
+                    None => coins.push((symbol, h.value, h.price)),
+                }
             } else if h.symbol == BOT {
                 value.retain(|(k, _)| k != BOT);
                 value.push((BOT.to_owned(), h.value));
@@ -247,7 +263,7 @@ impl Plan {
                 None => assets.push((Market::Stock, w.symbol.clone())),
             }
         }
-        Self { inputs, value, names, wallet_price, stocks, assets, cash_usd, debt_usd }
+        Self { inputs, value, names, wallet_price, stocks, assets, cash_usd, debt_usd, stables: coins }
     }
 
     fn ticker<'a>(&'a self, key: &'a str) -> &'a str {
@@ -346,6 +362,9 @@ impl Plan {
             vs_peak_pct: totals.last().filter(|_| peak != 0.0).map(|t| (t - peak) / peak * 100.0),
             failing: failed.chain(schwab).collect(),
             demo: self.inputs.crypto.demo,
+            loans: loans(&self.inputs.crypto.holdings),
+            stables: self.stables.into_iter().filter(|(_, v, _)| *v >= MIN_USD).map(|(s, _, p)| (s, p)).collect(),
+            sign_in_expires: self.inputs.brokerage.sign_in_expires,
             targets: self.inputs.targets.into_iter().collect(),
             cash_usd: self.cash_usd,
             debt_usd: self.debt_usd,
@@ -353,8 +372,33 @@ impl Plan {
     }
 }
 
+/// Everything in every wallet, now. What was read is saved for the next time a source
+/// refuses to answer, and so that nobody has to ask again soon.
+pub async fn read_wallets(app: &App, range: Range, history: bool) -> Portfolio {
+    let saved = saved_wallets(app).await;
+    let (found, fresh) = portfolio(&app.net, &app.wallets(), &saved, range, history, app.store.writable()).await;
+    if app.store.writable() {
+        tokio::join!(merge(app, "wallets-last", fresh.wallets), merge(app, "wallets-defi", fresh.defi));
+    }
+    found
+}
+
+/// Only a convenience: if saving fails, the numbers are still right.
+async fn merge(app: &App, name: &str, new: HashMap<String, Copy>) {
+    if new.is_empty() {
+        return;
+    }
+    // Unreadable isn't the same as empty: replacing it could lose the other wallets.
+    let Ok(all) = app.store.read::<HashMap<String, Copy>>(name).await else { return };
+    let mut all = all.unwrap_or_default();
+    all.extend(new);
+    if let Err(e) = app.store.write(name, &all).await {
+        eprintln!("[{name}] {e}");
+    }
+}
+
 /// Earlier copies of the wallets, for when a source refuses to answer.
-pub async fn saved_wallets(app: &App) -> Saved {
+async fn saved_wallets(app: &App) -> Saved {
     let read = |name| app.store.read(name);
     let (copies, defi, whole) =
         tokio::join!(read("wallets-last"), read("wallets-defi"), app.store.read("holdings-cache"));
@@ -374,7 +418,17 @@ async fn wallets(app: &App, max_age_ms: i64) -> Portfolio {
             return p;
         }
     }
-    portfolio(&app.net, &app.wallets(), &saved_wallets(app).await, Range::Day, false).await
+    let fresh = read_wallets(app, Range::Day, false).await;
+    // Never keep placeholders or an incomplete set of wallets.
+    let complete = !fresh.demo && fresh.sources.iter().all(|s| s.ok && (s.from.is_none() || s.part.is_some()));
+    if max_age_ms > 0
+        && complete
+        && app.store.writable()
+        && let Err(e) = app.store.write("holdings-cache", &fresh).await
+    {
+        eprintln!("[holdings-cache] {e}");
+    }
+    fresh
 }
 
 pub async fn load(app: &App, max_age_ms: i64) -> Insights {
@@ -388,7 +442,7 @@ pub async fn load(app: &App, max_age_ms: i64) -> Insights {
         brokerage(&app.net.http, &app.store),
     );
     let plan = Plan::new(Inputs { crypto, cash_usd: bank.total_usd, targets, snapshots, watchlist, brokerage });
-    let found = daily_all(&app.prices, &app.store, &plan.wanted()).await;
+    let found = daily_all(app, &plan.wanted()).await;
     let found = found.into_iter().map(|f| f.map_err(|e| e.to_string())).collect();
     plan.finish(found, jiff::Timestamp::now().as_millisecond())
 }

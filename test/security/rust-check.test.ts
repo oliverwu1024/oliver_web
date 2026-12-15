@@ -7,7 +7,7 @@ vi.mock("next/server", async (real) => ({ ...(await real<object>()), connection:
 vi.mock("next/cache", () => ({ revalidateTag: () => {} }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "AUD" }) }) }));
 vi.mock("@/lib/portfolio/access", () => ({ isOwner: () => isOwner() }));
-for (const name of ["alerts", "asset", "bot", "briefs", "cash", "crypto", "ideas", "journal", "markets", "news", "overview", "radar"]) {
+for (const name of ["alerts", "asset", "bot", "briefs", "cash", "crypto", "ideas", "journal", "markets", "news", "overview", "radar", "would-alert"]) {
   vi.doMock(`@/app/api/desk/${name}/route`, () => ({ GET: async () => Response.json({ net: 123456.78, name: "My Secret Bank", prices: { "crypto:BTC": 1 }, stories: [], same: 1 }) }));
 }
 const { GET } = await import("@/app/api/desk/check/route");
@@ -25,7 +25,7 @@ beforeEach(() => {
 
 it("says where answers differ without ever showing an amount, a name or the secret", async () => {
   const text = await (await GET(compare)).text();
-  expect(JSON.parse(text).summary).toBe("1 of 13 match");
+  expect(JSON.parse(text).summary).toBe("1 of 14 match");
   expect(text).toContain("net: 10.0% apart");
   expect(text).toContain("prices: number here, missing in Rust");
   expect(text).not.toMatch(/123456|111111|Bank|BTC"?:|made-up-secret/);
@@ -47,11 +47,12 @@ it("strangers can't use it, and the secret is only sent over https", async () =>
 it("passes on wallet and price settings only, and no other key", async () => {
   const { shareSettings, SHARED } = await import("@/lib/desk/server-settings");
   for (const n of SHARED) vi.stubEnv(n, "");
+  vi.stubEnv("ALLOWED_TELEGRAM_USER_ID", "");
   for (const n of ["SCHWAB_CLIENT_SECRET", "TELEGRAM_BOT_TOKEN", "ANTHROPIC_API_KEY", "AUTH_SECRET", "AUTH_GITHUB_SECRET", "DATA_ENCRYPTION_KEY", "JOBS_SECRET"]) vi.stubEnv(n, "private");
   vi.stubEnv("EVM_WALLETS", " Main:0xabc ");
   await shareSettings();
   expect(docs.get("server-settings")).toEqual({ EVM_WALLETS: "Main:0xabc" });
-  expect(SHARED.join()).not.toMatch(/SCHWAB|TELEGRAM|ANTHROPIC|AUTH|ENCRYPTION|JOBS|DESK/);
+  expect(SHARED.join()).not.toMatch(/SCHWAB|TOKEN|ANTHROPIC|AUTH|ENCRYPTION|JOBS|DESK/);
 });
 
 it("one stuck question doesn't hold up the others", async () => {
@@ -61,7 +62,7 @@ it("one stuck question doesn't hold up the others", async () => {
   await vi.advanceTimersByTimeAsync(60_000);
   const { answers } = (await (await page).json()) as { answers: { question: string; result: string }[] };
   vi.useRealTimers();
-  expect(answers).toHaveLength(13);
+  expect(answers).toHaveLength(14);
   expect(answers.filter((a) => a.result === "Rust didn't answer").map((a) => a.question)).toEqual(["cash"]);
 });
 

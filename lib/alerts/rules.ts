@@ -178,8 +178,8 @@ export function evaluateAlerts(
       `schwab:${gone ? "expired" : "soon"}`,
       gone ? 3 * DAY : 2 * DAY,
       gone
-        ? "🔑 Your Schwab login has expired, so stock positions are frozen. Sign in again from the Orders page."
-        : "🔑 Your Schwab login runs out within a day (Schwab limits it to 7 days). Sign in again from the Orders page.",
+        ? "🔑 Your Schwab login has expired, so stock positions are frozen. Sign in again from the Stocks page."
+        : "🔑 Your Schwab login runs out within a day (Schwab limits it to 7 days). Sign in again from the Stocks page.",
     );
   }
   const { month, usd, budget } = input.spend;

@@ -3,7 +3,7 @@
 
 use crate::holdings::Wallet;
 use crate::net::{Net, NetError};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -96,14 +96,14 @@ pub fn parse_performance(body: &Value) -> Result<Periods, BotError> {
     Ok(Periods { day: period("day")?, week: period("week")?, month: period("month")?, all_time: period("allTime")? })
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Side {
     Long,
     Short,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Position {
     pub coin: String,

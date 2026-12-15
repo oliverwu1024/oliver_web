@@ -1,10 +1,16 @@
-//! Reads the saved private documents: from Upstash in production, or from the
-//! same local folder the website uses on a developer's computer. Everything
-//! there is encrypted. This part can't write.
+//! The saved private documents: in Upstash in production, or in the same local
+//! folder the website uses on a developer's computer. Everything is encrypted
+//! before it leaves here. Whether anything can be saved depends on the Upstash
+//! token: with a read-only one this program can't change a thing.
 
 use crate::boxes::{BoxError, Key};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 pub enum Place {
@@ -16,6 +22,9 @@ pub struct Store {
     place: Place,
     key: Key,
     http: reqwest::Client,
+    writable: AtomicBool,
+    /// Stands in for Upstash's one-time keys when working from a folder.
+    claimed: Mutex<HashSet<String>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -36,7 +45,7 @@ impl Store {
             .timeout(Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
-        Ok(Self { place, key, http })
+        Ok(Self { place, key, http, writable: AtomicBool::new(false), claimed: Mutex::default() })
     }
 
     /// A document, or None if it was never saved.
@@ -46,31 +55,84 @@ impl Store {
         serde_json::from_str(&plain).map(Some).map_err(|_| StoreError::Shape)
     }
 
-    async fn sealed(&self, name: &str) -> Result<Option<String>, StoreError> {
-        let fine = name.starts_with(|c: char| c.is_ascii_lowercase())
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
-        if !fine {
-            return Err(StoreError::Name);
+    /// Finds out whether saving works, by saving something harmless that disappears again.
+    pub async fn check_writable(&self) -> bool {
+        let works = match &self.place {
+            Place::Folder(dir) => dir.is_dir(),
+            Place::Upstash { .. } => {
+                self.command(&json!(["SET", "portfolio:once:write-check", 1, "EX", 60])).await.is_ok()
+            }
+        };
+        self.writable.store(works, Ordering::Relaxed);
+        works
+    }
+
+    /// What `check_writable` last found.
+    pub fn writable(&self) -> bool {
+        self.writable.load(Ordering::Relaxed)
+    }
+
+    /// Replaces a document.
+    pub async fn write<T: Serialize>(&self, name: &str, value: &T) -> Result<(), StoreError> {
+        let name = fine(name)?;
+        let plain = serde_json::to_string(value).map_err(|_| StoreError::Shape)?;
+        let sealed = self.key.seal(&plain)?;
+        match &self.place {
+            Place::Folder(dir) => {
+                tokio::fs::write(dir.join(format!("{name}.json")), sealed).await.map_err(|_| StoreError::Unreachable)
+            }
+            Place::Upstash { .. } => {
+                self.command(&json!(["SET", format!("portfolio:{name}:v1"), sealed])).await.map(|_| ())
+            }
         }
+    }
+
+    /// True for the first caller with this key, here or on the website, and false for everyone after.
+    pub async fn claim_once(&self, key: &str, seconds: u32) -> Result<bool, StoreError> {
+        match &self.place {
+            Place::Folder(_) => Ok(self.claimed.lock().unwrap_or_else(PoisonError::into_inner).insert(key.to_owned())),
+            Place::Upstash { .. } => {
+                let reply =
+                    self.command(&json!(["SET", format!("portfolio:once:{key}"), 1, "NX", "EX", seconds])).await?;
+                Ok(reply == "OK")
+            }
+        }
+    }
+
+    /// One Redis command. An error never includes the address or the token.
+    async fn command(&self, command: &Value) -> Result<Value, StoreError> {
+        let Place::Upstash { url, token } = &self.place else { return Err(StoreError::Unreachable) };
+        let reply = self.http.post(url).bearer_auth(token).json(command).send().await;
+        let reply = reply.and_then(reqwest::Response::error_for_status).map_err(|_| StoreError::Unreachable)?;
+        let mut body: Value = reply.json().await.map_err(|_| StoreError::Unreachable)?;
+        if body.get("error").is_some() {
+            return Err(StoreError::Unreachable);
+        }
+        body.get_mut("result").map(Value::take).ok_or(StoreError::Unreachable)
+    }
+
+    async fn sealed(&self, name: &str) -> Result<Option<String>, StoreError> {
+        let name = fine(name)?;
         match &self.place {
             Place::Folder(dir) => match tokio::fs::read_to_string(dir.join(format!("{name}.json"))).await {
                 Ok(s) => Ok(Some(s)),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
                 Err(_) => Err(StoreError::Unreachable),
             },
-            Place::Upstash { url, token } => {
-                #[derive(serde::Deserialize)]
-                struct Reply {
-                    result: Option<String>,
-                }
-                let request = self.http.post(url).bearer_auth(token).json(&["GET", &format!("portfolio:{name}:v1")]);
-                let reply = request.send().await.and_then(reqwest::Response::error_for_status);
-                let reply: Reply =
-                    reply.map_err(|_| StoreError::Unreachable)?.json().await.map_err(|_| StoreError::Unreachable)?;
-                Ok(reply.result)
-            }
+            Place::Upstash { .. } => match self.command(&json!(["GET", format!("portfolio:{name}:v1")])).await? {
+                Value::Null => Ok(None),
+                Value::String(s) => Ok(Some(s)),
+                _ => Err(StoreError::Shape),
+            },
         }
     }
+}
+
+/// Anything that could leave the folder, or our part of the storage, is refused.
+fn fine(name: &str) -> Result<&str, StoreError> {
+    let ok = name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+    if ok { Ok(name) } else { Err(StoreError::Name) }
 }
 
 #[cfg(test)]
@@ -91,7 +153,16 @@ mod tests {
         assert!(matches!(store.read::<String>("numbers").await, Err(StoreError::Shape)));
         for bad in ["../numbers", "/etc/passwd", "", "A", "a/b"] {
             assert!(matches!(store.read::<Vec<u8>>(bad).await, Err(StoreError::Name)), "{bad}");
+            assert!(matches!(store.write(bad, &1).await, Err(StoreError::Name)), "{bad}");
         }
+        assert!(!store.writable() && store.check_writable().await && store.writable());
+        store.write("numbers", &[3]).await.expect("saved");
+        assert_eq!(store.read::<Vec<u8>>("numbers").await.expect("read"), Some(vec![3]));
+        assert!(!std::fs::read_to_string(dir.join("numbers.json")).expect("file").contains("[3]"));
+        assert_eq!(
+            (store.claim_once("a", 9).await.ok(), store.claim_once("a", 9).await.ok()),
+            (Some(true), Some(false))
+        );
         std::fs::remove_dir_all(dir).expect("cleaned up");
     }
 }

@@ -2,6 +2,7 @@ import { revalidateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { align, differences, ROOM } from "@/lib/desk/compare";
 import { respond } from "@/lib/desk/respond";
+import { rustServer } from "@/lib/desk/rust-server";
 import { shareSettings } from "@/lib/desk/server-settings";
 import type { DeskNewsPage } from "@/lib/desk/types";
 import { DISPLAY_COOKIE } from "@/lib/portfolio/fx";
@@ -18,13 +19,14 @@ import { GET as markets } from "../markets/route";
 import { GET as news } from "../news/route";
 import { GET as overview } from "../overview/route";
 import { GET as radar } from "../radar/route";
+import { GET as wouldAlert } from "../would-alert/route";
 
 export const maxDuration = 60;
 
 type Ask = (req: Request) => Promise<Response>;
 const QUESTIONS: [string, Ask][] = [
   ["overview", overview], ["crypto?range=1m", crypto], ["radar", radar], ["ideas", ideas], ["cash", cash], ["journal", journal], ["markets", markets],
-  ["bot", bot], ["briefs", briefs], ["alerts", alerts], ["news?all=1", news], ["asset?market=crypto&symbol=BTC", asset], ["asset?market=stock&symbol=VOO", asset],
+  ["bot", bot], ["briefs", briefs], ["alerts", alerts], ["would-alert", wouldAlert], ["news?all=1", news], ["asset?market=crypto&symbol=BTC", asset], ["asset?market=stock&symbol=VOO", asset],
 ];
 /** What the Rust server isn't told yet, and the time of asking. */
 const SKIP = /^(ai|telegram|spend\.budget|updatedAt|holdings\.\d+\.id|candles\.\d+\.v)$/;
@@ -36,15 +38,6 @@ const AT_ONCE = 3;
 /** Vercel stops the whole page after 60 seconds, so no question may hold up the rest. */
 const EACH_MS = 20_000;
 const ALL_MS = 50_000;
-
-function server(): { url: string; secret: string } {
-  const url = process.env.DESK_SERVER_URL?.trim().replace(/\/+$/, "");
-  const secret = process.env.DESK_SERVER_SECRET?.trim();
-  if (!url || !secret) throw new Error("Set DESK_SERVER_URL and DESK_SERVER_SECRET first, then redeploy");
-  const local = process.env.NODE_ENV === "development" && url.startsWith("http://localhost:");
-  if (!local && !/^https:\/\/[a-z0-9.-]+$/i.test(url)) throw new Error("DESK_SERVER_URL must be https:// and the host name, nothing else");
-  return { url, secret };
-}
 
 /** Says that a wallet failed without naming it. */
 function unloaded(body: unknown, side: string): string | null {
@@ -113,7 +106,7 @@ async function check(question: string, ask: Ask, rust: { url: string; secret: st
 /** Asks this site and the Rust server the same questions about the real holdings. */
 export const GET = (req: Request) =>
   respond(async () => {
-    const rust = server();
+    const rust = rustServer();
     const currency = (await cookies()).get(DISPLAY_COOKIE)?.value.replace(/[^A-Za-z]/g, "") ?? "";
     if (!new URL(req.url).searchParams.has("compare")) {
       // Both start from new prices, so a difference isn't just one side remembering older ones. Comparing
