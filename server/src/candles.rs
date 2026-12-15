@@ -6,7 +6,7 @@ use futures_util::future::join_all;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, OnceCell};
 
@@ -93,18 +93,22 @@ type Cache = HashMap<(String, Interval), (Instant, Answer)>;
 /// Fetches and remembers price history. Two requests for the same thing share one fetch.
 pub struct Prices {
     http: reqwest::Client,
-    twelve_data_key: Option<String>,
+    twelve_data_key: RwLock<Option<String>>,
     cache: Mutex<Cache>,
 }
 
 impl Prices {
-    pub fn new(twelve_data_key: Option<String>) -> Result<Self, reqwest::Error> {
+    pub fn new() -> Result<Self, reqwest::Error> {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
             .user_agent("portfolio-dashboard")
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
-        Ok(Self { http, twelve_data_key, cache: Mutex::new(Cache::new()) })
+        Ok(Self { http, twelve_data_key: RwLock::default(), cache: Mutex::new(Cache::new()) })
+    }
+
+    pub fn set_twelve_data_key(&self, key: Option<String>) {
+        *self.twelve_data_key.write().unwrap_or_else(PoisonError::into_inner) = key;
     }
 
     /// Forget every price, so the next ones are new.
@@ -258,7 +262,8 @@ impl Prices {
             message: Option<String>,
             values: Option<Vec<Row>>,
         }
-        let Some(key) = &self.twelve_data_key else {
+        let key = self.twelve_data_key.read().unwrap_or_else(PoisonError::into_inner).clone();
+        let Some(key) = key else {
             return Err(fail("Stock charts need TWELVEDATA_API_KEY"));
         };
         let size = match interval {

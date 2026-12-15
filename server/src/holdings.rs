@@ -138,6 +138,20 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// `get` finds a setting by the name it has on the website.
+    pub fn read(get: impl Fn(&str) -> Option<String>) -> Self {
+        let wallets = |name| parse_wallets(&get(name).unwrap_or_default());
+        Self {
+            zerion_key: get("ZERION_API_KEY"),
+            coingecko_key: get("COINGECKO_API_KEY"),
+            solana_rpc: get("SOLANA_RPC_URL"),
+            evm: wallets("EVM_WALLETS"),
+            solana: wallets("SOLANA_WALLETS"),
+            bitcoin: wallets("BTC_XPUB"),
+            bot_label: get("HYPERLIQUID_WALLET"),
+        }
+    }
+
     pub fn bot(&self) -> Option<&Wallet> {
         let want = self.bot_label.as_deref().unwrap_or("tradebot").to_lowercase();
         let hex =

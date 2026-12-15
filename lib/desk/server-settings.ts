@@ -1,0 +1,17 @@
+import "server-only";
+import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
+
+/**
+ * Settings the Rust server needs and the owner can't copy by hand, because
+ * Vercel never shows a sensitive value again. They travel through our own
+ * encrypted storage. Only what reads wallets and prices: never the keys for
+ * Schwab, Telegram, Claude, sign-in or the encryption itself.
+ */
+export const SHARED = ["ZERION_API_KEY", "COINGECKO_API_KEY", "TWELVEDATA_API_KEY", "SOLANA_RPC_URL", "EVM_WALLETS", "SOLANA_WALLETS", "BTC_XPUB", "HYPERLIQUID_WALLET"] as const;
+const DOC = "server-settings";
+
+export async function shareSettings(): Promise<void> {
+  const now = Object.fromEntries(SHARED.flatMap((name) => (process.env[name]?.trim() ? [[name, process.env[name]!.trim()]] : [])));
+  const saved = await readEncrypted<Record<string, string>>(DOC).catch(() => null);
+  if (JSON.stringify(saved) !== JSON.stringify(now)) await writeEncrypted(DOC, now);
+}

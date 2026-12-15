@@ -38,8 +38,9 @@ A second service from this repo with root directory `/server`. `Dockerfile` and 
 | `DATA_ENCRYPTION_KEY` | same as on Vercel |
 | `UPSTASH_REDIS_REST_URL` | from the Upstash console |
 | `UPSTASH_REDIS_REST_TOKEN` | the **read-only** token from the Upstash console |
-| `ZERION_API_KEY`, `EVM_WALLETS`, `SOLANA_WALLETS`, `BTC_XPUB` | same as on Vercel |
-| `COINGECKO_API_KEY`, `SOLANA_RPC_URL`, `TWELVEDATA_API_KEY`, `HYPERLIQUID_WALLET` | same as on Vercel, where they're set |
+
+Wallets and price sources (`lib/desk/server-settings.ts` has the list) don't have to be copied: opening the check page
+makes the site share them through the encrypted storage. A variable set here wins over a shared one.
 
 It isn't given the Schwab, Telegram, Claude or GitHub keys, because this part doesn't use them. Vercel needs
 `DESK_SERVER_URL` and `DESK_SERVER_SECRET`. Then `/api/desk/check`, opened while signed in, compares the two on the
