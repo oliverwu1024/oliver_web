@@ -1,6 +1,7 @@
 import { CASH_KEY, drift } from "@/lib/analysis/allocation";
 import type { InsightsData } from "@/lib/analysis/load";
 import { FLAG_TEXT, LABEL_TEXT } from "@/lib/analysis/radar";
+import { buyCostUsd, costBasis, sinceBuyPct, assetId, type Buy } from "@/lib/journal/journal";
 import type { Snapshot } from "@/lib/portfolio/snapshot-shared";
 
 /**
@@ -40,7 +41,9 @@ export interface AiContext {
   defiLoans: { protocol: string; debtUsd: number; collateralUsd: number; loanToCollateralPct: number | null }[];
   radar: {
     asset: string;
+    market: string;
     held: boolean;
+    onWatchlist: boolean;
     priceUsd: number;
     dipScore: number;
     zone: string;
@@ -52,6 +55,10 @@ export interface AiContext {
     suggestedBuyLevels: { priceUsd: number; belowNowPct: number; basis: string }[];
     warnings: string[];
   }[];
+  journal: {
+    averageCosts: { asset: string; quantity: number; avgCostUsd: number; costUsd: number; pnlPct: number | null }[];
+    recentBuys: { date: string; asset: string; costUsd: number; priceUsd: number; sinceBuyPct: number | null; thesis: string }[];
+  };
   risk: {
     volatility1yPct: number | null;
     maxDrawdown1yPct: number | null;
@@ -64,7 +71,18 @@ export interface AiContext {
   notes: string[];
 }
 
-export function shapeContext(d: InsightsData, snapshots: Snapshot[], now = new Date()): AiContext {
+/** The buy journal and the latest price of each asset in it. */
+export interface JournalData {
+  buys: Buy[];
+  prices: Record<string, number>;
+}
+
+export function shapeContext(
+  d: InsightsData,
+  snapshots: Snapshot[],
+  now = new Date(),
+  journal: JournalData = { buys: [], prices: {} },
+): AiContext {
   const t = now.getTime();
   const rows = drift(d.positions, d.targets);
   return {
@@ -96,7 +114,9 @@ export function shapeContext(d: InsightsData, snapshots: Snapshot[], now = new D
     })),
     radar: d.radar.map((x) => ({
       asset: x.key,
+      market: x.market,
       held: x.held,
+      onWatchlist: x.watched,
       priceUsd: r(x.price, x.price < 1 ? 6 : 2)!,
       dipScore: Math.round(x.score),
       zone: LABEL_TEXT[x.label],
@@ -112,6 +132,23 @@ export function shapeContext(d: InsightsData, snapshots: Snapshot[], now = new D
       })),
       warnings: x.flags.map((f) => FLAG_TEXT[f]),
     })),
+    journal: {
+      averageCosts: costBasis(journal.buys, journal.prices).map((x) => ({
+        asset: x.symbol,
+        quantity: r(x.qty, 6)!,
+        avgCostUsd: r(x.avgUsd, x.avgUsd < 1 ? 6 : 2)!,
+        costUsd: r(x.costUsd, 0)!,
+        pnlPct: r(x.pnlPct, 1),
+      })),
+      recentBuys: journal.buys.slice(0, 15).map((b) => ({
+        date: b.date,
+        asset: b.symbol,
+        costUsd: r(buyCostUsd(b), 0)!,
+        priceUsd: r(b.price * b.usdRate, b.price * b.usdRate < 1 ? 6 : 2)!,
+        sinceBuyPct: r(sinceBuyPct(b, journal.prices[assetId(b.market, b.symbol)]), 1),
+        thesis: b.thesis.slice(0, 300),
+      })),
+    },
     risk: {
       volatility1yPct: r(d.risk.volatilityPct, 1),
       maxDrawdown1yPct: r(d.risk.maxDrawdownPct, 1),
@@ -123,7 +160,8 @@ export function shapeContext(d: InsightsData, snapshots: Snapshot[], now = new D
     },
     notes: [
       "Dip score 0–100: higher = more stretched to the downside = better moment to add. It is a timing aid, not a forecast.",
-      "Stocks are not connected yet (Schwab pending); the portfolio is crypto + cash.",
+      "Stock holdings are not connected yet (Schwab pending), so the portfolio is crypto + cash. Stocks in the radar are on the watchlist.",
+      "The journal holds only the buys the investor logged, so it may not cover everything they own.",
       ...d.radarErrors.map((e) => `No radar for ${e.key}: ${e.message}`),
     ],
   };

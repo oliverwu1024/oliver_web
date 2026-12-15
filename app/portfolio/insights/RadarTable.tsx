@@ -42,15 +42,15 @@ export default function RadarTable({ rows, errors }: { rows: RadarRow[]; errors:
               {rows.map((r) => {
                 const style = LABEL_STYLE[r.label];
                 return (
-                  <tr key={r.key} className="align-top hover:bg-surface-2/30">
+                  <tr key={`${r.market}:${r.key}`} className="align-top hover:bg-surface-2/30">
                     <td className="px-6 py-3">
-                      <Link href={`/portfolio/markets/crypto/${encodeURIComponent(r.key)}`} className="flex items-center gap-3 group">
+                      <Link href={`/portfolio/markets/${r.market}/${encodeURIComponent(r.key)}`} className="flex items-center gap-3 group">
                         <TokenIcon src={r.iconUrl} symbol={r.key} />
                         <div>
                           <div className="font-semibold group-hover:text-accent">{r.key}</div>
                           <div className="text-xs text-muted tabular-nums">
                             {fmtPrice(r.price)}
-                            {!r.held && <span className="ml-1.5 px-1.5 rounded bg-foreground/5">target</span>}
+                            {!r.held && <span className="ml-1.5 px-1.5 rounded bg-foreground/5">{r.watched ? "watching" : "target"}</span>}
                           </div>
                         </div>
                       </Link>

@@ -13,7 +13,7 @@ vi.mock("@/lib/portfolio/secure-store", () => ({
   writeEncrypted: async (k: string, v: unknown) => void docs.set(k, structuredClone(v)),
 }));
 vi.mock("@/lib/analysis/load", () => ({ loadInsights: async () => insights }));
-vi.mock("@/lib/portfolio/snapshots", () => ({ loadSnapshots: async () => [] }));
+vi.mock("@/lib/portfolio/snapshots", () => ({ loadSnapshots: async () => [], melbourneDate: () => "2026-12-15" }));
 vi.mock("@/lib/ai/chat", () => ({ MAX_QUESTION: 2000, ask: (...a: unknown[]) => ask(...a) }));
 vi.mock("@/lib/ai/briefs", () => ({
   generateBrief: (...a: unknown[]) => generateBrief(...a),
@@ -117,6 +117,26 @@ describe("only the owner gets answers", () => {
     expect(messages()[0].text).toContain("BTC");
     expect(messages()[2].text).toContain("$1,000.00");
     expect(ask).not.toHaveBeenCalled();
+  });
+});
+
+describe("journal commands", () => {
+  const say = (t: string) => telegram.POST(post("/api/telegram/handle", update(t)));
+
+  it("logs a buy with its reason, and nothing when it is incomplete", async () => {
+    await say("/bought 0.01 BTC");
+    await say("/bought crypto lots BTC 45000");
+    expect(docs.get("journal")).toBeUndefined();
+    await say("/bought crypto 0.01 BTC 45,000 oversold and cheap");
+    expect(docs.get("journal")).toMatchObject([{ symbol: "BTC", qty: 0.01, price: 45000, date: "2026-12-15", thesis: "oversold and cheap" }]);
+    expect(messages().at(-1)!.text).toContain("$450.00");
+  });
+
+  it("watches and unwatches", async () => {
+    await say("/watch stock NVDA");
+    expect(docs.get("watchlist")).toMatchObject([{ market: "stock", symbol: "NVDA" }]);
+    await say("/unwatch nvda");
+    expect(docs.get("watchlist")).toEqual([]);
   });
 });
 

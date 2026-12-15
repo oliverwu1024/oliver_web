@@ -46,16 +46,24 @@ export function storageBackend(): Backend | null {
 const NOT_CONFIGURED =
   "Storage not configured (connect Upstash Redis to this project's Production environment)";
 
-/** `name` is a fixed identifier like "cash" — never user input. */
+/**
+ * `name` is a fixed identifier like "cash", or one ending in a validated
+ * ticker. Anything that could leave the .data directory is refused.
+ */
+function safeName(name: string) {
+  if (!/^[a-z][A-Za-z0-9.\-]*$/.test(name)) throw new Error("Invalid document name");
+  return name;
+}
+
 function localFile(name: string) {
-  return path.join(process.cwd(), ".data", `${name}.json`);
+  return path.join(process.cwd(), ".data", `${safeName(name)}.json`);
 }
 
 export async function readEncrypted<T>(name: string): Promise<T | null> {
   const backend = storageBackend();
   let blob: string | null = null;
   if (backend === "redis") {
-    blob = (await getRedis()!.get<string>(`portfolio:${name}:v1`)) ?? null;
+    blob = (await getRedis()!.get<string>(`portfolio:${safeName(name)}:v1`)) ?? null;
   } else if (backend === "file") {
     try {
       blob = await fs.readFile(localFile(name), "utf8");
@@ -72,7 +80,7 @@ export async function writeEncrypted(name: string, value: unknown): Promise<void
   const blob = encrypt(JSON.stringify(value));
   const backend = storageBackend();
   if (backend === "redis") {
-    await getRedis()!.set(`portfolio:${name}:v1`, blob);
+    await getRedis()!.set(`portfolio:${safeName(name)}:v1`, blob);
   } else if (backend === "file") {
     await fs.mkdir(path.dirname(localFile(name)), { recursive: true });
     await fs.writeFile(localFile(name), blob, { mode: 0o600 });

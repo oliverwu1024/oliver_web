@@ -34,9 +34,9 @@ export function SettingsForm({ s }: { s: AlertSettings }) {
     // The key remounts the form with the saved (cleaned) values after each save.
     <form key={JSON.stringify({ ...s, levels: 0 })} action={action}>
       <div className="divide-y divide-foreground/5">
-        <Toggle name="buyZone" on={s.buyZone} title="Strong buy zone">When an asset you hold or target first reaches a dip score of 70.</Toggle>
+        <Toggle name="buyZone" on={s.buyZone} title="Strong buy zone">When an asset you hold, target or watch first reaches a dip score of 70.</Toggle>
         <Toggle name="bigDip" on={s.bigDip} title="Big dip">
-          BTC or ETH down <Num name="majorsDipPct" value={s.majorsDipPct} label="BTC and ETH drop, %" />% in 7 days, anything else{" "}
+          BTC, ETH or a stock down <Num name="majorsDipPct" value={s.majorsDipPct} label="BTC, ETH and stocks drop, %" />% in 7 days, other coins{" "}
           <Num name="othersDipPct" value={s.othersDipPct} label="Other assets drop, %" />%
         </Toggle>
         <Toggle name="loan" on={s.loan} title="DeFi loan">

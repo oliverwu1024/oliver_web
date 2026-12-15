@@ -47,14 +47,14 @@ export const BRIEF_META: Record<BriefKind, BriefMeta> = {
     task: "brief-weekly",
     webSearches: 5,
     focus:
-      "A review of the past week and a plan for the next: portfolio performance against target allocation, the week's most important market events, the top 2–3 buy candidates for the coming week with levels and reasoning, and key dates ahead.",
+      "A review of the past week and a plan for the next: portfolio performance against target allocation, the week's most important market events, the top 2–3 buy candidates for the coming week with levels and reasoning, and key dates ahead. If buys were logged in the journal this week, review them honestly against their stated reason.",
   },
   monthly: {
     label: "Monthly report",
     task: "brief-monthly",
     webSearches: 5,
     focus:
-      "A deeper monthly report: performance and risk over the month, allocation vs target and whether the targets still make sense, the state of each major holding's thesis, the macro backdrop, and a plan for the next month's buys.",
+      "A deeper monthly report: performance and risk over the month, allocation vs target and whether the targets still make sense, the state of each major holding's thesis (use the reasons in the buy journal where there are any: what held up, what didn't, and what the pattern says about the investor's timing), the macro backdrop, and a plan for the next month's buys.",
   },
 };
 

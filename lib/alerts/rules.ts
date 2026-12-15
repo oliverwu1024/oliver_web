@@ -99,22 +99,23 @@ export function evaluateAlerts(
   };
 
   for (const r of input.insights.radar) {
-    const was = state.inZone[r.key] ?? false;
+    const id = r.market === "stock" ? `stock:${r.key}` : r.key; // a coin and a stock can share a ticker
+    const was = state.inZone[id] ?? false;
     const is = was ? r.score >= ZONE_LEAVE : r.score >= ZONE_ENTER;
-    state.inZone[r.key] = is;
+    state.inZone[id] = is;
     if (settings.buyZone && is && !was) {
       const level = r.levels[0];
       fire(
-        `zone:${r.key}`,
+        `zone:${id}`,
         3 * DAY,
         `🎯 **${r.key} entered the strong buy zone** (score ${Math.round(r.score)}) at ${fmtPrice(r.price)}` +
           (level ? `\nNext buy level ${fmtPrice(level.price)} (${fmtPct(level.distancePct, true)})` : "") +
           (r.flags.length ? `\n⚠️ ${r.flags.map((f) => FLAG_TEXT[f]).join("; ")}` : ""),
       );
     }
-    const limit = MAJORS.has(r.key) ? settings.majorsDipPct : settings.othersDipPct;
+    const limit = r.market === "stock" || MAJORS.has(r.key) ? settings.majorsDipPct : settings.othersDipPct;
     if (settings.bigDip && r.change7dPct != null && r.change7dPct <= -limit) {
-      fire(`dip:${r.key}`, 7 * DAY, `📉 **${r.key} is down ${fmtPct(-r.change7dPct)} in 7 days**, now ${fmtPrice(r.price)}`);
+      fire(`dip:${id}`, 7 * DAY, `📉 **${r.key} is down ${fmtPct(-r.change7dPct)} in 7 ${r.market === "stock" ? "trading days" : "days"}**, now ${fmtPrice(r.price)}`);
     }
   }
 
