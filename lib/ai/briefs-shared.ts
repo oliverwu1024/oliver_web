@@ -18,28 +18,28 @@ export const BRIEF_META: Record<BriefKind, BriefMeta> = {
   "us-close": {
     label: "US close",
     task: "brief-daily",
-    webSearches: 3,
+    webSearches: 4,
     focus:
-      "Written just after the US stock market closes (morning in Melbourne). Cover: how US stock markets closed and why, the biggest company and sector moves, what it means for this portfolio, any change in buy zones, and what to watch in Asia today. Give crypto a short section.",
+      "Written just after the US stock market closes (morning in Melbourne). Cover: how US stock markets closed and why, the biggest company and sector moves, what it means for this portfolio, any change in buy zones, and what to watch in Asia today.",
   },
   asia: {
     label: "Asia session",
     task: "brief-daily",
-    webSearches: 3,
+    webSearches: 4,
     focus:
-      "Written during the Asian session. Cover: Nikkei, Hang Seng and ASX moves and what drives them, US futures, crypto moves in brief, and whether any held or targeted asset is in or near a buy zone now.",
+      "Written during the Asian session. Cover: Nikkei, Hang Seng and ASX moves and what drives them, US futures, crypto moves, and whether any held or targeted asset is in or near a buy zone now.",
   },
   "us-pre": {
     label: "US pre-market",
     task: "brief-daily",
-    webSearches: 3,
+    webSearches: 4,
     focus:
-      "Written an hour before the US market opens. Cover: US futures, today's economic calendar, notable earnings and pre-market stock moves, a line or two on crypto, and which assets are worth considering at the open, with price levels.",
+      "Written an hour before the US market opens. Cover: US futures, today's economic calendar, notable earnings and pre-market stock moves, crypto, and which assets are worth considering at the open, with price levels.",
   },
   weekend: {
     label: "Weekend crypto",
     task: "brief-daily",
-    webSearches: 3,
+    webSearches: 4,
     focus: "Stock markets are closed. A short crypto-only brief: key moves, notable news, and buy-zone status.",
   },
   preview: {
@@ -89,14 +89,8 @@ export const TELEGRAM_MARK = "=== TELEGRAM ===";
 const money = (v: number) => `${v < 0 ? "-" : ""}$${Math.abs(Math.round(v)).toLocaleString("en-US")}`;
 const pct = (v: number | null) => (v == null ? "n/a" : `${v > 0 ? "+" : ""}${v}%`);
 
-/**
- * How much of the news should be about stocks, 0–1. Follows the investor's own
- * split, but keeps at least a quarter for each side on weekdays.
- */
-export function stockShareFor(kind: BriefKind, mix: AiContext["investedMix"]): number {
-  if (kind === "weekend") return 0.15; // markets are shut; keep room for big weekend news
-  return mix ? Math.min(0.75, Math.max(0.25, mix.stocksPct / 100)) : 0.5;
-}
+/** How much of the news should be about stocks, 0–1: half on weekdays. Markets are shut at weekends, so only big stock news then. */
+export const stockShareFor = (kind: BriefKind) => (kind === "weekend" ? 0.15 : 0.5);
 
 /** Split the model's reply into title, site markdown and Telegram text. */
 export function splitBriefText(text: string, fallbackTitle: string): Pick<Brief, "title" | "body" | "telegram"> {
@@ -167,10 +161,12 @@ Numbers:
 - For market news and prices outside that JSON (indices, macro data, company news), use web search and the supplied headlines, and only state what a source supports.
 - If a source conflicts with the JSON on a held asset's price, trust the JSON.
 
-Balance:
-- investedMix says how the money is split between stocks and crypto. Give each side space to match, and lead with the larger one. The weekend brief is the exception: it is about crypto.
-- Judge what matters by money, not by how many assets there are. A holding under about 2% of the portfolio gets a mention only if something unusual happened to it or it is a real buying opportunity. Don't walk through small coins one by one.
-- The supplied headlines may lean either way. Don't let the number of stories decide the emphasis.
+Balance (every brief except the weekend one, which is about crypto):
+- Give stocks and crypto equal space, each under its own "## " heading, whatever the balances are.
+- Stocks: the overall market first, then the investor's own stocks and ETFs (stockPositions and watched stocks in the radar). Cover the biggest movers and any with real news, each with the reason. Group the quiet ones in one line so nothing they own is forgotten. For an ETF, talk about what it holds.
+- Crypto: one line each on BTC, ETH, SOL, AVAX and HYPE (price, move, and what matters about it), then general crypto news. Other coins only if something unusual happened.
+- The supplied headlines don't cover every asset. Use a web search for what is missing, AVAX and HYPE in particular.
+- The Telegram version covers both halves too.
 
 Judgement:
 - Be specific and take a view: say which asset looks most worth adding to and why, or say plainly that nothing stands out and waiting is fine. Waiting is a normal answer.
@@ -181,6 +177,6 @@ Output format, exactly:
 1. First line: "# " followed by a specific title for this brief (no date).
 2. The full brief in simple markdown: "## " section headings, "- " bullets, **bold**, and [links](https://...) only. No tables, images, HTML or code blocks.
 3. A line containing only ${TELEGRAM_MARK}
-4. A plain-text Telegram version: no markdown, at most 900 characters, 3–6 short lines leading with what matters most, starting with one fitting emoji.
+4. A plain-text Telegram version: no markdown, at most 1100 characters, 4–8 short lines leading with what matters most, starting with one fitting emoji.
 
 Do not write anything before the title or after the Telegram version.`;

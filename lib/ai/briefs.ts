@@ -86,7 +86,7 @@ export async function generateBrief(
     const assets = ctx.radar.map((r) => ({ market: r.market, symbol: r.asset, name: r.name }));
     const news = headlinesForAi(
       await getNews(assets, kind === "weekly" || kind === "monthly" || kind === "preview" ? 24 * 7 : 36),
-      stockShareFor(kind, ctx.investedMix),
+      stockShareFor(kind),
     );
     brief = { ...base, kind, mode: "ai", ...(await writeWithClaude(kind, ctx, news)) };
   } catch (e) {

@@ -47,13 +47,15 @@ export interface InsightsData {
   netWorthVsPeakPct: number | null;
   sourcesFailing: string[];
   /** Brokerage positions; null while Schwab isn't connected. */
-  stocks: { symbol: string; qty: number; avgUsd: number | null; valueUsd: number }[] | null;
+  stocks: { symbol: string; name: string; qty: number; avgUsd: number | null; valueUsd: number; dayChangeUsd: number | null }[] | null;
   /** When the Schwab login runs out, ms. */
   schwabExpires: number | null;
   demo: boolean;
 }
 
 const MIN_VALUE_USD = 10;
+/** Always scored, reported in briefs and covered in news, however little of them is held. */
+export const CORE_COINS = ["BTC", "ETH", "SOL", "AVAX", "HYPE"];
 
 /** Run `fn` over items with at most `limit` in flight (Coinbase allows ~10 req/s; each asset is 4 requests). */
 async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
@@ -137,7 +139,7 @@ export async function loadInsights(opts: { maxAgeMs?: number } = {}): Promise<In
 
   const watched = new Set(watchlist.map((w) => `${w.market}:${w.symbol}`));
   const assets: { market: Market; key: string }[] = [
-    ...new Set([...scored, ...watchlist.filter((w) => w.market === "crypto").map((w) => w.symbol)]),
+    ...new Set([...scored, ...CORE_COINS, ...watchlist.filter((w) => w.market === "crypto").map((w) => w.symbol)]),
   ].map((key) => ({ market: stockKeys.has(key) ? "stock" : "crypto", key }));
   const heldStocks = new Set(stockKeys.values());
   for (const w of watchlist) {
@@ -187,7 +189,7 @@ export async function loadInsights(opts: { maxAgeMs?: number } = {}): Promise<In
       iconUrl: info?.iconUrl,
       valueUsd: v,
       held: v >= MIN_VALUE_USD,
-      watched: watched.has(`${market}:${symbol}`),
+      watched: watched.has(`${market}:${symbol}`) || (market === "crypto" && CORE_COINS.includes(symbol)),
     });
   });
   rows.sort((a, b) => b.score - a.score);
@@ -223,7 +225,7 @@ export async function loadInsights(opts: { maxAgeMs?: number } = {}): Promise<In
       ...crypto.sources.filter((s) => !s.ok).map((s) => s.label),
       ...(brokerageStale(brokerage) ? ["Schwab"] : []),
     ],
-    stocks: brokerage.data?.positions.map(({ symbol, qty, avgUsd, valueUsd }) => ({ symbol, qty, avgUsd, valueUsd })) ?? null,
+    stocks: brokerage.data?.positions.map(({ symbol, name, qty, avgUsd, valueUsd, dayChangeUsd }) => ({ symbol, name, qty, avgUsd, valueUsd, dayChangeUsd })) ?? null,
     schwabExpires: brokerage.signInExpires,
     demo: crypto.demo,
   };

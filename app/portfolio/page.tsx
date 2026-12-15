@@ -6,6 +6,7 @@ import { connection } from "next/server";
 import { isOwner } from "@/lib/portfolio/access";
 import { loadInsights } from "@/lib/analysis/load";
 import { assetsOf, getNews } from "@/lib/news/load";
+import { fairShare } from "@/lib/news/rss";
 import { getBrokerage } from "@/lib/schwab/brokerage";
 import { getPortfolio } from "@/lib/portfolio";
 import { getCash } from "@/lib/portfolio/cash";
@@ -50,7 +51,7 @@ async function YourNews() {
   const now = new Date().getTime();
   const { radar } = await loadInsights();
   const news = await getNews(assetsOf(radar));
-  return <NewsCard title="News on your assets" href="/portfolio/news" now={now} items={news.filter((n) => n.assets.length).slice(0, 5)} />;
+  return <NewsCard title="News on your assets" href="/portfolio/news" now={now} items={fairShare(news, 6)} />;
 }
 
 export default async function OverviewPage() {

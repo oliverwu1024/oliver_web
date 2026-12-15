@@ -17,6 +17,7 @@ import { technicals } from "@/lib/market/technicals";
 import { normalizeSymbol, type Market } from "@/lib/market/types";
 import { fmtMoney, fmtPct, fmtPrice } from "@/lib/portfolio/format";
 import { assetsOf, getNews } from "@/lib/news/load";
+import { fairShare } from "@/lib/news/rss";
 import { melbourneDate } from "@/lib/portfolio/snapshots";
 import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
 import { isOpenOrder, ORDER_TYPE_LABEL } from "@/lib/schwab/order";
@@ -106,7 +107,7 @@ async function newsText(args: string[]): Promise<string> {
     if (!symbol) return `I couldn't find ${args[0].toUpperCase()}.`;
     assets = [{ market: found.market, symbol }];
   } else assets = assetsOf((await loadInsights({ maxAgeMs: MAX_AGE })).radar);
-  const items = (await getNews(assets, args.length ? 24 * 7 : 72)).filter((n) => n.assets.length).slice(0, 8);
+  const items = fairShare(await getNews(assets, args.length ? 24 * 7 : 72), 10);
   if (!items.length) return "No recent headlines.";
   return items
     .map((n) => `- [${n.title.replace(/[[\]]/g, "")}](${n.url.replace(/\(/g, "%28").replace(/\)/g, "%29")}) (${n.source}${args.length ? "" : `, ${n.assets.join(", ")}`})`)
