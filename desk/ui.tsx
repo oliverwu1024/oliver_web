@@ -81,3 +81,14 @@ export function Ask({ what, label, yes, run }: { what: string; label: string; ye
     </span>
   );
 }
+
+/** Where an answer came from. */
+export function Sources({ from }: { from?: { title: string; url: string }[] }) {
+  if (!from?.length) return null;
+  return (
+    <div className="dk-sources">
+      Sources
+      <ul>{from.map((s) => <li key={s.url}><a href={s.url} target="_blank" rel="noopener noreferrer nofollow">{s.title}</a></li>)}</ul>
+    </div>
+  );
+}

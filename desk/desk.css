@@ -128,7 +128,6 @@ th[aria-sort="descending"] .dk-sort { color: var(--foreground) !important; text-
 .dk-moment { display: flex; align-items: baseline; gap: 12px; }
 .dk-moment .dk-score { font-size: 56px; }
 .dk-meter { height: 4px; background: var(--dk-line); }
-.dk-meter > div { height: 4px; background: var(--level); }
 .dk-facts { display: flex; flex-direction: column; gap: 6px; }
 .dk-facts > div { display: flex; justify-content: space-between; gap: 12px; }
 .dk-facts dt, .dk-held dt { color: var(--muted); }
@@ -170,6 +169,57 @@ th[aria-sort="descending"] .dk-sort { color: var(--foreground) !important; text-
 .dk-numbers :is(td, th):first-child { text-align: left; }
 .dk-numbers th small { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 
+.dk-row { display: flex; gap: 8px; }
+.dk-row > input { flex: 1; }
+.dk-left { justify-content: flex-start; text-align: left; align-self: flex-start; }
+.dk-option.dk-left { align-self: stretch; }
+.dk-talk { display: flex; flex-direction: column; gap: 14px; }
+.dk-measure { max-width: 78ch; }
+.dk-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.dk-inline input { width: 130px; }
+.dk-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 36px 56px; }
+.dk-scores tbody :is(td, th) { padding: 0 16px 0 0; }
+.dk-scores tbody th { padding-left: 12px; }
+.dk-scores tbody td:last-child { padding-right: 12px; }
+.dk-scores tbody tr:hover { background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
+.dk-scores tr[aria-selected="true"] { background: var(--surface-2) !important; }
+.dk-scores th button { width: 100%; min-height: 58px; padding: 0; text-align: left; background: none; border: 0; }
+.dk-scores thead th:first-child { padding-left: 12px; }
+.dk-scores :is(td, th):nth-child(2) { text-align: left; }
+.dk-gauge { display: flex; align-items: center; gap: 12px; min-width: 190px; }
+.dk-gauge .dk-score { font-size: 22px; min-width: 30px; }
+.dk-gauge > :last-child { flex: 1; }
+.dk-gauge .dk-meter, .dk-gauge .dk-meter > span { display: block; }
+.dk-meter > * { height: 4px; background: var(--level); }
+.dk-accent > * { background: var(--accent); }
+.dk-plain-ink { color: var(--foreground); }
+.dk-target { display: flex; align-items: center; gap: 8px; }
+.dk-target > input:first-child { flex: 1; }
+.dk-target > input:nth-child(2) { width: 76px; text-align: right; }
+.dk-target > span:last-of-type { width: 88px; text-align: right; }
+.dk-target > button { width: 40px; height: 44px; background: none; border: 0; font-size: 18px; color: var(--muted); }
+.dk-plain { border-top: 0; padding-top: 0 !important; }
+.dk-plain small { display: block; font-size: 13px; }
+.dk-swing { display: grid; grid-template-columns: 76px 1fr 46px 84px; align-items: center; gap: 12px; }
+.dk-swing i { display: block; height: 10px; background: var(--accent); }
+.dk-swing > :nth-last-child(-n + 2) { text-align: right; }
+.dk-matrix { border-collapse: separate; border-spacing: 2px; }
+.dk-matrix th { font-weight: 400; color: var(--muted); padding: 2px 8px 2px 0; text-align: left; }
+.dk-matrix thead th { text-align: center; padding: 2px 4px; }
+.dk-matrix tbody td { min-width: 50px; height: 40px; text-align: center; }
+.desk .dk-side-title { font-size: 15px; font-weight: 400; letter-spacing: 0; color: var(--muted); padding: 0 24px 12px; }
+.dk-brief { display: flex; flex-direction: column; gap: 2px; padding: 13px 24px; color: var(--foreground) !important; text-decoration: none !important; }
+.dk-brief:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
+.dk-brief[aria-current] { background: var(--surface-2); }
+.dk-read { max-width: 70ch; display: flex; flex-direction: column; gap: 16px; }
+.dk-read h1 { font-size: clamp(28px, 3vw, 38px); font-weight: 500; letter-spacing: -.025em; line-height: 1.2; }
+.dk-read > div { font-size: 17px; line-height: 1.65; }
+.dk-read h3 { font-size: 21px; font-weight: 500; letter-spacing: -.02em; padding-top: 14px; }
+.dk-read strong { font-weight: 600; }
+.dk-read :is(ul, ol), .dk-talk :is(ul, ol) { padding-left: 20px; list-style: revert; }
+.dk-sources { border-top: 1px solid var(--dk-line); padding-top: 12px; font-size: 14px !important; color: var(--muted); }
+.desk .dk-sources ul { list-style: none; padding: 0; }
+
 @media (max-width: 1240px) {
   .dk-body:not(.dk-two) { grid-template-columns: 310px minmax(0, 1fr); }
   .dk-body:not(.dk-two) { grid-template-rows: auto auto 1fr; }
@@ -187,6 +237,8 @@ th[aria-sort="descending"] .dk-sort { color: var(--foreground) !important; text-
   .dk-body > .dk-aside { order: 2; padding: 0 20px 48px; }
   .dk-body > .dk-order { padding: 28px 20px 48px; }
   .dk-line { height: 180px; }
+  .dk-scores :is(td, th):nth-child(n + 3) { display: none; }
+  .dk-gauge { min-width: 150px; }
   .dk-chart { min-height: 420px; }
 }
 @media (prefers-reduced-motion: reduce) { .dk-late { animation-duration: 0s; } }

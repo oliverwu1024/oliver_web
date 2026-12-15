@@ -1,4 +1,5 @@
-import { FLAG_TEXT, LABEL_TEXT, radar } from "@/lib/analysis/radar";
+import { radar } from "@/lib/analysis/radar";
+import { toDip } from "@/lib/desk/dip";
 import { respond } from "@/lib/desk/respond";
 import type { DeskAsset } from "@/lib/desk/types";
 import { costBasis } from "@/lib/journal/journal";
@@ -41,16 +42,7 @@ export const GET = (req: Request) =>
       market, symbol, range, interval, source, from, candles,
       priceUsd: price,
       rangePct: shown.length ? (price / shown[0].o - 1) * 100 : null,
-      dip: r && {
-        score: r.score,
-        zone: LABEL_TEXT[r.label],
-        notes: r.flags.map((f) => FLAG_TEXT[f]),
-        rsiDaily: r.rsiDaily,
-        rsiWeekly: r.rsiWeekly,
-        vs200Pct: r.vsSma200Pct,
-        fromHighPct: r.drawdown1yPct,
-        levels: r.levels.map((l) => ({ priceUsd: l.price, awayPct: l.distancePct, why: l.sources.join(", ") })),
-      },
+      dip: r && toDip(r),
       journal: cost ? { qty: cost.qty, avgUsd: cost.avgUsd, buys: mine.map((b) => Date.parse(b.date) / 1000) } : null,
       watched: isWatched(watchlist, market, symbol),
     } satisfies DeskAsset;

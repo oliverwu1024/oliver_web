@@ -3,6 +3,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import PriceChart, { type ChartLine, type ChartMarker } from "@/app/portfolio/_components/PriceChart";
 import type { DeskAsset, DeskRow } from "@/lib/desk/types";
+import { nameOf } from "@/lib/desk/names";
 import { CHART_RANGE_LABEL, CHART_RANGES, INTERVAL_LABEL, INTERVALS, isChartRange, isInterval, RANGE_INTERVAL, type Market } from "@/lib/market/types";
 import { fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { go, href, refresh, send, useData, useQuery } from "../store";
@@ -81,6 +82,7 @@ export default function AssetView({ market, symbol, row, currency, coming, news,
   const query = new URLSearchParams({ market, symbol, range, ...(bars !== RANGE_INTERVAL[range] ? { bars } : {}) });
   const asset = useData<DeskAsset>(`asset?${query}`);
 
+  const name = nameOf(market, symbol, row?.name ?? symbol);
   // Schwab knows the real average; for crypto, the journal is the only record of what was paid.
   const a = asset.data;
   const avgUsd = row?.avgUsd ?? a?.journal?.avgUsd ?? null;
@@ -91,7 +93,7 @@ export default function AssetView({ market, symbol, row, currency, coming, news,
       <main className="dk-main">
         <Go to="/desk" className="dk-back">Back to everything</Go>
         <div>
-          <h1 className="dk-label">{row?.name && row.name !== symbol ? `${row.name}, ${symbol}` : symbol}</h1>
+          <h1 className="dk-label">{name !== symbol ? `${name}, ${symbol}` : symbol}</h1>
           <div className="dk-figure">{a ? fmtPrice(a.priceUsd) : " "}</div>
           {a && <p className="dk-lead">{priceSentence(a, row?.movePct)}</p>}
         </div>

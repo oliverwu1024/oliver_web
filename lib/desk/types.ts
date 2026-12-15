@@ -1,3 +1,6 @@
+import type { Brief } from "@/lib/ai/briefs-shared";
+import type { AllocationPosition, Targets } from "@/lib/analysis/allocation";
+import type { RiskReport } from "@/lib/analysis/risk";
 import type { PositionRow } from "@/app/portfolio/stocks/PositionsTable";
 import type { OrderRecord } from "@/lib/schwab/order";
 import type { Scheduled } from "@/lib/schwab/scheduled-store";
@@ -156,4 +159,43 @@ export interface DeskStocks {
     marketOpen: boolean;
     times: { label: string; t: number; /** Melbourne wall clock, as a date-time field wants it. */ stamp: string }[];
   };
+}
+
+export interface DeskScore extends DeskDip {
+  market: Market;
+  symbol: string;
+  name: string;
+  priceUsd: number;
+  held: boolean;
+  watched: boolean;
+}
+
+export interface DeskRadar {
+  currency: string;
+  perUsd: number;
+  scores: DeskScore[];
+  /** Assets that couldn't be scored, and why. */
+  unscored: { key: string; message: string }[];
+  positions: AllocationPosition[];
+  targets: Targets;
+  risk: RiskReport;
+  totalUsd: number;
+  cashUsd: number;
+  debtUsd: number;
+  /** Net worth against its highest saved day, %. */
+  vsPeakPct: number | null;
+  hasBot: boolean;
+  notices: string[];
+  /** Whether Claude is connected. */
+  ai: boolean;
+}
+
+export type DeskBriefLine = Pick<Brief, "id" | "kind" | "createdAt" | "title">;
+
+export interface DeskBriefs {
+  list: DeskBriefLine[];
+  latest: Brief | null;
+  spend: { usd: number; budget: number; calls: number };
+  next: DeskEvent[];
+  ai: boolean;
 }
