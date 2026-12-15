@@ -37,6 +37,8 @@ export interface SourceStatus {
   message?: string;
   /** Set when the source failed and this is an earlier copy: when that was taken, ms. */
   from?: number;
+  /** Set when only the DeFi positions are from `from`, and the rest is current. */
+  part?: "defi";
 }
 
 export interface Portfolio {

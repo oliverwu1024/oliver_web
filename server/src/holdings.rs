@@ -93,6 +93,9 @@ pub struct Source {
     /// Set when the source failed and this is an earlier copy: when that was taken, in unix milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<i64>,
+    /// "defi" when only the DeFi positions are from `from`, and the rest is current.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -171,7 +174,7 @@ fn day_change(value: f64, pct: Option<f64>) -> Option<f64> {
 // --- Zerion: Ethereum and the networks like it ---
 
 const ZERION: &str = "https://api.zerion.io/v1";
-/// The free plan allows about 300 requests a day.
+/// The free plan is limited per second, day and month.
 const ZERION_FRESH: Duration = Duration::from_secs(900);
 
 async fn zerion(net: &Net, key: &str, url: &str) -> Result<Value, String> {
@@ -183,9 +186,7 @@ async fn zerion(net: &Net, key: &str, url: &str) -> Result<Value, String> {
         answer = net.json(url, &headers, ZERION_FRESH).await;
     }
     answer.map_err(|e| match e {
-        NetError::Status(_, 429) => {
-            "Zerion rate limit reached (free plan: ~300 requests/day) — try again later".to_owned()
-        }
+        NetError::Status(_, 429) => "Zerion rate limit reached".to_owned(),
         NetError::Status(_, code) => format!("Zerion responded {code}"),
         other => other.to_string(),
     })
@@ -228,11 +229,29 @@ pub fn zerion_holdings(label: &str, page: &Value) -> Vec<Holding> {
         .collect()
 }
 
+/// `part` is "only_simple" for coins in the wallet, or "only_complex" for what is in DeFi.
+async fn evm_positions(net: &Net, key: &str, w: &Wallet, part: &str) -> Result<Vec<Holding>, String> {
+    let mut found = Vec::new();
+    let mut next = Some(format!(
+        "{ZERION}/wallets/{}/positions/?filter[positions]={part}&filter[trash]=only_non_trash&currency=usd&sort=value",
+        w.address
+    ));
+    for _ in 0..10 {
+        // Our key goes along with each request, so never follow a link to somewhere else.
+        let Some(url) = next.take().filter(|u| u.starts_with(ZERION)) else { break };
+        let page = zerion(net, key, &url).await?;
+        found.extend(zerion_holdings(&w.label, &page));
+        next = text(&page["links"]["next"]);
+    }
+    Ok(found)
+}
+
 async fn evm_wallet(
     net: &Net,
     key: &str,
     w: &Wallet,
     recent: Option<Vec<Holding>>,
+    defi: Option<&Copy>,
     range: Option<Range>,
 ) -> Result<Found, String> {
     // The address becomes part of the path, so only let through what an address looks like.
@@ -242,16 +261,14 @@ async fn evm_wallet(
     let mut found = Found::default();
     let known = recent.is_some();
     found.holdings = recent.unwrap_or_default();
-    let mut next = (!known).then(|| format!(
-        "{ZERION}/wallets/{}/positions/?filter[positions]=no_filter&filter[trash]=only_non_trash&currency=usd&sort=value",
-        w.address
-    ));
-    for _ in 0..10 {
-        // Our key goes along with each request, so never follow a link to somewhere else.
-        let Some(url) = next.take().filter(|u| u.starts_with(ZERION)) else { break };
-        let page = zerion(net, key, &url).await?;
-        found.holdings.extend(zerion_holdings(&w.label, &page));
-        next = text(&page["links"]["next"]);
+    if !known {
+        found.holdings = evm_positions(net, key, w, "only_simple").await?;
+        // DeFi counts against a small monthly allowance, so what the website read a few hours ago will do.
+        found.holdings.extend(match defi {
+            Some(copy) => copy.holdings.clone(),
+            None => evm_positions(net, key, w, "only_complex").await?,
+        });
+        found.defi_from = defi.map(|c| c.at);
     }
     if let Some(range) = range {
         let period = match range {
@@ -400,7 +417,7 @@ async fn solana_wallet(net: &Net, rpc: &str, w: &Wallet) -> Result<Found, String
         })?;
         known.extend(found);
     }
-    Ok(Found { holdings: replies.holdings(&w.label, &known), history: Vec::new() })
+    Ok(Found { holdings: replies.holdings(&w.label, &known), history: Vec::new(), defi_from: None })
 }
 
 // --- Bitcoin ---
@@ -448,7 +465,11 @@ async fn bitcoin_wallets(net: &Net, s: &Settings, range: Option<Range>) -> Resul
         }
     });
     // Close enough: today's balance at each day's price.
-    Ok(Found { holdings: holdings.collect(), history: pairs(&past["prices"], 1.0, balances.iter().sum()) })
+    Ok(Found {
+        holdings: holdings.collect(),
+        history: pairs(&past["prices"], 1.0, balances.iter().sum()),
+        defi_from: None,
+    })
 }
 
 // --- The trading bot's account ---
@@ -476,7 +497,7 @@ async fn bot_account(net: &Net, w: &Wallet) -> Result<Found, String> {
         change24h_abs: Some(s.performance.day.pnl_usd),
         change24h_pct: s.performance.day.return_pct,
     };
-    Ok(Found { holdings: vec![holding], history: Vec::new() })
+    Ok(Found { holdings: vec![holding], history: Vec::new(), defi_from: None })
 }
 
 // --- All of it together ---
@@ -485,6 +506,8 @@ async fn bot_account(net: &Net, w: &Wallet) -> Result<Found, String> {
 struct Found {
     holdings: Vec<Holding>,
     history: Vec<Point>,
+    /// When the DeFi part was read, if the website read it.
+    defi_from: Option<i64>,
 }
 
 /// Adds several lines up on one grid. It starts where every line has begun,
@@ -520,7 +543,19 @@ pub fn add_up(lines: &[Vec<Point>]) -> Vec<Point> {
 pub fn older_copies(p: &Portfolio) -> Vec<String> {
     let say = |s: &Source| {
         let minutes = ((p.updated_at - s.from?) as f64 / 60_000.0).round().max(1.0);
-        let ago = if minutes < 90.0 { format!("{minutes} min") } else { format!("{} hr", (minutes / 60.0).round()) };
+        let ago = if minutes < 90.0 {
+            format!("{minutes} min")
+        } else if minutes < 2880.0 {
+            format!("{} hr", (minutes / 60.0).round())
+        } else {
+            format!("{} days", (minutes / 1440.0).round())
+        };
+        if s.part.is_some() {
+            return Some(format!(
+                "{}'s DeFi positions are from {ago} ago. Coins in the wallet are up to date.",
+                s.label
+            ));
+        }
         Some(format!("{} isn't answering right now, so it shows what was there {ago} ago.", s.label))
     };
     p.sources.iter().filter_map(say).collect()
@@ -537,6 +572,8 @@ pub struct Copy {
 #[derive(Default)]
 pub struct Saved {
     pub copies: HashMap<String, Copy>,
+    /// DeFi positions, read less often, by the wallet's name.
+    pub defi: HashMap<String, Copy>,
     /// The last complete portfolio, from before copies were kept.
     pub whole: Option<Portfolio>,
 }
@@ -552,7 +589,7 @@ impl Saved {
         let whole = self
             .whole
             .as_ref()
-            .filter(|p| !p.demo)
+            .filter(|p| !p.demo && p.sources.iter().all(|s| s.from.is_none()))
             .map(|p| Copy { at: p.updated_at, holdings: p.holdings.iter().filter(mine).cloned().collect() });
         let copies = [self.copies.get(id).cloned(), whole.filter(|c| !c.holdings.is_empty())];
         copies.into_iter().flatten().max_by_key(|c| c.at).filter(|c| now - c.at < max_age_ms)
@@ -560,6 +597,11 @@ impl Saved {
 }
 
 const HOUR_MS: i64 = 3_600_000;
+/// The website reads DeFi this often. Older than this, Zerion must have refused.
+const DEFI_EVERY_MS: i64 = 6 * HOUR_MS;
+const DEFI_GOOD_FOR_MS: i64 = 35 * 24 * HOUR_MS;
+/// Older than this, a wallet counts as missing.
+const GOOD_FOR_MS: i64 = 7 * 24 * HOUR_MS;
 
 /// Everything in every wallet. `range` also asks for its value over time.
 /// A wallet that can't be read is named in `sources`, and the rest still count.
@@ -577,10 +619,11 @@ pub async fn portfolio(net: &Net, s: &Settings, saved: &Saved, range: Range, wit
         for w in zerion_key.iter().flat_map(|_| &s.evm) {
             // The website shares this source's daily limit, so its copy from the last hour will do.
             let recent = saved.copy(&format!("evm:{}", w.label), now, HOUR_MS).map(|c| c.holdings);
+            let defi = saved.defi.get(&w.label).filter(|c| now - c.at < DEFI_GOOD_FOR_MS);
             out.push((
                 "evm",
                 w.label.clone(),
-                evm_wallet(net, zerion_key.unwrap_or_default(), w, recent, history).await,
+                evm_wallet(net, zerion_key.unwrap_or_default(), w, recent, defi, history).await,
             ));
         }
         out
@@ -609,16 +652,21 @@ pub async fn portfolio(net: &Net, s: &Settings, saved: &Saved, range: Range, wit
     let mut sources = Vec::new();
     for (kind, label, found) in evm.into_iter().chain(solana).chain(bitcoin).chain(bot) {
         let mut from = None;
+        let mut part = None;
         let mut missing = false;
         let message = match found {
             Ok(f) => {
                 holdings.extend(f.holdings);
                 lines.push(f.history);
+                if let Some(at) = f.defi_from.filter(|at| now - at >= DEFI_EVERY_MS) {
+                    from = Some(at);
+                    part = Some("defi".to_owned());
+                }
                 None
             }
             Err(e) => {
                 eprintln!("[portfolio] a wallet failed: {e}");
-                match saved.copy(&format!("{kind}:{label}"), now, 24 * HOUR_MS) {
+                match saved.copy(&format!("{kind}:{label}"), now, GOOD_FOR_MS) {
                     Some(copy) => {
                         holdings.extend(copy.holdings);
                         from = Some(copy.at);
@@ -628,7 +676,7 @@ pub async fn portfolio(net: &Net, s: &Settings, saved: &Saved, range: Range, wit
                 Some(e)
             }
         };
-        sources.push(Source { label, ok: !missing, message, from });
+        sources.push(Source { label, ok: !missing, message, from, part });
     }
     Portfolio {
         holdings: tidy(holdings, s.bot().map(|w| w.label.as_str())),
@@ -722,6 +770,7 @@ pub fn demo(range: Range, now: i64) -> Portfolio {
         holdings,
         range,
         sources: vec![Source {
+            part: None,
             label: "Demo data".into(),
             ok: true,
             message: Some("Placeholder values — add API keys to see real holdings".into()),
@@ -741,7 +790,7 @@ mod tests {
         let now = 1_797_330_600_000;
         let all = demo(Range::Day, now - 2 * HOUR_MS);
         let whole = Portfolio { demo: false, ..all.clone() };
-        let saved = Saved { copies: HashMap::new(), whole: Some(whole.clone()) };
+        let saved = Saved { whole: Some(whole.clone()), ..Saved::default() };
         let symbols = |id: &str, age| saved.copy(id, now, age).map(|c| c.holdings.len());
         assert_eq!(symbols("evm:Rabby 1", 3 * HOUR_MS), Some(3));
         assert_eq!(symbols("solana:Rabby 1", 3 * HOUR_MS), None); // the same name on another network
@@ -749,7 +798,7 @@ mod tests {
         assert_eq!(symbols("evm:Rabby 1", HOUR_MS), None); // too old
         // A newer copy wins, and placeholders never count.
         let copy = Copy { at: now - HOUR_MS, holdings: Vec::new() };
-        let newer = Saved { copies: [("evm:Rabby 1".to_owned(), copy)].into(), whole: Some(whole) };
+        let newer = Saved { copies: [("evm:Rabby 1".to_owned(), copy)].into(), whole: Some(whole), ..Saved::default() };
         assert_eq!(newer.copy("evm:Rabby 1", now, 24 * HOUR_MS).map(|c| c.at), Some(now - HOUR_MS));
         assert!(Saved { whole: Some(all), ..Saved::default() }.copy("evm:Rabby 1", now, 24 * HOUR_MS).is_none());
     }

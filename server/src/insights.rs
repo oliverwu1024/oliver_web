@@ -355,8 +355,14 @@ impl Plan {
 
 /// Earlier copies of the wallets, for when a source refuses to answer.
 pub async fn saved_wallets(app: &App) -> Saved {
-    let (copies, whole) = tokio::join!(app.store.read("wallets-last"), app.store.read("holdings-cache"));
-    Saved { copies: copies.ok().flatten().unwrap_or_default(), whole: whole.ok().flatten() }
+    let read = |name| app.store.read(name);
+    let (copies, defi, whole) =
+        tokio::join!(read("wallets-last"), read("wallets-defi"), app.store.read("holdings-cache"));
+    Saved {
+        copies: copies.ok().flatten().unwrap_or_default(),
+        defi: defi.ok().flatten().unwrap_or_default(),
+        whole: whole.ok().flatten(),
+    }
 }
 
 /// The wallets now, or as the website last saved them if that was within `max_age_ms`.

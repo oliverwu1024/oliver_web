@@ -126,6 +126,7 @@ function serve(btc: (address: string) => { final_balance: number; n_tx: number }
     const url = String(input);
     const reply = () => {
       if (url.includes("/charts/")) return { data: { attributes: { points: CHART } } };
+      if (url.includes("only_complex")) return { data: [], links: {} };
       if (url.includes("page=2")) return ZERION[1];
       if (url.includes("zerion")) return ZERION[0];
       if (url.includes("jup.ag")) return SOLANA.jupiter;

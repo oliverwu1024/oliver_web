@@ -6,10 +6,12 @@ import type { Holding, PositionKind, Range, SeriesPoint } from "./types";
 const BASE = "https://api.zerion.io/v1";
 
 /**
- * Zerion's free plan allows ~300 requests/day, so cache responses for 15 min
+ * Zerion's free plan is limited per second, day and month, so cache responses
  * (balances barely move minute to minute) and retry once on rate limiting.
+ * DeFi positions and charts share a quarter of the month's allowance.
  */
-const ZERION_REVALIDATE_SECONDS = 900;
+const COINS_SECONDS = 900;
+const CHART_SECONDS: Record<Range, number> = { "1d": 3600, "1w": 21_600, "1m": 21_600, "3m": 43_200, "1y": 43_200 };
 const RETRY_DELAY_MS = 1500;
 
 const CHART_PERIOD: Record<Range, string> = {
@@ -27,15 +29,21 @@ function headers(key: string): Record<string, string> {
   };
 }
 
-async function zerionGet<T>(url: string, key: string): Promise<T> {
-  const init = cachedFor(ZERION_REVALIDATE_SECONDS, headers(key));
+/** What Zerion says is left, for the server log: it tells which limit was hit. */
+const left = (res: Response) =>
+  ["Second", "Day", "Month"].map((w) => `${w.toLowerCase()} ${res.headers.get(`RateLimit-Org-${w}-Remaining`) ?? "?"}/${res.headers.get(`RateLimit-Org-${w}-Limit`) ?? "?"}`).join(", ");
+
+async function zerionGet<T>(url: string, key: string, seconds: number): Promise<T> {
+  const init = cachedFor(seconds, headers(key));
   let res = await fetch(url, init);
-  if (res.status === 429) {
+  // Asking again only helps against the limit per second.
+  const usedUp = ["Day", "Month"].some((w) => res.headers.get(`RateLimit-Org-${w}-Remaining`) === "0");
+  if (res.status === 429 && !usedUp) {
     await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
     res = await fetch(url, init);
   }
   if (res.status === 429) {
-    throw new Error("Zerion rate limit reached (free plan: ~300 requests/day) — try again later");
+    throw new Error(`Zerion rate limit reached (left: ${left(res)})`);
   }
   if (!res.ok) {
     // Deliberately omit the URL (it contains the wallet address).
@@ -86,14 +94,16 @@ function toKind(t: string | undefined): PositionKind {
 export async function getZerionHoldings(
   wallet: LabeledWallet,
   key: string,
+  /** Coins in the wallet, or what is in DeFi. The second counts against a small monthly allowance: see defi.ts. */
+  part: "only_simple" | "only_complex",
 ): Promise<Holding[]> {
   let url: string | undefined =
     `${BASE}/wallets/${encodeURIComponent(wallet.address)}/positions/` +
-    `?filter[positions]=no_filter&filter[trash]=only_non_trash&currency=usd&sort=value`;
+    `?filter[positions]=${part}&filter[trash]=only_non_trash&currency=usd&sort=value`;
 
   const out: Holding[] = [];
   for (let page = 0; url && page < 10; page++) {
-    const body: PositionsResponse = await zerionGet<PositionsResponse>(url, key);
+    const body: PositionsResponse = await zerionGet<PositionsResponse>(url, key, COINS_SECONDS);
     for (const p of body.data) {
       const a = p.attributes;
       if (a.flags?.displayable === false) continue;
@@ -137,7 +147,7 @@ export async function getZerionHistory(
   const url =
     `${BASE}/wallets/${encodeURIComponent(wallet.address)}/charts/` +
     `${CHART_PERIOD[range]}?currency=usd`;
-  const body = await zerionGet<ChartResponse>(url, key);
+  const body = await zerionGet<ChartResponse>(url, key, CHART_SECONDS[range]);
   return (body.data?.attributes?.points ?? []).map(([t, v]) => ({
     t: t * 1000,
     v,
