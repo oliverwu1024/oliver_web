@@ -7,10 +7,12 @@ import { fmtMoney, fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { getDisplayFx } from "@/lib/portfolio/fx";
 import { getBrokerage } from "@/lib/schwab/brokerage";
 import { callbackIsOurs } from "@/lib/schwab/oauth";
+import { orderLimitUsd } from "@/lib/schwab/order";
 import Delta from "../_components/Delta";
 import Tile from "../_components/Tile";
 import { disconnectSchwab } from "./actions";
 import PasteForm from "./PasteForm";
+import PreviewForm from "./PreviewForm";
 
 export const metadata: Metadata = { title: "Stocks · Portfolio" };
 
@@ -133,9 +135,11 @@ export default async function StocksPage({ searchParams }: { searchParams: Promi
             )}
           </section>
 
+          {b.status === "ok" && <PreviewForm limitUsd={orderLimitUsd()} />}
+
           <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted">
             <p>
-              Read-only connection.
+              No orders can be placed from here.
               {b.status === "ok" && b.signInExpires && (
                 <>
                   {" "}Signed in until {when(b.signInExpires)}.{" "}

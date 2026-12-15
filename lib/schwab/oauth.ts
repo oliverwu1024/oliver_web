@@ -1,5 +1,6 @@
 import "server-only";
 import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
+import type { BuyOrder } from "./order";
 import { SITE_URL } from "@/lib/telegram/api";
 
 /**
@@ -121,5 +122,31 @@ export async function schwabGet(path: string): Promise<unknown> {
     if (res.status === 401 && attempt === 0) continue; // token cut short: renew once
     if (!res.ok) throw new Error(`Schwab responded ${res.status}`);
     return res.json();
+  }
+}
+
+/**
+ * Ask Schwab to check an order WITHOUT placing it. This is the only write-style
+ * request in the app, and its path is fixed: nothing here can place an order.
+ */
+export async function schwabPreviewOrder(accountHash: string, order: BuyOrder): Promise<{ status: number; body: unknown }> {
+  if (!/^[A-Za-z0-9]{16,128}$/.test(accountHash)) throw new Error("Unexpected Schwab account id");
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(`${BASE}/trader/v1/accounts/${accountHash}/previewOrder`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${await accessToken(attempt > 0)}`, accept: "application/json", "content-type": "application/json" },
+      body: JSON.stringify(order),
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (res.status === 401 && attempt === 0) continue;
+    const text = await res.text();
+    let body: unknown = text.slice(0, 500);
+    try {
+      body = JSON.parse(text);
+    } catch {
+      /* keep the text */
+    }
+    return { status: res.status, body };
   }
 }
