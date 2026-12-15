@@ -125,10 +125,10 @@ function Plain({ row, o }: { row: DeskRow; o: DeskOverview }) {
             <thead><tr><th scope="col">Account</th><th scope="col">Balance</th><th scope="col">In {o.currency}</th></tr></thead>
             <tbody>{o.cash.map((a) => <tr key={a.id}><th scope="row">{a.name}</th><td>{money(a.amount, a.currency)}</td><td>{a.value == null ? "No exchange rate" : money(a.value, o.currency)}</td></tr>)}</tbody>
           </table>
-          <p><a href="/portfolio/cash">Change your cash accounts</a></p>
+          <p><Go to={href({ page: "cash" })}>Change your cash accounts</Go></p>
         </section>
       )}
-      {row.kind === "bot" && <p><a href="/portfolio/bot">See how the bot is doing</a></p>}
+      {row.kind === "bot" && <p><Go to={href({ page: "bot" })}>See how the bot is doing</Go></p>}
       {row.kind === "asset" && row.qty != null && <p className="dk-soft">You hold {fmtQty(row.qty)}. There&apos;s no price chart for this kind of holding.</p>}
       <Parts row={row} currency={o.currency} />
     </>

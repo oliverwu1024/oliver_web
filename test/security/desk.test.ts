@@ -63,6 +63,24 @@ describe("the desk's addresses", () => {
     for (const name of ["constructor", "__proto__", "toString", "buy", "orders"]) expect((await call(name, {})).status).toBe(400);
   });
 
+  it("adds, changes and deletes a cash account, and refuses nonsense", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const account = { bank: "Bank", type: "Savings", currency: "AUD", amount: "1,200.50" };
+    expect(await (await call("cash-add", account)).json()).toMatchObject({ ok: true });
+    expect(await (await call("cash-add", { ...account, amount: "lots" })).json()).toMatchObject({ ok: false });
+    expect(await (await call("cash-delete", { id: "nope" })).json()).toMatchObject({ ok: false });
+    vi.unstubAllEnvs();
+  });
+
+  it("every action on the list turns a stranger away", async () => {
+    isOwner.mockResolvedValue(false);
+    const src = readFileSync("app/api/desk/act/[name]/route.ts", "utf8");
+    const names = [...src.slice(src.indexOf("const ACTIONS")).matchAll(/^ {2}"?([a-z-]+)"?: \(/gm)].map((m) => m[1]);
+    expect(names.length).toBeGreaterThan(14);
+    for (const name of names) expect((await call(name, { id: "x" })).status, name).toBe(404);
+    expect(docs.size).toBe(0);
+  });
+
   it("is never kept in a shared cache", async () => {
     expect((await respond(async () => ({}))).headers.get("cache-control")).toBe("private, no-store");
   });

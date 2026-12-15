@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 /**
  * Data and addresses for the desk. Answers are kept in memory, so going back
@@ -87,6 +87,15 @@ export function useData<T>(key: string | null, every?: number): Loaded<T> {
   }, [key, every, turn]);
   const reload = useCallback(() => void (key && load(key)), [key]);
   return { data: entry.data as T | undefined, error: entry.error, loading: entry.loading, reload };
+}
+
+/** Like useData, but when the key changes the old view stays up until the new one is ready. */
+export function useSteady<T>(key: string): Loaded<T> {
+  const [seen, setSeen] = useState(key);
+  const now = useData<T>(key);
+  const before = useData<T>(seen === key ? null : seen);
+  if (seen !== key && now.data !== undefined) setSeen(key);
+  return { ...now, data: now.data ?? before.data };
 }
 
 /** Reload everything that starts with one of these, keeping what's on screen until the new data arrives. */

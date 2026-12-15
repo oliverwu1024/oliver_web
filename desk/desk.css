@@ -52,8 +52,8 @@ body:has([data-desk]) { background: var(--background) !important; } /* !importan
 @keyframes dk-late { 0%, 60% { opacity: 0; } to { opacity: 1; } }
 
 .dk-top { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 6px 28px; border-bottom: 1px solid var(--dk-line); }
-.dk-top nav { display: flex; gap: 0 26px; min-width: 0; }
-.dk-top nav a { padding: 12px 0; color: var(--muted); text-decoration: none; }
+.dk-top nav { display: flex; gap: 0 24px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.dk-top nav a { white-space: nowrap; padding: 12px 0; color: var(--muted); text-decoration: none; }
 .dk-top nav a:hover { color: var(--foreground); }
 .dk-top nav a[aria-current] { color: var(--foreground); font-weight: 600; }
 .dk-tabs { display: none; position: fixed; inset: auto 0 0; z-index: 30; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--surface); border-top: 1px solid var(--dk-line); padding-bottom: env(safe-area-inset-bottom); }
@@ -220,11 +220,41 @@ th[aria-sort="descending"] .dk-sort { color: var(--foreground) !important; text-
 .dk-sources { border-top: 1px solid var(--dk-line); padding-top: 12px; font-size: 14px !important; color: var(--muted); }
 .desk .dk-sources ul { list-style: none; padding: 0; }
 
+.dk-one { grid-template-columns: minmax(0, 1fr); }
+.dk-one > .dk-main { grid-column: 1; width: 100%; max-width: 1180px; }
+.dk-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; align-items: end; }
+.dk-full { grid-column: 1 / -1; }
+.dk-block { display: flex; flex-direction: column; align-items: stretch; }
+.dk-block .dk-link { align-self: flex-start; }
+.dk-top-aligned { align-items: flex-start; }
+.dk-grow { flex: 1 1 260px; min-width: 0; }
+.dk-right { text-align: right; margin-left: auto; }
+.dk-coin { display: flex; align-items: center; gap: 12px; }
+.dk-right small, .dk-tiles small, .dk-pair small { display: block; font-size: 13px; font-weight: 400; }
+.dk-links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 16px; }
+.dk-links .dk-link { min-height: 32px; }
+.dk-thesis { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 70ch; margin-top: 4px !important; }
+.dk-share { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; }
+.dk-share i { grid-column: 1 / -1; height: 6px; background: var(--dk-line); }
+.dk-share i b { display: block; height: 6px; background: var(--accent); }
+.dk-share small { font-size: 13px; }
+.dk-toggle { display: flex; gap: 14px; border-top: 1px solid var(--dk-line); padding-top: 14px; }
+.dk-toggle > input { width: 20px; height: 20px; min-height: 0; flex: none; margin: 2px 0 0; accent-color: var(--accent); }
+.dk-toggle label { display: inline; color: var(--foreground); }
+.desk .dk-num { width: 82px; min-height: 34px; padding: 0 8px; }
+.dk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 32px; }
+.dk-tiles a { display: flex; justify-content: space-between; gap: 12px; min-height: 60px; padding: 8px 0; border-top: 1px solid var(--dk-line); color: var(--foreground); text-decoration: none !important; }
+.dk-tiles a:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.dk-pair { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; }
+.dk-wide-news li { gap: 4px; padding: 16px 0; max-width: 84ch; }
+.dk-wide-news a { font-size: 17px; font-weight: 500; }
+.dk-more summary { cursor: pointer; color: var(--accent); padding: 6px 0; }
+
 @media (max-width: 1240px) {
-  .dk-body:not(.dk-two) { grid-template-columns: 310px minmax(0, 1fr); }
-  .dk-body:not(.dk-two) { grid-template-rows: auto auto 1fr; }
+  .dk-body:not(.dk-two, .dk-one) { grid-template-columns: 310px minmax(0, 1fr); }
+  .dk-body:not(.dk-two, .dk-one) { grid-template-rows: auto auto 1fr; }
   .dk-body > .dk-side { grid-row: 1 / span 3; }
-  .dk-body:not(.dk-two) > .dk-aside { grid-column: 2; grid-row: auto; border-left: 0; padding: 0 36px 48px; }
+  .dk-body:not(.dk-two, .dk-one) > .dk-aside { grid-column: 2; grid-row: auto; border-left: 0; padding: 0 36px 48px; }
 }
 @media (max-width: 800px) {
   .dk-top { display: none; }

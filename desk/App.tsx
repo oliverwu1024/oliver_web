@@ -1,28 +1,37 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { CURRENCIES } from "@/lib/portfolio/cash-shared";
+import Alerts from "./pages/Alerts";
+import Bot from "./pages/Bot";
 import Briefs from "./pages/Briefs";
 import Buy from "./pages/Buy";
+import Cash from "./pages/Cash";
+import Crypto from "./pages/Crypto";
 import Desk from "./pages/Desk";
+import Journal from "./pages/Journal";
+import Markets from "./pages/Markets";
+import News from "./pages/News";
 import Orders from "./pages/Orders";
 import Radar from "./pages/Radar";
 import { href, refresh, send, useQuery } from "./store";
 import { Go } from "./ui";
 
-/** Pages not rebuilt yet open on the current site. */
-const PAGES: { name: string; page?: string; old?: string }[] = [
-  { name: "Desk" },
-  { name: "Buy", page: "buy" },
-  { name: "Orders", page: "orders" },
-  { name: "Radar", page: "radar" },
-  { name: "Briefs", page: "briefs" },
-  { name: "News", old: "/portfolio/news" },
-  { name: "Journal", old: "/portfolio/journal" },
-  { name: "Bot", old: "/portfolio/bot" },
-  { name: "Alerts", old: "/portfolio/alerts" },
-  { name: "Cash", old: "/portfolio/cash" },
-];
+/** In menu order. Phones show the ones with a tab at the bottom and the rest under More. */
+const PAGES = [
+  { name: "Desk", tab: true, show: Desk },
+  { name: "Buy", page: "buy", tab: true, show: Buy },
+  { name: "Radar", page: "radar", tab: true, show: Radar },
+  { name: "Briefs", page: "briefs", tab: true, show: Briefs },
+  { name: "Orders", page: "orders", show: Orders },
+  { name: "Crypto", page: "crypto", show: Crypto },
+  { name: "Cash", page: "cash", show: Cash },
+  { name: "Bot", page: "bot", show: Bot },
+  { name: "Markets", page: "markets", show: Markets },
+  { name: "News", page: "news", show: News },
+  { name: "Journal", page: "journal", show: Journal },
+  { name: "Alerts", page: "alerts", show: Alerts },
+] as { name: string; page?: string; tab?: boolean; show: () => ReactNode }[];
 
 function setCurrency(v: string) {
   const secure = location.protocol === "https:" ? "; secure" : "";
@@ -66,22 +75,10 @@ function Settings({ currency, signOut }: { currency: string; signOut: () => Prom
   );
 }
 
-function Page({ name }: { name?: string }) {
-  switch (name) {
-    case "buy": return <Buy />;
-    case "orders": return <Orders />;
-    case "radar": return <Radar />;
-    case "briefs": return <Briefs />;
-    default: return <Desk />;
-  }
-}
-
-const TABS = ["Desk", "Buy", "Radar", "Briefs"];
-
 export default function App({ currency, signOut }: { currency: string; signOut: () => Promise<void> }) {
   const page = useQuery().get("page") ?? undefined;
-  const link = (p: (typeof PAGES)[number]) =>
-    p.old ? <a key={p.name} href={p.old}>{p.name}</a> : <Go key={p.name} to={href({ page: p.page })} current={p.page === page}>{p.name}</Go>;
+  const link = (p: (typeof PAGES)[number]) => <Go key={p.name} to={href({ page: p.page })} current={p.page === page}>{p.name}</Go>;
+  const { show: Page } = PAGES.find((p) => p.page === page) ?? PAGES[0];
   return (
     <div className="desk" data-desk>
       <header className="dk-top">
@@ -94,14 +91,14 @@ export default function App({ currency, signOut }: { currency: string; signOut: 
       {page === "more" ? (
         <main className="dk-main">
           <h1 className="dk-label">More</h1>
-          <nav aria-label="More pages" className="dk-links">{PAGES.filter((p) => !TABS.includes(p.name)).map(link)}</nav>
+          <nav aria-label="More pages" className="dk-links">{PAGES.filter((p) => !p.tab).map(link)}</nav>
           <Settings currency={currency} signOut={signOut} />
         </main>
-      ) : <Page name={page} />}
+      ) : <Page />}
       {/* Phones: the main pages sit under the thumb. */}
       <nav aria-label="Portfolio" className="dk-tabs">
-        {PAGES.filter((p) => TABS.includes(p.name)).map(link)}
-        <Go to={href({ page: "more" })} current={page === "more"}>More</Go>
+        {PAGES.filter((p) => p.tab).map(link)}
+        <Go to={href({ page: "more" })} current={page === "more" || PAGES.some((p) => p.page && p.page === page && !p.tab)}>More</Go>
       </nav>
     </div>
   );

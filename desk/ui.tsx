@@ -2,7 +2,7 @@
 
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { fmtMoney, fmtPct } from "@/lib/portfolio/format";
-import { go, type Answer, type Loaded } from "./store";
+import { go, send, type Answer, type Loaded } from "./store";
 
 /** A link inside the desk. Opening in a new tab still works. */
 export function Go({ to, className, current, children }: { to: string; className?: string; current?: boolean; children: ReactNode }) {
@@ -90,5 +90,32 @@ export function Sources({ from }: { from?: { title: string; url: string }[] }) {
       Sources
       <ul>{from.map((s) => <li key={s.url}><a href={s.url} target="_blank" rel="noopener noreferrer nofollow">{s.title}</a></li>)}</ul>
     </div>
+  );
+}
+
+/** A form that saves through the desk's own address. Fields are read by name when it's sent. */
+export function Save({ to, button, also, children, onSaved, clear }: {
+  to: string; button: string; also?: Record<string, string>; children: ReactNode; onSaved: () => void;
+  /** Empty the fields after saving, ready for the next one. */
+  clear?: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<Answer | null>(null);
+  return (
+    <form className="dk-stack" onSubmit={async (e) => {
+      e.preventDefault();
+      const form = e.currentTarget;
+      setBusy(true);
+      setNote(null);
+      const r = await send(`act/${to}`, { ...Object.fromEntries([...new FormData(form)].filter(([, v]) => typeof v === "string")), ...also });
+      setBusy(false);
+      setNote(r);
+      if (!r.ok) return;
+      if (clear) form.reset();
+      onSaved();
+    }}>
+      {children}
+      <div className="dk-controls"><button className="dk-primary" disabled={busy}>{busy ? "Saving…" : button}</button>{note?.message && <span role="status" className={note.ok ? "dk-soft" : "dk-down"}>{note.message}</span>}</div>
+    </form>
   );
 }

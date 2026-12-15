@@ -1,6 +1,8 @@
+import { addLevel, removeLevel, sendTest, updateAlerts } from "@/app/portfolio/alerts/actions";
 import { createBrief } from "@/app/portfolio/briefs/actions";
+import { addAccount, deleteAccount, updateAccount } from "@/app/portfolio/cash/actions";
 import { askClaude, updateTargets } from "@/app/portfolio/insights/actions";
-import { unwatch, watch } from "@/app/portfolio/journal/actions";
+import { deleteBuy, saveBuy, unwatch, watch } from "@/app/portfolio/journal/actions";
 import { disconnectSchwab, finishSignIn } from "@/app/portfolio/stocks/actions";
 import { toForm } from "@/lib/desk/form";
 import { respondToPost } from "@/lib/desk/respond";
@@ -24,6 +26,15 @@ function turnsIn(body: unknown): ChatTurn[] {
 const ACTIONS: Record<string, (f: FormData, body: unknown) => Promise<unknown>> = {
   watch: (f) => watch(fresh, f),
   unwatch: (f) => done(unwatch(text(f, "market"), text(f, "symbol")), "Removed from your watchlist."),
+  journal: (f) => saveBuy(fresh, f),
+  "journal-delete": (f) => deleteBuy(text(f, "id")),
+  "cash-add": (f) => addAccount(fresh, f),
+  "cash-save": (f) => updateAccount(fresh, f),
+  "cash-delete": (f) => deleteAccount(text(f, "id")),
+  alerts: (f) => updateAlerts(fresh, f),
+  "alert-add": (f) => addLevel(fresh, f),
+  "alert-remove": (f) => done(removeLevel(text(f, "id")), "Removed."),
+  "alert-test": () => sendTest(),
   targets: (f) => updateTargets(fresh, f),
   brief: (f) => createBrief(fresh, f),
   ask: (_, body) => askClaude(turnsIn(body)),
