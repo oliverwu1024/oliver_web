@@ -72,6 +72,7 @@ describe("desk overview", () => {
   it("compares with the last earlier day, not with today's own snapshot", () => {
     const o = buildOverview(input({ snapshots: [snap("2026-12-14", 3000, 1000), snap("2026-12-15", 1, 1000)] }));
     expect(o.since).toMatchObject({ label: "yesterday", change: o.net - 3000 });
+    expect(o.history[0]).toMatchObject({ total: 3000, stocks: 1000 });
   });
 
   it("doesn't call connecting Schwab a gain", () => {

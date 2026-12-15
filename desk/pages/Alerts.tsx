@@ -25,6 +25,8 @@ function Num({ name, value, label, step = "1" }: { name: string; value: number; 
 function Rules({ s }: { s: AlertSettings }) {
   return (
     <Save to="alerts" button="Save alerts" onSaved={saved}>
+      {/* The key redraws the fields with the saved values, which may have been tidied up. */}
+      <div key={JSON.stringify({ ...s, levels: 0 })} className="dk-stack">
       <Toggle name="buyZone" on={s.buyZone} title="Strong buy zone">When something you own, target or watch first reaches a dip score of 70.</Toggle>
       <Toggle name="bigDip" on={s.bigDip} title="Big dip">BTC, ETH or a stock falls <Num name="majorsDipPct" value={s.majorsDipPct} label="Fall for BTC, ETH and stocks, percent" />% in 7 days, or another coin falls <Num name="othersDipPct" value={s.othersDipPct} label="Fall for other coins, percent" />%.</Toggle>
       <Toggle name="loan" on={s.loan} title="DeFi loan">Your debt passes <Num name="loanLtvPct" value={s.loanLtvPct} label="Debt compared with collateral, percent" />% of its collateral. Each protocol has its own limit, so set this below yours.</Toggle>
@@ -32,6 +34,7 @@ function Rules({ s }: { s: AlertSettings }) {
       <Toggle name="botLoss" on={s.botLoss} title="Trading bot losing money">Down <Num name="botLossPct" value={s.botLossPct} label="Bot loss, percent" />% in 24 hours, and again at each further step that size.</Toggle>
       <Toggle name="botLiquidation" on={s.botLiquidation} title="Trading bot close to liquidation">The price comes within <Num name="botLiquidationPct" value={s.botLiquidationPct} label="Distance to liquidation, percent" />% of closing a position by force.</Toggle>
       <Toggle name="housekeeping" on={s.housekeeping} title="Housekeeping">A source keeps failing, your Schwab sign-in is about to run out, or Claude reaches 80% of its budget.</Toggle>
+      </div>
     </Save>
   );
 }
@@ -45,8 +48,7 @@ export default function Alerts() {
       <main className="dk-main">
         <h1 className="dk-say">What should Telegram tell you about?</h1>
         <Show from={alerts} what="your alerts">
-          {/* The key redraws the form with the saved values, which may have been tidied up. */}
-          {(x) => <Rules key={JSON.stringify({ ...x.settings, levels: 0 })} s={x.settings} />}
+          {(x) => <Rules s={x.settings} />}
         </Show>
       </main>
       <aside className="dk-aside dk-order" aria-label="Price alerts">

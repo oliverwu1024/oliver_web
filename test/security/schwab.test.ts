@@ -30,6 +30,7 @@ let apiStatus: number[] = [];
 const accounts = [{ securitiesAccount: { positions: [], currentBalances: { liquidationValue: 100 } } }];
 const DAY = 86_400_000;
 const tokens = (o: object = {}) => ({ access: "acc-old", accessExpires: Date.now() + 20 * 60_000, refresh: "ref", connectedAt: Date.now(), ...o });
+const start = (q = "") => connect.GET(new Request(`https://oliverwu1024.dev/api/schwab/connect${q}`));
 const back = (q: string) => callback.GET(new Request(`https://oliverwu1024.dev/api/schwab/callback?${q}`));
 
 beforeEach(() => {
@@ -56,7 +57,7 @@ describe("sign-in", () => {
   it("is invisible to everyone but the owner", async () => {
     isOwner.mockResolvedValue(false);
     jar.set("pf_schwab_state", "s");
-    expect((await connect.GET()).status).toBe(404);
+    expect((await start()).status).toBe(404);
     expect((await back("code=c&state=s")).status).toBe(404);
     expect((await finishSignIn({ ok: false }, new FormData())).message).toBe("Not found.");
     docs.set("schwab-tokens", tokens());
@@ -66,7 +67,7 @@ describe("sign-in", () => {
   });
 
   it("sends the owner to Schwab with the registered callback and no secret", async () => {
-    const url = new URL((await connect.GET()).headers.get("location")!);
+    const url = new URL((await start()).headers.get("location")!);
     expect(url.origin + url.pathname).toBe("https://api.schwabapi.com/v1/oauth/authorize");
     expect(url.searchParams.get("redirect_uri")).toBe("https://oliverwu1024.dev/api/schwab/callback");
     expect(url.searchParams.get("state")).toBe(jar.get("pf_schwab_state"));
@@ -82,6 +83,19 @@ describe("sign-in", () => {
     expect((await back("code=c%40&state=good")).headers.get("location")).toBe("/portfolio/stocks");
     expect(new URLSearchParams(calls[0].body).get("code")).toBe("c@");
     expect(docs.get("schwab-tokens")).toMatchObject({ access: "acc-new", refresh: "ref-new" });
+  });
+
+  it("returns to the site the sign-in started from, and nowhere else", async () => {
+    const finish = async () => (await back(`code=c&state=${jar.get("pf_schwab_state")}`)).headers.get("location");
+    await start("?from=desk");
+    expect(await finish()).toBe("/desk?page=orders");
+    await start("?from=desk");
+    expect((await back("code=c&state=evil")).headers.get("location")).toBe("/desk?page=orders&connect=failed");
+    await start("?from=https://evil.test");
+    expect(await finish()).toBe("/portfolio/stocks");
+    await start("?from=desk");
+    await start(); // a newer sign-in from the other site wins
+    expect(await finish()).toBe("/portfolio/stocks");
   });
 
   it("accepts a pasted 127.0.0.1 address from this login only", async () => {
@@ -147,6 +161,6 @@ describe("positions", () => {
   it("is off without app keys", async () => {
     vi.stubEnv("SCHWAB_CLIENT_SECRET", "");
     expect((await getBrokerage()).status).toBe("off");
-    expect((await connect.GET()).status).toBe(404);
+    expect((await start()).status).toBe(404);
   });
 });

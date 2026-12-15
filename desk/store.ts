@@ -21,6 +21,8 @@ export class SignedOut extends Error {}
 
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
+/** How many parts of the page are showing each key. These are never dropped. */
+const inUse = new Map<string, number>();
 const EMPTY: Entry = { at: 0, loading: false, turn: 0 };
 const FRESH_MS = 30_000;
 const KEEP = 60;
@@ -30,7 +32,7 @@ function set(key: string, next: Entry) {
   entries.set(key, next);
   for (const old of entries.keys()) {
     if (entries.size <= KEEP) break;
-    if (old !== key) entries.delete(old);
+    if (old !== key && !inUse.get(old)) entries.delete(old);
   }
   listeners.forEach((l) => l());
 }
@@ -73,6 +75,15 @@ export interface Loaded<T> {
 export function useData<T>(key: string | null, every?: number): Loaded<T> {
   const entry = useSyncExternalStore(subscribe, () => (key ? (entries.get(key) ?? EMPTY) : EMPTY), () => EMPTY);
   const { turn } = entry;
+  useEffect(() => {
+    if (!key) return;
+    inUse.set(key, (inUse.get(key) ?? 0) + 1);
+    return () => {
+      const left = (inUse.get(key) ?? 1) - 1;
+      if (left > 0) inUse.set(key, left);
+      else inUse.delete(key);
+    };
+  }, [key]);
   useEffect(() => {
     if (!key) return;
     const stale = () => Date.now() - (entries.get(key)?.at ?? 0) > FRESH_MS;

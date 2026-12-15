@@ -137,7 +137,8 @@ export function buildOverview(x: OverviewInput): DeskOverview {
 
   const history = x.snapshots.map((s) => {
     const usdPer = s.rates[x.currency];
-    return { t: s.t, date: s.date, total: s.total * (usdPer ? 1 / usdPer : perUsd), partial: s.partial };
+    const k = usdPer ? 1 / usdPer : perUsd;
+    return { t: s.t, date: s.date, total: s.total * k, crypto: s.crypto * k, stocks: (s.stocks ?? 0) * k, cash: s.cash * k, partial: s.partial };
   });
   const prev = [...history].reverse().find((p) => p.date < x.today);
   // The day Schwab is first connected isn't a gain, so compare without stocks.

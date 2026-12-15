@@ -7,6 +7,7 @@ import { loadBuys, loadWatchlist } from "@/lib/journal/store";
 import { isWatched } from "@/lib/journal/watchlist";
 import { getCandles } from "@/lib/market/candles";
 import { getDailyCandles } from "@/lib/market/daily";
+import { technicals } from "@/lib/market/technicals";
 import { isChartRange, isInterval, isMarket, normalizeSymbol, RANGE_INTERVAL, rangeStart } from "@/lib/market/types";
 
 export const maxDuration = 60;
@@ -37,11 +38,13 @@ export const GET = (req: Request) =>
     const cost = costBasis(mine, {})[0];
     // The dip score always comes from daily bars, whatever the chart shows.
     const r = radar(daily.candles);
+    const t = technicals(daily.candles, "1d");
 
     return {
       market, symbol, range, interval, source, from, candles,
       priceUsd: price,
       rangePct: shown.length ? (price / shown[0].o - 1) * 100 : null,
+      more: { vs50Pct: t?.vsSma50Pct ?? null, dailyMovePct: t?.atrPct ?? null, support: t?.support ?? null, resistance: t?.resistance ?? null },
       dip: r && toDip(r),
       journal: cost ? { qty: cost.qty, avgUsd: cost.avgUsd, buys: mine.map((b) => Date.parse(b.date) / 1000) } : null,
       watched: isWatched(watchlist, market, symbol),
