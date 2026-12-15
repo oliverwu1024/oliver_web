@@ -1,6 +1,7 @@
 import "server-only";
 import { getConfig } from "./config";
 import { getDemoPortfolio } from "./demo";
+import { getDefi } from "./defi";
 import { getZerionHistory, getZerionHoldings } from "./zerion";
 import { getBtcBalance } from "./bitcoin";
 import { botWallet, loadBotSnapshot } from "@/lib/hyperliquid/load";
@@ -19,6 +20,8 @@ const HYPERLIQUID_ICON = "https://coin-images.coingecko.com/asset_platforms/imag
 interface SourceResult {
   holdings: Holding[];
   history: SeriesPoint[];
+  /** When the DeFi part was read, if it is from earlier. */
+  defiFrom?: number;
 }
 
 function errMessage(e: unknown): string {
@@ -69,11 +72,12 @@ export async function getPortfolio(
         label: w.label,
         sequential: true,
         run: async () => {
-          const holdings = await getZerionHoldings(w, key);
+          const coins = await getZerionHoldings(w, key, "only_simple");
+          const defi = await getDefi(w, key);
           const history = withHistory
             ? await getZerionHistory(w, key, range).catch(() => [])
             : [];
-          return { holdings, history };
+          return { holdings: [...coins, ...defi.holdings.map((h) => ({ ...h }))], history, defiFrom: defi.from };
         },
       });
     }
@@ -164,7 +168,7 @@ export async function getPortfolio(
   })();
   await sequentialDone;
   const settled = await Promise.all(tasks.map((t) => results.get(t)!));
-  const good = new Map(settled.flatMap((r, i) => (r.status === "fulfilled" && tasks[i].id !== "bot" ? [[tasks[i].id, r.value.holdings] as const] : [])));
+  const good = new Map(settled.flatMap((r, i) => (r.status === "fulfilled" && !r.value.defiFrom && tasks[i].id !== "bot" ? [[tasks[i].id, r.value.holdings] as const] : [])));
   const failed = tasks.filter((t, i) => settled[i].status === "rejected" && t.id !== "bot").map((t) => t.id);
   const [copies] = await Promise.all([failed.length ? lastGood(failed) : null, keepGood(good)]);
   const holdings: Holding[] = [];
@@ -173,7 +177,8 @@ export async function getPortfolio(
     if (r.status === "fulfilled") {
       holdings.push(...r.value.holdings);
       histories.push(r.value.history);
-      return { label: tasks[i].label, ok: true };
+      const from = r.value.defiFrom;
+      return { label: tasks[i].label, ok: true, ...(from ? { from, part: "defi" as const } : {}) };
     }
     console.error(`[portfolio] ${tasks[i].label}: ${errMessage(r.reason)}`);
     const copy = copies?.get(tasks[i].id);

@@ -18,7 +18,8 @@ export function olderCopies(p: Pick<Portfolio, "sources" | "updatedAt">): string
   return p.sources.flatMap((s) => {
     if (!s.from) return [];
     const minutes = Math.max(1, Math.round((p.updatedAt - s.from) / 60_000));
-    const ago = minutes < 90 ? `${minutes} min` : `${Math.round(minutes / 60)} hr`;
+    const ago = minutes < 90 ? `${minutes} min` : minutes < 2880 ? `${Math.round(minutes / 60)} hr` : `${Math.round(minutes / 1440)} days`;
+    if (s.part === "defi") return [`${s.label}'s DeFi positions are from ${ago} ago. Coins in the wallet are up to date.`];
     return [`${s.label} isn't answering right now, so it shows what was there ${ago} ago.`];
   });
 }

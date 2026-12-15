@@ -1,7 +1,7 @@
 import "server-only";
 import { getRedis } from "./redis";
 
-/** Zerion's free plan is ~300 requests/day; a full refresh costs a handful. */
+/** Zerion's free plan is limited; a full refresh costs a handful of requests. */
 export const REFRESH_COOLDOWN_SECONDS = 60;
 const LOCK_KEY = "portfolio:refresh-lock";
 let localLockUntil = 0; // fallback when Redis isn't configured (dev)

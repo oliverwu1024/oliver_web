@@ -13,8 +13,8 @@ export interface Copy {
 }
 
 const DOC = "wallets-last";
-/** Older than this, a wallet counts as missing again. */
-export const GOOD_FOR_MS = 24 * 3_600_000;
+/** Older than this, a wallet counts as missing again. The page says how old a copy is. */
+export const GOOD_FOR_MS = 7 * 24 * 3_600_000;
 const SAVE_EVERY_MS = 10 * 60_000;
 let savedAt = 0; // this process only: saves are cheap, just not needed on every page view
 
@@ -27,7 +27,7 @@ export async function lastGood(ids: string[], now = Date.now()): Promise<Map<str
   for (const id of ids) {
     const [kind, label] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
     const mine = (h: Holding) => h.symbol !== BOT_SYMBOL && label.split(", ").includes(h.walletLabel) && kind === (h.chain === "solana" || h.chain === "bitcoin" ? h.chain : "evm");
-    const from = whole && !whole.demo ? { at: whole.updatedAt, holdings: whole.holdings.filter(mine) } : null;
+    const from = whole && !whole.demo && !whole.sources?.some((s) => s.from) ? { at: whole.updatedAt, holdings: whole.holdings.filter(mine) } : null;
     const best = [copies?.[id], from?.holdings.length ? from : null].filter((c) => !!c).sort((a, b) => b.at - a.at)[0];
     if (best && now - best.at < GOOD_FOR_MS) out.set(id, best);
   }
