@@ -31,7 +31,7 @@ export default function DefiPositions({ holdings, currency }: { holdings: Holdin
               <ul className="space-y-2">
                 {g.items.map((h) => (
                   <li key={h.id} className="flex items-center gap-2.5 text-sm">
-                    <TokenIcon src={h.iconUrl} symbol={h.symbol} />
+                    <TokenIcon src={h.iconUrl} symbol={h.symbol} chain={h.chain} />
                     <div className="min-w-0 flex-1">
                       <div className="truncate">
                         {fmtQty(h.quantity)} {h.symbol}

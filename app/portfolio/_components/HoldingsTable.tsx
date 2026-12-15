@@ -102,7 +102,7 @@ export default function HoldingsTable({ holdings, currency }: { holdings: Holdin
               <tr key={h.id} className="border-b border-foreground/5 hover:bg-surface-2/40">
                 <td className="px-3 py-2.5">
                   <div className="flex items-center gap-2.5">
-                    <TokenIcon src={h.iconUrl} symbol={h.symbol} />
+                    <TokenIcon src={h.iconUrl} symbol={h.symbol} chain={h.chain} />
                     <div className="min-w-0">
                       <div className="font-medium">{h.symbol}</div>
                       <div className="text-xs text-muted truncate max-w-[160px]">
