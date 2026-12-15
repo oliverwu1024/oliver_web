@@ -116,10 +116,10 @@ export function parseGoogleNews(xml: string, symbol: string): NewsItem[] {
  * story first, then each one's second, and so on. Without this, names that are
  * written about all day push the others out. Expects newest first.
  */
-export function fairShare(items: NewsItem[], limit: number): NewsItem[] {
-  const queues = new Map<string, NewsItem[]>();
+export function fairShare<T extends Pick<NewsItem, "assets">>(items: T[], limit: number): T[] {
+  const queues = new Map<string, T[]>();
   for (const n of items) for (const a of n.assets) queues.set(a, [...(queues.get(a) ?? []), n]);
-  const picked = new Set<NewsItem>();
+  const picked = new Set<T>();
   while (picked.size < limit) {
     const before = picked.size;
     for (const q of queues.values()) {

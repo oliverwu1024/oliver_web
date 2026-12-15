@@ -2,11 +2,12 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import PriceChart, { type ChartLine, type ChartMarker } from "@/app/portfolio/_components/PriceChart";
+import TokenIcon from "@/app/portfolio/_components/TokenIcon";
 import type { DeskAsset, DeskRow } from "@/lib/desk/types";
 import { nameOf } from "@/lib/desk/names";
 import { CHART_RANGE_LABEL, CHART_RANGES, INTERVAL_LABEL, INTERVALS, isChartRange, isInterval, RANGE_INTERVAL, type Market } from "@/lib/market/types";
 import { fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
-import { go, href, refresh, send, useData, useQuery } from "../store";
+import { go, href, refresh, send, useQuery, useSteady } from "../store";
 import { Choice, Go, money, percent, Show, signed, tone } from "../ui";
 
 const RANGE_OPTIONS = CHART_RANGES.map((r) => [r, CHART_RANGE_LABEL[r]] as const);
@@ -64,7 +65,8 @@ function Moment({ a }: { a: DeskAsset }) {
       )}
       {a.market === "stock" && <Go className="dk-primary" to={href({ page: "buy", symbol: a.symbol })}>Buy {a.symbol}</Go>}
       <Watch a={a} />
-      <a className="dk-option" href={`/portfolio/journal?market=${a.market}&symbol=${encodeURIComponent(a.symbol)}`}>Log a buy</a>
+      <Go className="dk-option" to={href({ page: "alerts", market: a.market, symbol: a.symbol, price: d?.levels[0]?.priceUsd.toFixed(d.levels[0].priceUsd >= 1 ? 2 : 6) })}>{d?.levels[0] ? `Alert me at ${fmtPrice(d.levels[0].priceUsd)}` : "Set a price alert"}</Go>
+      <Go className="dk-option" to={href({ page: "journal", market: a.market, symbol: a.symbol })}>Log a buy</Go>
     </section>
   );
 }
@@ -80,7 +82,7 @@ export default function AssetView({ market, symbol, row, currency, coming, news,
   const id = `${market}:${symbol}`;
   const at = (r: string, b?: string) => go(href({ a: id, range: r, bars: b }), true);
   const query = new URLSearchParams({ market, symbol, range, ...(bars !== RANGE_INTERVAL[range] ? { bars } : {}) });
-  const asset = useData<DeskAsset>(`asset?${query}`);
+  const asset = useSteady<DeskAsset>(`asset?${query}`);
 
   const name = nameOf(market, symbol, row?.name ?? symbol);
   // Schwab knows the real average; for crypto, the journal is the only record of what was paid.
@@ -93,7 +95,7 @@ export default function AssetView({ market, symbol, row, currency, coming, news,
       <main className="dk-main">
         <Go to="/desk" className="dk-back">Back to everything</Go>
         <div>
-          <h1 className="dk-label">{name !== symbol ? `${name}, ${symbol}` : symbol}</h1>
+          <h1 className="dk-label dk-coin">{row?.iconUrl && <TokenIcon src={row.iconUrl} symbol={symbol} />}{name !== symbol ? `${name}, ${symbol}` : symbol}</h1>
           <div className="dk-figure">{a ? fmtPrice(a.priceUsd) : " "}</div>
           {a && <p className="dk-lead">{priceSentence(a, row?.movePct)}</p>}
         </div>

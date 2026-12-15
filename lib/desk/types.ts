@@ -1,3 +1,8 @@
+import type { AlertSettings } from "@/lib/alerts/rules";
+import type { BotData } from "@/lib/hyperliquid/load";
+import type { Buy, CostRow } from "@/lib/journal/journal";
+import type { CashRow } from "@/lib/portfolio/cash-shared";
+import type { Holding, Range, SeriesPoint } from "@/lib/portfolio/types";
 import type { Brief } from "@/lib/ai/briefs-shared";
 import type { AllocationPosition, Targets } from "@/lib/analysis/allocation";
 import type { RiskReport } from "@/lib/analysis/risk";
@@ -198,4 +203,66 @@ export interface DeskBriefs {
   spend: { usd: number; budget: number; calls: number };
   next: DeskEvent[];
   ai: boolean;
+}
+
+export interface DeskStory extends DeskNews {
+  topic: "crypto" | "markets";
+  summary: string;
+}
+
+export interface DeskNewsPage {
+  stories: DeskStory[];
+  /** Assets with news, stocks first. */
+  assets: string[];
+}
+
+export interface DeskJournal {
+  currency: string;
+  perUsd: number;
+  buys: Buy[];
+  costs: CostRow[];
+  /** Latest USD price by asset id, like "crypto:BTC". */
+  prices: Record<string, number>;
+  today: string;
+}
+
+export interface DeskBot {
+  currency: string;
+  perUsd: number;
+  /** Null when no bot wallet is set up. */
+  bot: BotData | null;
+}
+
+export interface DeskAlerts {
+  settings: AlertSettings;
+  telegram: boolean;
+}
+
+export interface DeskCash {
+  currency: string;
+  perUsd: number;
+  accounts: CashRow[];
+  totalUsd: number;
+  problem: string | null;
+}
+
+export interface DeskQuote {
+  symbol: string;
+  name: string;
+  priceUsd: number | null;
+  changePct: number | null;
+}
+
+export interface DeskMarkets {
+  watching: { market: Market; symbol: string; name: string; priceUsd: number | null; score: number | null; zone: string | null }[];
+  groups: { market: Market; title: string; items: DeskQuote[] }[];
+}
+
+export interface DeskCrypto {
+  currency: string;
+  updatedAt: number;
+  holdings: Holding[];
+  history: SeriesPoint[];
+  range: Range;
+  notices: string[];
 }
