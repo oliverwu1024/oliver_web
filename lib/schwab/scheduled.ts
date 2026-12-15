@@ -15,7 +15,7 @@ import { submitOrder } from "./submit";
 const nyDay = (t: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(t);
 
 const tell = (text: string) =>
-  sendToOwner(text, { link: { text: "Open Stocks", path: "/portfolio/stocks" } }).catch((e) => console.warn("[scheduled]", e instanceof Error ? e.message : e));
+  sendToOwner(text, { link: { text: "Open orders", path: "/desk?page=orders" } }).catch((e) => console.warn("[scheduled]", e instanceof Error ? e.message : e));
 
 /** Run everything that is due, then follow up on orders still waiting. Returns how many were handled. */
 export async function runScheduled(now = Date.now()): Promise<number> {

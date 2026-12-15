@@ -10,7 +10,7 @@ import "@/desk/desk.css";
 
 const font = Instrument_Sans({ subsets: ["latin"], variable: "--font-desk" });
 
-export const metadata: Metadata = { title: "Desk", robots: { index: false, follow: false, nocache: true } };
+export const metadata: Metadata = { title: "Portfolio", robots: { index: false, follow: false, nocache: true } };
 
 /** Only opens the door. The desk itself is a plain React app in /desk that loads its own data. */
 export default async function DeskPage() {

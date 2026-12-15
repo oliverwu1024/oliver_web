@@ -29,7 +29,7 @@ export default async function PortfolioLayout({ children }: { children: React.Re
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">Portfolio</h1>
           </div>
           <div className="flex items-center gap-3">
-            <a href="/desk" className="text-xs font-mono text-accent hover:underline">Try the new design</a>
+            <a href="/portfolio?old=0" className="text-xs font-mono text-accent hover:underline">Back to the new design</a>
             <CurrencySwitcher value={currency} />
             <RefreshButton />
             <form

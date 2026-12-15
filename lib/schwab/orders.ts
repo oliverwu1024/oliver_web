@@ -50,7 +50,7 @@ async function onSettled(o: OrderRecord): Promise<void> {
     o.filledShares > 0
       ? `✅ **Bought ${fmtQty(o.filledShares)} ${o.symbol}** at ${fmtPrice(o.fillPriceUsd ?? o.estPriceUsd)} (${fmtMoney(o.filledShares * (o.fillPriceUsd ?? o.estPriceUsd))}). It's in your journal.`
       : `❌ **Your ${o.symbol} order didn't go through** (${o.status.replace("-", " ")}).${o.message ? ` ${o.message}` : ""}`;
-  await sendToOwner(text, { link: { text: "Open Stocks", path: "/portfolio/stocks" } }).catch((e) => console.warn("[orders]", e instanceof Error ? e.message : e));
+  await sendToOwner(text, { link: { text: "Open orders", path: "/desk?page=orders" } }).catch((e) => console.warn("[orders]", e instanceof Error ? e.message : e));
 }
 
 /** Update every order that hasn't settled. Safe to run as often as you like. */

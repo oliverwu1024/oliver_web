@@ -6,7 +6,7 @@ import { sendToOwner } from "./api";
 const RECENT_MS = 3 * 60 * 60_000;
 
 export const sendBrief = (b: Brief, silent = false) =>
-  sendToOwner(b.telegram, { silent, link: { text: "Full brief", path: "/portfolio/briefs" } });
+  sendToOwner(b.telegram, { silent, link: { text: "Full brief", path: "/desk?page=briefs" } });
 
 /**
  * Write and send a scheduled brief. Safe to call twice: a retry re-sends a

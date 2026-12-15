@@ -74,7 +74,7 @@ export const CHAT_TOOLS: BetaToolUnion[] = [
   {
     name: "plan_deploy",
     description:
-      "Split an amount of new money across the investor's target allocation, topping up what is below target and leaning toward dips. Returns nothing useful until targets are saved on the Insights page.",
+      "Split an amount of new money across the investor's target allocation, topping up what is below target and leaning toward dips. Returns nothing useful until targets are saved on the Radar page, under Invest new money.",
     input_schema: {
       type: "object",
       properties: {
@@ -135,7 +135,7 @@ export function makeToolRunner(maxAgeMs?: number) {
         if (!(amount > 0) || amount > 10_000_000) throw new Error("amount_usd must be between 0 and 10,000,000");
         const d = await getInsights();
         const targets: Targets = d.targets;
-        if (Object.keys(targets).length === 0) return { error: "No target allocation saved yet. The investor can set one on the Insights page." };
+        if (Object.keys(targets).length === 0) return { error: "No target allocation saved yet. The investor can set one on the Radar page, under Invest new money." };
         return { amountUsd: amount, plan: planDeploy(amount, d.positions, targets, { useTilt: input.lean_to_dips !== false }) };
       }
       case "get_headlines":

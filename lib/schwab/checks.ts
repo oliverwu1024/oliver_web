@@ -95,7 +95,7 @@ export async function checkRunTime(runAt: number, now = Date.now()): Promise<str
   if (runAt < now + 60_000) return "Pick a time at least a minute from now.";
   if (runAt > now + 7 * 86_400_000) return "You can schedule up to 7 days ahead, because the Schwab login lasts 7 days.";
   const expires = await signInExpiry();
-  if (!expires || expires < runAt + 30 * 60_000) return "Your Schwab login runs out before then. Press Renew on the Stocks tab, then schedule this.";
+  if (!expires || expires < runAt + 30 * 60_000) return "Your Schwab login runs out before then. Sign in again on the Orders page, then schedule this.";
   const s = await sessionOn(runAt);
   if (!s) return "The US market is closed that day.";
   if (runAt < s.start || runAt > s.end - 5 * 60_000) return "Pick a time while the US market is open, and at least 5 minutes before it closes.";
