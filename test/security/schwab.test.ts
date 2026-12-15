@@ -20,7 +20,7 @@ vi.mock("@/lib/portfolio/secure-store", () => ({
 
 const connect = await import("@/app/api/schwab/connect/route");
 const callback = await import("@/app/api/schwab/callback/route");
-const { disconnectSchwab, finishSignIn } = await import("@/app/portfolio/stocks/actions");
+const { disconnectSchwab, finishSignIn, previewBuy } = await import("@/app/portfolio/stocks/actions");
 const { schwabGet, SchwabSignInNeeded } = await import("@/lib/schwab/oauth");
 const { getBrokerage } = await import("@/lib/schwab/brokerage");
 
@@ -48,6 +48,9 @@ beforeEach(() => {
     if (String(url).endsWith("/oauth/token")) {
       return Response.json({ access_token: "acc-new", refresh_token: "ref-new", expires_in: 1800 }, { status: tokenStatus });
     }
+    if (String(url).endsWith("/accountNumbers")) return Response.json([{ accountNumber: "12345678", hashValue: "A".repeat(64) }]);
+    if (String(url).includes("/quotes")) return Response.json({ VOO: { quote: { askPrice: 50 } } });
+    if (String(url).endsWith("/previewOrder")) return Response.json({ orderValidationResult: { rejects: [] }, accountNumber: "12345678" });
     return Response.json(accounts, { status: apiStatus.shift() ?? 200 });
   });
 });
@@ -148,5 +151,38 @@ describe("positions", () => {
     vi.stubEnv("SCHWAB_CLIENT_SECRET", "");
     expect((await getBrokerage()).status).toBe("off");
     expect((await connect.GET()).status).toBe(404);
+  });
+});
+
+describe("order preview", () => {
+  const form = (amount = "5") => {
+    const fd = new FormData();
+    fd.set("symbol", "VOO");
+    fd.set("amount", amount);
+    return fd;
+  };
+
+  it("is owner only", async () => {
+    isOwner.mockResolvedValue(false);
+    docs.set("schwab-tokens", tokens());
+    expect(await previewBuy({ ok: false }, form())).toEqual({ ok: false, message: "Not found." });
+    expect(calls).toEqual([]);
+  });
+
+  it("sends previews only, never an order, and hides the account", async () => {
+    docs.set("schwab-tokens", tokens());
+    const r = await previewBuy({ ok: false }, form());
+    expect(r).toMatchObject({ ok: true, priceUsd: 50, checks: [{ verdict: "accepted" }, { verdict: "accepted" }, { verdict: "accepted" }] });
+    const posts = calls.filter((c) => c.body);
+    expect(posts).toHaveLength(3);
+    expect(posts.every((c) => c.url.endsWith("/previewOrder"))).toBe(true);
+    expect(calls.some((c) => /\/orders/.test(c.url))).toBe(false);
+    expect(JSON.stringify(r)).not.toMatch(/12345678|A{20}/);
+  });
+
+  it("stops over-limit and over-balance amounts before contacting Schwab about them", async () => {
+    docs.set("schwab-tokens", tokens());
+    for (const amount of ["1001", "101"]) expect((await previewBuy({ ok: false }, form(amount))).ok).toBe(false); // $100 cash
+    expect(calls.some((c) => c.url.endsWith("/previewOrder"))).toBe(false);
   });
 });
