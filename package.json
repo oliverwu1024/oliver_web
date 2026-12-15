@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
     "@noble/hashes": "^2.5.0",
     "@scure/base": "^2.5.1",
     "@scure/bip32": "^2.5.0",

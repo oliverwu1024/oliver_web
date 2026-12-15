@@ -1,0 +1,121 @@
+import { CASH_KEY, drift } from "@/lib/analysis/allocation";
+import type { InsightsData } from "@/lib/analysis/load";
+import { FLAG_TEXT, LABEL_TEXT } from "@/lib/analysis/radar";
+import type { Snapshot } from "@/lib/portfolio/snapshot-shared";
+
+/**
+ * The numbers Claude is allowed to talk about. Everything here is computed by
+ * our own code (radar, risk, allocation); the model only writes prose around
+ * it, so it never has to invent a price or an RSI. USD throughout, rounded so
+ * the context stays small.
+ */
+
+const r = (v: number | null | undefined, d = 2) => (v == null || !Number.isFinite(v) ? null : Number(v.toFixed(d)));
+
+function changeSince(snaps: Snapshot[], days: number, now: number): number | null {
+  const ok = snaps.filter((s) => !s.partial);
+  if (ok.length < 2) return null;
+  const latest = ok[ok.length - 1];
+  const cutoff = now - days * 86_400_000;
+  const base = [...ok].reverse().find((s) => s.t <= cutoff);
+  if (!base || base.total <= 0) return null;
+  return ((latest.total - base.total) / base.total) * 100;
+}
+
+export interface AiContext {
+  asOf: string;
+  melbourneTime: string;
+  demoData: boolean;
+  incompleteSources: string[];
+  netWorth: {
+    assetsUsd: number;
+    cashAndStablesUsd: number;
+    defiDebtUsd: number;
+    vsAllTimeHighPct: number | null;
+    change1dPct: number | null;
+    change7dPct: number | null;
+    change30dPct: number | null;
+  };
+  allocation: { asset: string; valueUsd: number; weightPct: number; targetPct: number | null; driftPts: number | null }[];
+  radar: {
+    asset: string;
+    held: boolean;
+    priceUsd: number;
+    dipScore: number;
+    zone: string;
+    rsiDaily: number | null;
+    rsiWeekly: number | null;
+    vs200dMaPct: number | null;
+    from1yHighPct: number | null;
+    suggestedBuyLevels: { priceUsd: number; belowNowPct: number; basis: string }[];
+    warnings: string[];
+  }[];
+  risk: {
+    volatility1yPct: number | null;
+    maxDrawdown1yPct: number | null;
+    currentDrawdownPct: number | null;
+    return1yPct: number | null;
+    sharpe: number | null;
+    top1Pct: number;
+    effectivePositions: number;
+  };
+  notes: string[];
+}
+
+export function shapeContext(d: InsightsData, snapshots: Snapshot[], now = new Date()): AiContext {
+  const t = now.getTime();
+  const rows = drift(d.positions, d.targets);
+  return {
+    asOf: now.toISOString(),
+    melbourneTime: now.toLocaleString("en-AU", { timeZone: "Australia/Melbourne", dateStyle: "full", timeStyle: "short" }),
+    demoData: d.demo,
+    incompleteSources: d.sourcesFailing,
+    netWorth: {
+      assetsUsd: r(d.totalUsd, 0)!,
+      cashAndStablesUsd: r(d.cashUsd, 0)!,
+      defiDebtUsd: r(d.debtUsd, 0)!,
+      vsAllTimeHighPct: r(d.netWorthVsPeakPct, 1),
+      change1dPct: r(changeSince(snapshots, 1, t), 1),
+      change7dPct: r(changeSince(snapshots, 7, t), 1),
+      change30dPct: r(changeSince(snapshots, 30, t), 1),
+    },
+    allocation: rows.map((x) => ({
+      asset: x.key === CASH_KEY ? "CASH (cash accounts + stablecoins)" : x.key,
+      valueUsd: r(x.valueUsd, 0)!,
+      weightPct: r(x.currentPct, 1)!,
+      targetPct: r(x.targetPct, 1),
+      driftPts: r(x.driftPct, 1),
+    })),
+    radar: d.radar.map((x) => ({
+      asset: x.key,
+      held: x.held,
+      priceUsd: r(x.price, x.price < 1 ? 6 : 2)!,
+      dipScore: Math.round(x.score),
+      zone: LABEL_TEXT[x.label],
+      rsiDaily: r(x.rsiDaily, 1),
+      rsiWeekly: r(x.rsiWeekly, 1),
+      vs200dMaPct: r(x.vsSma200Pct, 1),
+      from1yHighPct: r(x.drawdown1yPct, 1),
+      suggestedBuyLevels: x.levels.map((l) => ({
+        priceUsd: r(l.price, l.price < 1 ? 6 : 2)!,
+        belowNowPct: r(l.distancePct, 1)!,
+        basis: l.sources.join(", "),
+      })),
+      warnings: x.flags.map((f) => FLAG_TEXT[f]),
+    })),
+    risk: {
+      volatility1yPct: r(d.risk.volatilityPct, 1),
+      maxDrawdown1yPct: r(d.risk.maxDrawdownPct, 1),
+      currentDrawdownPct: r(d.risk.currentDrawdownPct, 1),
+      return1yPct: r(d.risk.returnPct, 1),
+      sharpe: r(d.risk.sharpe, 2),
+      top1Pct: r(d.risk.top1Pct, 1)!,
+      effectivePositions: r(d.risk.effectivePositions, 1)!,
+    },
+    notes: [
+      "Dip score 0–100: higher = more stretched to the downside = better moment to add. It is a timing aid, not a forecast.",
+      "Stocks are not connected yet (Schwab pending); the portfolio is crypto + cash.",
+      ...d.radarErrors.map((e) => `No radar for ${e.key}: ${e.message}`),
+    ],
+  };
+}

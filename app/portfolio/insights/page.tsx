@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import { aiConfigured } from "@/lib/ai/client";
 import { isOwner } from "@/lib/portfolio/access";
 import { getDisplayFx } from "@/lib/portfolio/fx";
 import { fmtMoney, fmtPct } from "@/lib/portfolio/format";
@@ -8,11 +9,13 @@ import { CASH_KEY, drift, type Targets } from "@/lib/analysis/allocation";
 import { loadInsights } from "@/lib/analysis/load";
 import { DemoNotice } from "../_components/Notices";
 import Tile from "../_components/Tile";
+import AskBox from "./AskBox";
 import DeployPlanner from "./DeployPlanner";
 import RadarTable from "./RadarTable";
 import TargetsEditor from "./TargetsEditor";
 
 export const metadata: Metadata = { title: "Insights · Portfolio" };
+export const maxDuration = 300; // the Ask box runs tools and web searches
 
 const num = (v: number | null, digits = 2) => (v == null ? "—" : v.toFixed(digits));
 const pct = (v: number | null, signed = false) => (v == null ? "—" : fmtPct(v, signed));
@@ -86,6 +89,8 @@ export default async function InsightsPage() {
           {r.top3Pct.toFixed(0)}%
         </Tile>
       </div>
+
+      <AskBox enabled={aiConfigured()} />
 
       <RadarTable rows={d.radar} errors={d.radarErrors} />
 
