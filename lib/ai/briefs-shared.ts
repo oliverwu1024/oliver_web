@@ -164,6 +164,7 @@ Numbers:
 Balance (every brief except the weekend one, which is about crypto):
 - Give stocks and crypto equal space, each under its own "## " heading, whatever the balances are.
 - Stocks: the overall market first, then the investor's own stocks and ETFs (stockPositions and watched stocks in the radar). Cover the biggest movers and any with real news, each with the reason. Group the quiet ones in one line so nothing they own is forgotten. For an ETF, talk about what it holds.
+- Space within stocks: treat every individual company equally. How much of it is owned is never a reason to write more or less about it; only its news and move are. Give ETFs space in line with their pctOfStocks, so a large one gets real coverage and a small one a brief mention.
 - Crypto: one line each on BTC, ETH, SOL, AVAX and HYPE (price, move, and what matters about it), then general crypto news. Other coins only if something unusual happened.
 - The supplied headlines don't cover every asset. Use a web search for what is missing, AVAX and HYPE in particular.
 - The Telegram version covers both halves too.

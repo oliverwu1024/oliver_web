@@ -1,7 +1,7 @@
 import "server-only";
 import { cachedFor } from "@/lib/market/cache";
 import type { RadarRow } from "@/lib/analysis/load";
-import { fairShare, mergeNews, parseGoogleNews, parseRss, type NewsAsset, type NewsItem } from "./rss";
+import { fairShare, mergeNews, parseGoogleNews, parseRss, weightedShare, type NewsAsset, type NewsItem } from "./rss";
 
 /** Headlines from publishers' public RSS feeds. No keys, no cost; every link opens the original article. */
 
@@ -77,17 +77,19 @@ export const assetsOf = (radar: Pick<RadarRow, "market" | "key" | "name">[]): Ne
  * A compact mix for Claude: stories about the investor's assets, sharing room
  * fairly between them, then the general picture. `stockShare` (0–1) splits both
  * between stocks and crypto, because crypto sites publish far more often. A side
- * with too few stories gives its room to the other.
+ * with too few stories gives its room to the other. `weights` (see weights.ts)
+ * divides the stock side between names; without it they take equal turns.
  */
-export function headlinesForAi(all: NewsItem[], stockShare = 0.5, mine = 24, general = 10) {
+export function headlinesForAi(all: NewsItem[], stockShare = 0.5, weights = new Map<string, number>(), mine = 24, general = 10) {
   const news = all.filter((n) => !n.displayOnly);
-  const pick = (from: NewsItem[], total: number, choose: (n: NewsItem[], limit: number) => NewsItem[]) => {
+  const pick = (from: NewsItem[], total: number, choose: (n: NewsItem[], limit: number, side: NewsItem["topic"]) => NewsItem[]) => {
     const markets = from.filter((n) => n.topic === "markets");
     const crypto = from.filter((n) => n.topic === "crypto");
     const m = Math.min(markets.length, Math.max(Math.round(total * stockShare), total - crypto.length));
-    return [...choose(markets, m), ...choose(crypto, total - m)];
+    return [...choose(markets, m, "markets"), ...choose(crypto, total - m, "crypto")];
   };
-  const about = pick(news.filter((n) => n.assets.length), mine, fairShare);
+  const about = pick(news.filter((n) => n.assets.length), mine, (n, limit, side) =>
+    side === "markets" && weights.size ? weightedShare(n, limit, weights) : fairShare(n, limit));
   const rest = pick(news.filter((n) => !n.assets.length), general, (n, limit) => n.slice(0, limit));
   return [...about, ...rest].map((n) => ({
     headline: n.title,

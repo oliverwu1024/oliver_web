@@ -2,6 +2,7 @@ import { CASH_KEY, drift } from "@/lib/analysis/allocation";
 import type { InsightsData } from "@/lib/analysis/load";
 import { FLAG_TEXT, LABEL_TEXT } from "@/lib/analysis/radar";
 import { buyCostUsd, costBasis, sinceBuyPct, assetId, type Buy } from "@/lib/journal/journal";
+import { isEtf } from "@/lib/news/weights";
 import type { BotSnapshot } from "@/lib/hyperliquid/load";
 import type { Snapshot } from "@/lib/portfolio/snapshot-shared";
 
@@ -41,7 +42,7 @@ export interface AiContext {
     change30dPct: number | null;
   };
   allocation: { asset: string; valueUsd: number; weightPct: number; targetPct: number | null; driftPts: number | null }[];
-  stockPositions: { symbol: string; name: string; changeTodayPct: number | null; shares: number; avgCostUsd: number | null; valueUsd: number; pnlPct: number | null }[];
+  stockPositions: { symbol: string; name: string; type: "ETF" | "company"; pctOfStocks: number | null; changeTodayPct: number | null; shares: number; avgCostUsd: number | null; valueUsd: number; pnlPct: number | null }[];
   /** An automated strategy on Hyperliquid; null when there is none or it is unused. */
   tradingBot: { accountUsd: number; pnl24hUsd: number; pnl7dUsd: number; pnl30dUsd: number; return30dPct: number | null; openPositions: string[] } | null;
   defiLoans: { protocol: string; debtUsd: number; collateralUsd: number; loanToCollateralPct: number | null }[];
@@ -93,6 +94,7 @@ export function shapeContext(
 ): AiContext {
   const t = now.getTime();
   const rows = drift(d.positions, d.targets);
+  const stocksUsd = (d.stocks ?? []).reduce((a, p) => a + Math.max(p.valueUsd, 0), 0);
   return {
     asOf: now.toISOString(),
     melbourneTime: now.toLocaleString("en-AU", { timeZone: "Australia/Melbourne", dateStyle: "full", timeStyle: "short" }),
@@ -117,6 +119,8 @@ export function shapeContext(
     stockPositions: (d.stocks ?? []).map((p) => ({
       symbol: p.symbol,
       name: p.name,
+      type: isEtf(p) ? "ETF" : "company",
+      pctOfStocks: stocksUsd > 0 ? r((p.valueUsd / stocksUsd) * 100, 1) : null,
       changeTodayPct: p.dayChangeUsd != null && p.valueUsd - p.dayChangeUsd > 0 ? r((p.dayChangeUsd / (p.valueUsd - p.dayChangeUsd)) * 100, 1) : null,
       shares: r(p.qty, 4)!,
       avgCostUsd: r(p.avgUsd, 2),

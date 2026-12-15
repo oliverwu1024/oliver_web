@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { headlinesForAi } from "./load";
+import { isEtf, stockWeights } from "./weights";
 import { fairShare, parseGoogleNews, type NewsItem } from "./rss";
 
 let t = 1000;
@@ -27,6 +28,20 @@ describe("headlines for Claude", () => {
     expect(out).toHaveLength(34);
     const count = (a: string) => tags(out).filter((x) => x === a).length;
     expect([count("VOO"), count("KO"), count("BTC"), count("SOL")]).toEqual([10, 2, 10, 2]);
+  });
+  it("gives ETFs their percentage and companies equal room, whatever is held of each", () => {
+    const held = [{ symbol: "VOO", valueUsd: 5000, etf: true }, { symbol: "BIG", valueUsd: 4900, etf: false }, { symbol: "TINY", valueUsd: 100, etf: false }];
+    const names = ["VOO", "BIG", "TINY", "QQQ"].map((symbol) => ({ symbol, name: symbol }));
+    const weights = stockWeights(held, names);
+    expect(Object.fromEntries(weights)).toEqual({ VOO: 0.5, BIG: 0.25, TINY: 0.25 });
+    const flood = [...names.flatMap((n) => many("markets", 30, [n.symbol])), ...many("crypto", 60, ["BTC"])];
+    const got = tags(headlinesForAi(flood, 0.5, weights));
+    // QQQ is only watched, so it has no percentage: one story.
+    expect(["VOO", "BIG", "TINY", "QQQ", "BTC"].map((a) => got.filter((x) => x === a).length)).toEqual([5, 3, 3, 1, 12]);
+  });
+  it("falls back to equal turns with no holdings, and knows a fund when it sees one", () => {
+    expect(stockWeights([], [{ symbol: "VOO", name: "x" }]).size).toBe(0);
+    expect([{ symbol: "ZZZ", name: "Z", assetType: "COLLECTIVE_INVESTMENT" }, { symbol: "VOO", name: "VOO" }, { symbol: "SMH", name: "VanEck Semiconductor ETF" }, { symbol: "NTRS", name: "Northern Trust", assetType: "EQUITY" }].map(isEtf)).toEqual([true, true, true, false]);
   });
   it("fills the space when one side is short, and leaves out display-only stories", () => {
     expect(headlinesForAi([...many("crypto", 50), ...many("markets", 1)])).toHaveLength(10);

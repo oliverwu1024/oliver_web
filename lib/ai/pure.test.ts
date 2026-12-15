@@ -83,5 +83,5 @@ it("splits weekday news evenly and keeps weekends on crypto", () => {
 
 it("gives Claude each stock's move today", () => {
   const stocks = [{ symbol: "VOO", name: "Vanguard", qty: 2, avgUsd: 100, valueUsd: 220, dayChangeUsd: 20 }];
-  expect(shapeContext({ ...insights, stocks }, [], now).stockPositions).toEqual([{ symbol: "VOO", name: "Vanguard", changeTodayPct: 10, shares: 2, avgCostUsd: 100, valueUsd: 220, pnlPct: 10 }]);
+  expect(shapeContext({ ...insights, stocks }, [], now).stockPositions).toEqual([{ symbol: "VOO", name: "Vanguard", type: "ETF", pctOfStocks: 100, changeTodayPct: 10, shares: 2, avgCostUsd: 100, valueUsd: 220, pnlPct: 10 }]);
 });
