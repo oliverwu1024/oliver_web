@@ -6,7 +6,8 @@ import { isOwner } from "@/lib/portfolio/access";
 import { fmtMoney, fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { getDisplayFx } from "@/lib/portfolio/fx";
 import { getBrokerage } from "@/lib/schwab/brokerage";
-import { callbackIsOurs } from "@/lib/schwab/oauth";
+import { callbackIsOurs, schwabGet } from "@/lib/schwab/oauth";
+import { parseQuotes, type PriceInfo } from "@/lib/schwab/quotes";
 import { syncOrders } from "@/lib/schwab/orders";
 import { loadScheduled } from "@/lib/schwab/scheduled-store";
 import Delta from "../_components/Delta";
@@ -21,13 +22,24 @@ const when = (t: number) =>
   new Date(t).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", dateStyle: "medium", timeStyle: "short" });
 const tone = (v: number | null) => (v == null ? "text-muted" : v >= 0 ? "text-gain" : "text-loss");
 
+/** Times are a nicety: if Schwab can't provide them the table still shows. */
+async function priceTimes(symbols: string[]): Promise<Record<string, PriceInfo>> {
+  if (!symbols.length) return {};
+  const q = new URLSearchParams({ symbols: symbols.map((s) => s.replace(".", "/")).join(","), fields: "quote,extended,regular" });
+  return schwabGet(`/marketdata/v1/quotes?${q}`).then(parseQuotes).catch(() => ({}));
+}
+
 export default async function StocksPage({ searchParams }: { searchParams: Promise<{ connect?: string }> }) {
   await connection();
   if (!(await isOwner())) notFound();
 
   const [sp, b, { currency, perUsd }] = await Promise.all([searchParams, getBrokerage(), getDisplayFx()]);
   const d = b.data;
-  const [orders, scheduled] = await Promise.all([syncOrders().catch(() => []), loadScheduled().catch(() => [])]);
+  const [orders, scheduled, quotes] = await Promise.all([
+    syncOrders().catch(() => []),
+    loadScheduled().catch(() => []),
+    b.status === "ok" && d ? priceTimes(d.positions.filter((p) => p.chartable).map((p) => p.symbol)) : ({} as Record<string, PriceInfo>),
+  ]);
   const day = d?.positions.reduce<number | null>((a, p) => (a == null || p.dayChangeUsd == null ? null : a + p.dayChangeUsd), 0) ?? null;
   const prev = d && day != null ? d.totalUsd - day : 0;
   const costed = d?.positions.filter((p) => p.avgUsd != null) ?? [];
@@ -96,7 +108,13 @@ export default async function StocksPage({ searchParams }: { searchParams: Promi
           </div>
 
           <section className="rounded-2xl bg-surface border border-foreground/5 overflow-hidden">
-            <h2 className="px-6 pt-5 pb-3 text-sm font-mono text-muted uppercase tracking-wider">Positions</h2>
+            <div className="px-6 pt-5 pb-3">
+              <h2 className="text-sm font-mono text-muted uppercase tracking-wider">Positions</h2>
+              <p className="mt-1 text-xs text-muted">
+                {b.updatedAt && `Loaded ${when(b.updatedAt)}, Melbourne time. `}
+                Prices can include extended and overnight trading, so they may differ from Schwab&apos;s website when the market is closed.
+              </p>
+            </div>
             {d.positions.length === 0 ? (
               <p className="px-6 pb-6 text-sm text-muted">No positions in this account.</p>
             ) : (
@@ -105,7 +123,7 @@ export default async function StocksPage({ searchParams }: { searchParams: Promi
                   <thead className="text-xs text-muted">
                     <tr className="border-y border-foreground/5">
                       <th scope="col" className="px-6 py-2 text-left font-medium">Holding</th>
-                      {["Shares", "Average cost", "Today", "Value", "Profit or loss", "Weight"].map((h) => (
+                      {["Shares", "Average cost", "Price", "Today", "Value", "Profit or loss", "Weight"].map((h) => (
                         <th key={h} scope="col" className="px-3 last:pr-6 py-2 text-right font-medium">{h}</th>
                       ))}
                     </tr>
@@ -114,6 +132,9 @@ export default async function StocksPage({ searchParams }: { searchParams: Promi
                     {d.positions.map((p) => {
                       const c = p.avgUsd == null ? null : p.avgUsd * p.qty;
                       const gain = c == null ? null : p.valueUsd - c;
+                      const quote = quotes[p.symbol];
+                      // What Schwab valued each share at, which is what the totals use.
+                      const priceUsd = p.chartable && p.qty > 0 ? p.valueUsd / p.qty : null;
                       return (
                         <tr key={p.symbol}>
                           <td className="px-6 py-3">
@@ -126,6 +147,15 @@ export default async function StocksPage({ searchParams }: { searchParams: Promi
                           </td>
                           <td className="px-3 py-3 text-right">{fmtQty(p.qty)}</td>
                           <td className="px-3 py-3 text-right">{fmtPrice(p.avgUsd)}</td>
+                          <td className="px-3 py-3 text-right whitespace-nowrap">
+                            {fmtPrice(priceUsd)}
+                            {quote && (
+                              <div className="text-xs text-muted">
+                                Last trade {fmtPrice(quote.lastUsd)}, {when(quote.lastAt)}
+                                {quote.regularUsd != null && quote.regularUsd !== quote.lastUsd && <div>Regular hours {fmtPrice(quote.regularUsd)}</div>}
+                              </div>
+                            )}
+                          </td>
                           <td className={`px-3 py-3 text-right ${tone(p.dayChangeUsd)}`}>
                             {p.dayChangeUsd == null ? "—" : fmtMoney(p.dayChangeUsd * perUsd, currency)}
                           </td>
