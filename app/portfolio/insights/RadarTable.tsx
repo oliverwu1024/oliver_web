@@ -65,6 +65,11 @@ export default function RadarTable({ rows, errors }: { rows: RadarRow[]; errors:
                       <span className={`inline-block mt-1.5 text-[11px] px-2 py-0.5 rounded-full border ${style.chip}`}>
                         {LABEL_TEXT[r.label]}
                       </span>
+                      {r.market === "stock" && (
+                        <Link href={`/portfolio/stocks/buy?symbol=${encodeURIComponent(r.key)}`} className="ml-2 text-xs text-accent hover:underline">
+                          Buy
+                        </Link>
+                      )}
                       {r.flags.map((f) => (
                         <div key={f} className="text-[11px] text-muted mt-1">⚠ {FLAG_TEXT[f]}</div>
                       ))}

@@ -5,13 +5,23 @@ import type { OrderRecord } from "@/lib/schwab/order";
 
 const docs = new Map<string, unknown>();
 const claimed = new Set<string>();
+let locks: Promise<unknown> = Promise.resolve();
 const isOwner = vi.fn();
 const sendToOwner = vi.fn();
 let cashUsd = 500;
+vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/portfolio/access", () => ({ isOwner: () => isOwner() }));
 vi.mock("@/lib/portfolio/snapshots", () => ({ melbourneDate: () => "2026-12-16" }));
-vi.mock("@/lib/portfolio/once", () => ({ claimOnce: async (k: string) => !claimed.has(k) && !!claimed.add(k) }));
+vi.mock("@/lib/portfolio/once", () => ({
+  claimOnce: async (k: string) => !claimed.has(k) && !!claimed.add(k),
+  withLock: async (_: string, fn: () => unknown) => {
+    const run = locks.then(fn);
+    locks = run.then(() => {}, () => {});
+    return run;
+  },
+}));
+vi.mock("@/lib/analysis/load", () => ({ loadInsights: vi.fn() }));
 vi.mock("@/lib/portfolio/secure-store", () => ({
   readEncrypted: async (k: string) => structuredClone(docs.get(k) ?? null),
   writeEncrypted: async (k: string, v: unknown) => void docs.set(k, structuredClone(v)),
@@ -19,11 +29,15 @@ vi.mock("@/lib/portfolio/secure-store", () => ({
 vi.mock("@/lib/telegram/api", () => ({ SITE_URL: "https://x.test", telegramConfigured: () => true, sendToOwner: (...a: unknown[]) => sendToOwner(...a) }));
 vi.mock("@/lib/schwab/brokerage", () => ({ getBrokerage: async () => ({ status: "ok", data: { cashUsd, totalUsd: 1, positions: [] } }) }));
 
-const { confirmBuy, reviewBuy } = await import("@/app/portfolio/stocks/order-actions");
+const { cancelOrder, cancelScheduled, confirmBuy, lookupStock, reviewBuy } = await import("@/app/portfolio/stocks/order-actions");
 const { syncOrders } = await import("@/lib/schwab/orders");
+const { runScheduled } = await import("@/lib/schwab/scheduled");
+const { POST: runJob } = await import("@/app/api/jobs/[job]/route");
 
 // A small pretend Schwab.
 let price = 50;
+let down = false;
+const cancelled: string[] = [];
 let marketOpen = true;
 let preview: unknown = {};
 let place: () => Response | Promise<Response>;
@@ -36,13 +50,13 @@ const schwabOrder = (o: object = {}) => ({
   ...o,
 });
 const orders = () => (docs.get("orders") ?? []) as OrderRecord[];
-const form = (amount = "50", symbol = "VOO") => {
+const form = (size = "50", o: Record<string, string> = {}) => {
   const fd = new FormData();
-  for (const [k, v] of Object.entries({ symbol, amount, reason: "cheap" })) fd.set(k, v);
+  for (const [k, v] of Object.entries({ symbol: "VOO", type: "MARKET", by: "usd", size, when: "now", reason: "cheap", ...o })) fd.set(k, v);
   return fd;
 };
-const review = async (amount?: string) => {
-  const r = await reviewBuy({ step: "form" }, form(amount));
+const review = async (size?: string, o?: Record<string, string>) => {
+  const r = await reviewBuy({ step: "form" }, form(size, o));
   if (r.step !== "review") throw new Error(`no review: ${r.message}`);
   return r.ticket;
 };
@@ -55,6 +69,9 @@ beforeEach(() => {
   schwabOrders = [schwabOrder()];
   cashUsd = 500;
   price = 50;
+  down = false;
+  cancelled.length = 0;
+  locks = Promise.resolve();
   marketOpen = true;
   preview = { orderStrategy: { status: "ACCEPTED" }, orderValidationResult: { rejects: [] } };
   place = () => new Response(null, { status: 201, headers: { location: "https://api.schwabapi.com/trader/v1/accounts/X/orders/777" } });
@@ -71,6 +88,12 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubGlobal("fetch", async (input: string, init: { method?: string; body?: string }) => {
     const url = String(input);
+    if (down) throw new Error("Schwab is down");
+    if (url.endsWith("/oauth/token")) return Response.json({ access_token: "a2", refresh_token: "r", expires_in: 1800 }); // overnight renewal
+    if (init.method === "DELETE") {
+      cancelled.push(url);
+      return new Response(null, { status: 200 });
+    }
     if (init.method === "POST" && url.endsWith("/previewOrder")) return Response.json(preview);
     if (init.method === "POST" && url.endsWith("/orders")) {
       placed.push({ url, body: JSON.parse(init.body!) });
@@ -79,6 +102,11 @@ beforeEach(() => {
     if (url.endsWith("/accountNumbers")) return Response.json([{ accountNumber: "1", hashValue: "A".repeat(64) }]);
     if (url.includes("/quotes")) return Response.json({ VOO: { quote: { askPrice: price } } });
     if (url.includes("/markets?")) {
+      const day = url.match(/date=(\d{4}-\d{2}-\d{2})/)?.[1];
+      if (day) {
+        const holiday = day === "2026-12-17" || [0, 6].includes(new Date(day).getUTCDay());
+        return Response.json({ equity: { EQ: holiday ? { isOpen: false } : { isOpen: false, sessionHours: { regularMarket: [{ start: `${day}T09:30:00-05:00`, end: `${day}T16:00:00-05:00` }] } } } });
+      }
       return Response.json({ equity: { EQ: { isOpen: marketOpen, sessionHours: { regularMarket: [{ start: "2026-12-15T09:30:00-05:00", end: "2026-12-15T16:00:00-05:00" }] } } } });
     }
     if (url.includes("/orders?")) return Response.json(schwabOrders);
@@ -90,7 +118,7 @@ beforeEach(() => {
 describe("a normal buy", () => {
   it("reviews without buying, then buys once, journals it and tells the owner", async () => {
     const t = await review();
-    expect(t).toMatchObject({ symbol: "VOO", shares: 1, priceUsd: 50 });
+    expect(t).toMatchObject({ draft: { symbol: "VOO" }, shares: 1, priceUsd: 50, amountUsd: 50 });
     expect(placed).toEqual([]);
     expect(await confirmBuy(t.id)).toMatchObject({ done: true, ok: true });
     expect(placed).toHaveLength(1);
@@ -107,6 +135,25 @@ describe("a normal buy", () => {
     expect(r.filter((x) => x.done)).toHaveLength(1);
     expect((await confirmBuy(t.id)).ok).toBe(false);
     expect(placed).toHaveLength(1);
+  });
+
+  it("sends limit orders with their price, even while the market is closed", async () => {
+    marketOpen = false;
+    schwabOrders = [schwabOrder({ status: "WORKING", filledQuantity: 0, orderActivityCollection: [] })];
+    const t = await review("50", { type: "LIMIT", limit: "40", duration: "GTC" });
+    expect(t).toMatchObject({ shares: 1.25, priceUsd: 40 });
+    expect(await confirmBuy(t.id)).toMatchObject({ done: true, ok: true });
+    expect(placed[0].body).toMatchObject({ orderType: "LIMIT", price: "40.00", duration: "GOOD_TILL_CANCEL" });
+  });
+
+  it("keeps cash promised to a waiting order from being spent twice", async () => {
+    schwabOrders = [schwabOrder({ status: "WORKING", filledQuantity: 0, orderActivityCollection: [] })];
+    await confirmBuy((await review("400", { type: "LIMIT", limit: "40" })).id);
+    expect(await reviewBuy({ step: "form" }, form("150"))).toMatchObject({ step: "form", message: expect.stringContaining("available Schwab cash ($100.00)") });
+  });
+
+  it("refuses a buy stop below the market, which would fire at once", async () => {
+    expect(await reviewBuy({ step: "form" }, form("50", { type: "STOP", stop: "45" }))).toMatchObject({ step: "form", message: expect.stringContaining("above the current price") });
   });
 
   it("settles a slow fill later, exactly once", async () => {
@@ -195,13 +242,169 @@ describe("when Schwab's answer is lost", () => {
   });
 });
 
-it("only the owner's confirm action (and the page's on/off check) can reach the code that buys", () => {
+describe("scheduled orders", () => {
+  // The pretend clock starts Tuesday 11:00 in New York = Wednesday 03:00 in Melbourne.
+  const later = (o: Record<string, string> = {}) => ({ when: "later", runAt: "2026-12-17T01:35", ...o }); // Wed 9:35 New York
+  const due = Date.parse("2026-12-16T14:35:00Z");
+  const schedule = async (size?: string, o?: Record<string, string>) => {
+    const t = await review(size, later(o));
+    expect(await confirmBuy(t.id)).toMatchObject({ done: true, ok: true });
+    return t.id;
+  };
+  const list = () => (docs.get("scheduled-orders") ?? []) as { id: string }[];
+  const at = (t: number) => {
+    vi.setSystemTime(t);
+    return runScheduled(t);
+  };
+  const openOn = () => {
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (u: string, i: RequestInit) =>
+      String(u).endsWith("/markets?markets=equity")
+        ? Response.json({ equity: { EQ: { isOpen: marketOpen, sessionHours: { regularMarket: [{ start: "2026-12-16T09:30:00-05:00", end: "2026-12-16T16:00:00-05:00" }] } } } })
+        : real(u, i));
+  };
+  const texts = () => sendToOwner.mock.calls.map((c) => c[0] as string);
+
+  it("buys nothing when scheduled or early, then buys once when due", async () => {
+    await schedule();
+    expect(placed).toEqual([]);
+    openOn();
+    expect(await at(due - 60_000)).toBe(0);
+    expect(placed).toEqual([]);
+    expect(await at(due)).toBe(1);
+    expect(placed).toHaveLength(1);
+    expect(await at(due + 60_000)).toBe(0);
+    expect(placed).toHaveLength(1);
+    expect(list()).toEqual([]);
+    expect(texts()).toHaveLength(1);
+    expect(texts()[0]).toContain("Bought");
+  });
+
+  it("two runs at the same instant still buy once", async () => {
+    await schedule();
+    openOn();
+    vi.setSystemTime(due);
+    await Promise.all([runScheduled(due), runScheduled(due), runScheduled(due)]);
+    expect(placed).toHaveLength(1);
+  });
+
+  it("still buys when the price has risen a lot: same dollars, fewer shares", async () => {
+    await schedule("50");
+    openOn();
+    price = 100;
+    schwabOrders = [schwabOrder({ filledQuantity: 0.5, orderLegCollection: [{ instruction: "BUY", quantity: 0.5, instrument: { symbol: "VOO" } }] })];
+    await at(due);
+    expect(placed[0].body.orderLegCollection[0].quantity).toBe(0.5);
+  });
+
+  it("respects a highest price only when one was set", async () => {
+    await schedule("50", { maxPrice: "55" });
+    openOn();
+    price = 56;
+    await at(due);
+    expect(placed).toEqual([]);
+    expect(texts()[0]).toContain("above the $55.00 you set");
+  });
+
+  it("can be scheduled without the cash, and is skipped with a message if it never arrives", async () => {
+    cashUsd = 0;
+    const r = await reviewBuy({ step: "form" }, form("50", later()));
+    expect(r).toMatchObject({ step: "review", notes: [expect.stringContaining("Add at least $50.00")] });
+    if (r.step === "review") await confirmBuy(r.ticket.id);
+    openOn();
+    await at(due);
+    expect(placed).toEqual([]);
+    expect(texts()[0]).toMatch(/Skipped[\s\S]*available Schwab cash/);
+    expect(list()).toEqual([]);
+  });
+
+  it("keeps trying through an outage until that day's close, never into the next day", async () => {
+    await schedule();
+    openOn();
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async () => { throw new Error("down"); });
+    await at(due);
+    await at(due + 3 * 3_600_000);
+    expect(list()).toHaveLength(1);
+    vi.stubGlobal("fetch", real);
+    await at(due + 3 * 3_600_000 + 60_000);
+    expect(placed).toHaveLength(1);
+
+    placed.length = 0;
+    vi.setSystemTime(Date.parse("2026-12-15T16:00:00Z"));
+    docs.delete("orders");
+    await schedule();
+    await at(due + 24 * 3_600_000);
+    expect(placed).toEqual([]);
+    expect(texts().at(-1)).toContain("Skipped");
+  });
+
+  it("a cancelled order never runs", async () => {
+    const id = await schedule();
+    isOwner.mockResolvedValue(false);
+    expect((await cancelScheduled(id)).ok).toBe(false);
+    isOwner.mockResolvedValue(true);
+    expect((await cancelScheduled(id)).ok).toBe(true);
+    openOn();
+    await at(due);
+    expect(placed).toEqual([]);
+    expect((await cancelScheduled(id)).ok).toBe(false);
+  });
+
+  it.each([
+    ["the past", "2026-12-16T02:00"], ["before the open", "2026-12-17T01:00"], ["after the close", "2026-12-17T08:30"], ["a holiday", "2026-12-18T02:00"],
+    ["a weekend", "2026-12-20T02:00"], ["more than a week ahead", "2026-12-29T02:00"], ["nonsense", "soon"],
+  ])("can't be set for %s", async (_, runAt) => {
+    docs.set("schwab-tokens", { ...(docs.get("schwab-tokens") as object), connectedAt: Date.now() });
+    expect((await reviewBuy({ step: "form" }, form("50", later({ runAt })))).step).toBe("form");
+  });
+
+  it("warns up front when the Schwab login would run out first", async () => {
+    docs.set("schwab-tokens", { ...(docs.get("schwab-tokens") as object), connectedAt: Date.now() - 6.5 * 86_400_000 });
+    expect(await reviewBuy({ step: "form" }, form("50", later()))).toMatchObject({ step: "form", message: expect.stringContaining("login runs out") });
+  });
+
+  it("the job endpoint needs the secret and takes no order from its caller", async () => {
+    vi.stubEnv("JOBS_SECRET", "job");
+    const call = (auth: string) =>
+      runJob(new Request("https://x.test/api/jobs/orders", { method: "POST", headers: { authorization: auth }, body: JSON.stringify({ symbol: "GME", size: 999 }) }), { params: Promise.resolve({ job: "orders" }) });
+    expect((await call("Bearer nope")).status).toBe(404);
+    expect(await (await call("Bearer job")).json()).toEqual({ status: "idle" });
+    expect(placed).toEqual([]);
+  });
+});
+
+describe("cancelling at Schwab", () => {
+  it("cancels a waiting order, for the owner only", async () => {
+    schwabOrders = [schwabOrder({ status: "WORKING", filledQuantity: 0, orderActivityCollection: [] })];
+    const t = await review("50", { type: "LIMIT", limit: "40" });
+    await confirmBuy(t.id);
+    isOwner.mockResolvedValue(false);
+    expect((await cancelOrder(t.id)).ok).toBe(false);
+    expect(cancelled).toEqual([]);
+    isOwner.mockResolvedValue(true);
+    schwabOrders = [schwabOrder({ status: "CANCELED", filledQuantity: 0, orderActivityCollection: [] })];
+    expect((await cancelOrder(t.id)).ok).toBe(true);
+    expect(cancelled[0]).toMatch(/\/orders\/777$/);
+    expect(orders()[0].status).toBe("canceled");
+  });
+});
+
+it("stock lookups are owner only", async () => {
+  isOwner.mockResolvedValue(false);
+  expect(await lookupStock("VOO")).toEqual({ error: "Not found." });
+});
+
+it("only orders the owner confirmed can reach the code that buys", () => {
   const files = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.name === "node_modules" ? [] : e.isDirectory() ? files(join(dir, e.name)) : /\.(ts|tsx|mjs)$/.test(e.name) && !/\.test\./.test(e.name) ? [join(dir, e.name)] : []));
-  const all = ["app", "lib", "worker"].flatMap(files).map((f) => ({ f, src: readFileSync(f, "utf8") }));
+  const all = ["app", "lib", "worker"].flatMap(files).map((f) => ({ f, src: readFileSync(f, "utf8").replace(/^import type .*$/gm, "") }));
   const using = (re: RegExp) => all.filter((x) => re.test(x.src)).map((x) => x.f).sort();
-  expect(using(/placeBuy/)).toEqual(["app/portfolio/stocks/order-actions.ts", "lib/schwab/place.ts"]);
-  expect(using(/confirmBuy|order-actions/)).toEqual(["app/portfolio/stocks/BuyTicket.tsx", "app/portfolio/stocks/order-actions.ts"]);
-  expect(using(/schwab\/place"|\.\/place"/)).toEqual(["app/portfolio/stocks/order-actions.ts", "app/portfolio/stocks/page.tsx"]);
+  const actions = "app/portfolio/stocks/order-actions.ts";
+  expect(using(/placeBuy\(/)).toEqual(["lib/schwab/place.ts", "lib/schwab/submit.ts"]);
+  expect(using(/submitOrder\(/)).toEqual([actions, "lib/schwab/scheduled.ts", "lib/schwab/submit.ts"]);
+  expect(using(/addScheduled/)).toEqual([actions, "lib/schwab/scheduled.ts"]); // only the owner can add to the list
+  expect(using(/schwab\/scheduled"/)).toEqual(["app/api/jobs/[job]/route.ts", actions, "app/portfolio/stocks/page.tsx"]);
+  expect(using(/order-actions"/)).toEqual(["app/portfolio/stocks/OrderLists.tsx", "app/portfolio/stocks/buy/BuyScreen.tsx"]);
   expect(using(/"SELL"/)).toEqual([]);
 });

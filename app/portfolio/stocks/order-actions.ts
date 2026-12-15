@@ -2,132 +2,177 @@
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { loadInsights } from "@/lib/analysis/load";
+import { radar, type BuyLevel, type RadarFlag, type RadarLabel } from "@/lib/analysis/radar";
+import { getDailyCandles } from "@/lib/market/daily";
+import { localStamp, zonedToUtc } from "@/lib/market/zoned";
 import { isOwner } from "@/lib/portfolio/access";
-import { claimOnce } from "@/lib/portfolio/once";
 import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
 import { getBrokerage } from "@/lib/schwab/brokerage";
-import { accountHash, schwabGet, schwabPreviewOrder } from "@/lib/schwab/oauth";
-import {
-  askPrice, dailyLimitUsd, marketBuy, orderLimitUsd, parseOrderInput, readPreview, regularSessionOpen, sharesFor, spentToday,
-  type OrderRecord,
-} from "@/lib/schwab/order";
-import { loadOrders, putOrder, syncOrders } from "@/lib/schwab/orders";
-import { ordersEnabled, placeBuy } from "@/lib/schwab/place";
+import { checkDraft, checkRunTime } from "@/lib/schwab/checks";
+import { accountHash } from "@/lib/schwab/oauth";
+import { parseDraft, parseSymbol, type Draft } from "@/lib/schwab/order";
+import { loadOrders, syncOrders } from "@/lib/schwab/orders";
+import { cancelAtSchwab } from "@/lib/schwab/place";
+import { addScheduled, MAX_SCHEDULED, takeScheduled } from "@/lib/schwab/scheduled";
+import { submitOrder } from "@/lib/schwab/submit";
 
 /**
  * Buying happens in two owner-only steps. reviewBuy checks everything and
  * stores a short-lived ticket on the server; confirmBuy re-checks it and sends
- * that exact ticket. The browser only ever holds the ticket's id, so nothing
- * it sends can change what is bought.
+ * or schedules that exact ticket. The browser only ever holds the ticket's id,
+ * so nothing it sends can change what is bought.
  */
 
 const TICKET_DOC = "order-ticket";
 const TICKET_MS = 90_000;
 const MAX_PRICE_RISE = 1.005;
+const TZ = "Australia/Melbourne";
 
 interface Ticket {
   id: string;
-  symbol: string;
+  draft: Draft;
   shares: number;
-  amountUsd: number;
   priceUsd: number;
-  reason: string;
+  amountUsd: number;
+  askUsd: number;
   expires: number;
 }
 
-export type ReviewState =
-  | { step: "form"; message?: string }
-  | { step: "review"; ticket: Omit<Ticket, "reason">; notes: string[] };
+export type ReviewState = { step: "form"; message?: string } | { step: "review"; ticket: Ticket; notes: string[] };
 export type ConfirmState = { done: boolean; ok: boolean; message: string };
-
-const quote = async (symbol: string) =>
-  askPrice(await schwabGet(`/marketdata/v1/quotes?symbols=${encodeURIComponent(symbol.replace(".", "/"))}&fields=quote`), symbol);
-
-/** Everything that must hold both at review and at the moment of buying. Returns a reason to stop, or null. */
-async function blocker(amountUsd: number): Promise<string | null> {
-  if (!ordersEnabled()) return "Buying is switched off.";
-  const b = await getBrokerage();
-  if (b.status !== "ok" || !b.data) return "Sign in to Schwab first.";
-  if (amountUsd > orderLimitUsd()) return `That's over your limit of $${orderLimitUsd()} per order.`;
-  if (amountUsd > b.data.cashUsd) return "That's more than the cash in your Schwab account.";
-  const left = dailyLimitUsd() - spentToday(await loadOrders(), Date.now());
-  if (amountUsd > left) return `That's over your daily limit. You have $${Math.max(0, left).toFixed(2)} left today.`;
-  if (!regularSessionOpen(await schwabGet("/marketdata/v1/markets?markets=equity"), Date.now())) {
-    return "The US market is closed. Market orders are only sent while it's open.";
-  }
-  return null;
-}
 
 const failed = (e: unknown) => {
   console.error("[order]", e instanceof Error ? e.message : e);
   return e instanceof Error ? `${e.message}.` : "Something went wrong.";
 };
 
+const FIELDS = ["symbol", "type", "by", "size", "limit", "stop", "duration", "maxPrice", "reason"];
+
 export async function reviewBuy(_: ReviewState, fd: FormData): Promise<ReviewState> {
   if (!(await isOwner())) return { step: "form", message: "Not found." };
-  const field = (k: string, max: number) => String(fd.get(k) ?? "").trim().slice(0, max);
-  const input = parseOrderInput({ symbol: field("symbol", 20), amount: field("amount", 20) }, orderLimitUsd(), Infinity);
-  if (typeof input === "string") return { step: "form", message: input };
+  const stop = (message: string): ReviewState => ({ step: "form", message });
   try {
-    const { symbol, amountUsd } = input;
-    const stop = await blocker(amountUsd);
-    if (stop) return { step: "form", message: stop };
+    let runAt: number | null = null;
+    if (fd.get("when") === "later") {
+      runAt = zonedToUtc(String(fd.get("runAt") ?? "").slice(0, 16), TZ);
+      if (runAt == null) return stop("Pick a date and time.");
+    }
+    const draft = parseDraft(Object.fromEntries(FIELDS.map((k) => [k, String(fd.get(k) ?? "").slice(0, 1000)])), runAt);
+    if (typeof draft === "string") return stop(draft);
+    if (runAt != null) {
+      const why = await checkRunTime(runAt);
+      if (why) return stop(why);
+    }
+    const c = await checkDraft(draft, { later: runAt != null });
+    if ("stop" in c) return stop(c.stop);
 
-    const priceUsd = await quote(symbol);
-    const shares = sharesFor(amountUsd, priceUsd);
-    if (!(shares > 0)) return { step: "form", message: "That amount is too small for this stock." };
-    const { status, body } = await schwabPreviewOrder(await accountHash(), marketBuy(symbol, shares));
-    const preview = readPreview(status, body);
-    if (preview.verdict !== "accepted") return { step: "form", message: `Schwab won't accept this: ${preview.messages.join(" ")}` };
-
-    const ticket: Ticket = { id: randomUUID(), symbol, shares, amountUsd, priceUsd, reason: field("reason", 1000), expires: Date.now() + TICKET_MS };
+    const ticket: Ticket = {
+      id: randomUUID(), draft, shares: c.shares, priceUsd: c.priceUsd, amountUsd: c.amountUsd, askUsd: c.askUsd, expires: Date.now() + TICKET_MS,
+    };
     await writeEncrypted(TICKET_DOC, ticket);
-    return { step: "review", ticket: { id: ticket.id, symbol, shares, amountUsd, priceUsd, expires: ticket.expires }, notes: preview.messages };
+    return { step: "review", ticket, notes: c.notes };
   } catch (e) {
-    return { step: "form", message: failed(e) };
+    return stop(failed(e));
   }
 }
 
 export async function confirmBuy(ticketId: string): Promise<ConfirmState> {
   const stop = (message: string): ConfirmState => ({ done: false, ok: false, message });
   if (!(await isOwner())) return stop("Not found.");
-  let record: OrderRecord | null = null;
+  let sending = false;
   try {
     const t = await readEncrypted<Ticket>(TICKET_DOC);
     if (!t || t.id !== ticketId || Date.now() > t.expires) return stop("This review has expired. Nothing was bought. Review it again.");
-    const reason = await blocker(t.amountUsd);
-    if (reason) return stop(reason);
-    if ((await quote(t.symbol)) > t.priceUsd * MAX_PRICE_RISE) return stop("The price has risen since you reviewed this. Nothing was bought. Review it again.");
-    const hash = await accountHash();
-    // Last step before money moves: a ticket can be used once, even by two clicks at the same instant.
-    if (!(await claimOnce(`order:${t.id}`))) return stop("This order was already sent. Check your orders below.");
 
-    record = {
-      id: t.id, schwabId: null, symbol: t.symbol, shares: t.shares, amountUsd: t.amountUsd, estPriceUsd: t.priceUsd, reason: t.reason,
-      placedAt: Date.now(), status: "submitting", filledShares: 0, fillPriceUsd: null,
-    };
-    await putOrder(record); // saved first, so an order can never exist that we have no trace of
-    const r = await placeBuy(hash, marketBuy(t.symbol, t.shares));
-
-    if (r.outcome === "refused") {
-      const why = readPreview(r.status, r.body).messages.join(" ");
-      await putOrder({ ...record, status: "rejected", message: why });
+    if (t.draft.runAt != null) {
+      const why = await checkRunTime(t.draft.runAt);
+      if (why) return stop(why);
+      const c = await checkDraft(t.draft, { later: true });
+      if ("stop" in c) return stop(c.stop);
+      if (!(await addScheduled({ id: t.id, draft: { ...t.draft, runAt: t.draft.runAt }, createdAt: Date.now() }))) {
+        return stop(`You can have up to ${MAX_SCHEDULED} scheduled orders.`);
+      }
       revalidatePath("/portfolio", "layout");
-      return { done: true, ok: false, message: `Schwab refused the order: ${why}` };
+      return { done: true, ok: true, message: `Scheduled for ${localStamp(t.draft.runAt, TZ).replace("T", " at ")} Melbourne time. You'll get a Telegram message either way.` };
     }
-    await putOrder({ ...record, schwabId: r.outcome === "placed" ? r.schwabId : null, status: r.outcome === "placed" ? "working" : "unknown" });
-    await new Promise((res) => setTimeout(res, 1500)); // market orders usually fill at once
-    const now = (await syncOrders()).find((o) => o.id === t.id);
+
+    const c = await checkDraft(t.draft);
+    if ("stop" in c) return stop(`${c.stop} Nothing was bought.`);
+    if (t.draft.type === "MARKET" && c.askUsd > t.askUsd * MAX_PRICE_RISE) {
+      return stop("The price has risen since you reviewed this. Nothing was bought. Review it again.");
+    }
+    sending = true;
+    const r = await submitOrder(t.id, t.draft, c);
+    if (!r.sent) return stop("This order was already sent. Check your orders below.");
     revalidatePath("/portfolio", "layout");
-    if (now?.status === "filled") return { done: true, ok: true, message: "Bought. It's in your journal." };
-    if (r.outcome === "unknown" && now?.status === "unknown") {
-      return { done: true, ok: false, message: "Schwab didn't answer in time, so this order may or may not have gone through. Check your Schwab account before trying again." };
-    }
-    return { done: true, ok: true, message: "Order sent. You'll get a Telegram message when it fills." };
+    return { done: true, ok: r.ok, message: r.message };
   } catch (e) {
     const message = failed(e);
-    if (!record) return stop(`${message} Nothing was bought.`);
+    if (!sending) return stop(`${message} Nothing was bought.`);
     revalidatePath("/portfolio", "layout");
-    return { done: true, ok: false, message: "Something went wrong after the order was sent. Check your Schwab account before trying again." };
+    return { done: true, ok: false, message: "Something went wrong while sending. Check your Schwab account before trying again." };
+  }
+}
+
+/** Take a scheduled order off the list before it runs. */
+export async function cancelScheduled(id: string): Promise<ConfirmState> {
+  if (!(await isOwner())) return { done: false, ok: false, message: "Not found." };
+  const ok = await takeScheduled(String(id)).catch(() => false);
+  revalidatePath("/portfolio", "layout");
+  return ok ? { done: true, ok, message: "Cancelled." } : { done: false, ok, message: "It's no longer on the list. It may have just been sent." };
+}
+
+/** Cancel an order waiting at Schwab. */
+export async function cancelOrder(id: string): Promise<ConfirmState> {
+  if (!(await isOwner())) return { done: false, ok: false, message: "Not found." };
+  try {
+    const o = (await loadOrders()).find((x) => x.id === String(id));
+    if (!o?.schwabId || o.status !== "working") return { done: false, ok: false, message: "This order can't be cancelled from here." };
+    const ok = await cancelAtSchwab(await accountHash(), o.schwabId);
+    await syncOrders();
+    revalidatePath("/portfolio", "layout");
+    return ok ? { done: true, ok, message: "Cancellation sent to Schwab." } : { done: false, ok, message: "Schwab couldn't cancel it. It may have just filled." };
+  } catch (e) {
+    return { done: false, ok: false, message: failed(e) };
+  }
+}
+
+export interface StockInfo {
+  symbol: string;
+  name: string;
+  priceUsd: number;
+  changePct: number | null;
+  closes: number[];
+  dip: { score: number; label: RadarLabel; flags: RadarFlag[]; levels: BuyLevel[] } | null;
+  held: { shares: number; avgUsd: number | null; valueUsd: number } | null;
+  portfolioUsd: number;
+  targetPct: number | null;
+}
+
+/** Everything the buy screen shows about a stock. Owner only; places nothing. */
+export async function lookupStock(raw: string): Promise<StockInfo | { error: string }> {
+  if (!(await isOwner())) return { error: "Not found." };
+  const symbol = parseSymbol(String(raw));
+  if (!symbol) return { error: "Enter a US stock or ETF ticker, like VOO." };
+  try {
+    const [{ candles }, b, d] = await Promise.all([getDailyCandles("stock", symbol), getBrokerage(), loadInsights({ maxAgeMs: 30 * 60_000 })]);
+    const last = candles[candles.length - 1];
+    const prev = candles[candles.length - 2];
+    const dip = radar(candles);
+    const pos = b.data?.positions.find((p) => p.symbol === symbol);
+    return {
+      symbol,
+      name: pos?.name ?? symbol,
+      priceUsd: last.c,
+      changePct: prev ? (last.c / prev.c - 1) * 100 : null,
+      closes: candles.slice(-126).map((c) => c.c),
+      dip: dip && { score: dip.score, label: dip.label, flags: dip.flags, levels: dip.levels },
+      held: pos ? { shares: pos.qty, avgUsd: pos.avgUsd, valueUsd: pos.valueUsd } : null,
+      portfolioUsd: d.totalUsd,
+      targetPct: d.targets[symbol] ?? null,
+    };
+  } catch {
+    return { error: `Couldn't load ${symbol}. Check the ticker.` };
   }
 }

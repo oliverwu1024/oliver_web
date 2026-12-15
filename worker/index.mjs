@@ -4,7 +4,7 @@
  * no portfolio data and no AI key, and has no dependencies.
  */
 import { createServer } from "node:http";
-import { dueJobs } from "./schedule.mjs";
+import { dueJobs, ordersDue } from "./schedule.mjs";
 
 /** @param {string} name */
 const need = (name) => {
@@ -60,6 +60,22 @@ async function runJob(job) {
   }
 }
 
+// Scheduled orders run beside the queue: a brief that takes two minutes mustn't delay a buy.
+// The site guarantees each order is sent once, so an overlap or a missed reply is harmless.
+let ordersBusy = false;
+async function runOrders() {
+  if (ordersBusy) return;
+  ordersBusy = true;
+  try {
+    const reply = await callSite("/api/jobs/orders");
+    if (!reply.includes("idle")) console.log(`[job] orders: ${reply}`);
+  } catch (e) {
+    console.error(`[job] orders failed: ${message(e)}`);
+  } finally {
+    ordersBusy = false;
+  }
+}
+
 let lastMinute = Math.floor(Date.now() / MINUTE);
 setInterval(() => {
   const current = Math.floor(Date.now() / MINUTE);
@@ -67,6 +83,7 @@ setInterval(() => {
   for (let m = Math.max(lastMinute + 1, current - 10); m <= current; m++) {
     for (const job of dueJobs(new Date(m * MINUTE))) queue = queue.then(() => runJob(job));
   }
+  if (current > lastMinute && ordersDue(new Date(current * MINUTE))) void runOrders();
   lastMinute = Math.max(lastMinute, current);
 }, 15_000);
 

@@ -160,6 +160,11 @@ export default async function SymbolPage({
             >
               Log a buy
             </Link>
+            {market === "stock" && (
+              <Link href={`/portfolio/stocks/buy?symbol=${encodeURIComponent(symbol)}`} className="text-xs font-mono px-3 py-1.5 rounded-md bg-accent text-white">
+                Buy
+              </Link>
+            )}
           </div>
           <nav aria-label="Range" className="flex flex-wrap gap-1 p-1 rounded-lg bg-surface border border-foreground/5">
             {CHART_RANGES.map((r) => (

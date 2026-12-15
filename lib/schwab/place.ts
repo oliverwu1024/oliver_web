@@ -3,9 +3,9 @@ import type { BuyOrder } from "./order";
 import { accessToken, assertAccountHash, SCHWAB_BASE } from "./oauth";
 
 /**
- * THE ONLY CODE THAT SPENDS MONEY. Imported solely by the owner's confirm
- * action (a test enforces this); Claude, the Telegram bot and scheduled jobs
- * can't reach it.
+ * THE ONLY CODE THAT SPENDS MONEY. Reached solely through submit.ts, for an
+ * order the owner confirmed on the site: either right away or at the time they
+ * chose (a test enforces this). Claude and the Telegram bot can't reach it.
  *
  * Off unless ORDERS_ENABLED=1, and never outside production.
  */
@@ -40,4 +40,17 @@ export async function placeBuy(hash: string, order: BuyOrder): Promise<PlaceResu
   if (res.ok) return { outcome: "placed", schwabId: res.headers.get("location")?.match(/\/orders\/(\d+)\/?$/)?.[1] ?? null };
   if (res.status >= 500) return { outcome: "unknown" };
   return { outcome: "refused", status: res.status, body: await res.json().catch(() => null) };
+}
+
+/** Ask Schwab to cancel an order. True if it agreed; the order may still have filled first. */
+export async function cancelAtSchwab(hash: string, schwabId: string): Promise<boolean> {
+  assertAccountHash(hash);
+  if (!/^\d+$/.test(schwabId)) throw new Error("Unexpected order id");
+  const res = await fetch(`${SCHWAB_BASE}/trader/v1/accounts/${hash}/orders/${schwabId}`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${await accessToken()}`, accept: "application/json" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(15_000),
+  });
+  return res.ok;
 }

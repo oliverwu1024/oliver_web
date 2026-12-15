@@ -98,6 +98,7 @@ export default async function InsightsPage() {
         positions={d.positions}
         targets={plannerTargets}
         usingCurrentMix={!hasTargets}
+        stocks={d.radar.filter((r) => r.market === "stock").map((r) => r.key)}
         currency={currency}
         perUsd={perUsd}
       />
