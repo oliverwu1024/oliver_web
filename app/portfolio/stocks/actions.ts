@@ -42,7 +42,7 @@ export interface OrderCheck extends PreviewResult {
 }
 export type PreviewState =
   | { ok: false; message?: string }
-  | { ok: true; symbol: string; amountUsd: number; priceUsd: number; checks: OrderCheck[] };
+  | { ok: true; symbol: string; amountUsd: number; priceUsd: number; overCash: boolean; checks: OrderCheck[] };
 
 /** Ask Schwab which kinds of market buy it would accept. Places nothing. */
 export async function previewBuy(_: PreviewState, fd: FormData): Promise<PreviewState> {
@@ -50,7 +50,7 @@ export async function previewBuy(_: PreviewState, fd: FormData): Promise<Preview
   const b = await getBrokerage();
   if (b.status !== "ok" || !b.data) return { ok: false, message: "Connect Schwab first." };
   const field = (k: string) => String(fd.get(k) ?? "").slice(0, 20);
-  const input = parseOrderInput({ symbol: field("symbol"), amount: field("amount") }, orderLimitUsd(), b.data.cashUsd);
+  const input = parseOrderInput({ symbol: field("symbol"), amount: field("amount") }, orderLimitUsd(), Infinity); // a preview spends nothing
   if (typeof input === "string") return { ok: false, message: input };
 
   try {
@@ -71,7 +71,7 @@ export async function previewBuy(_: PreviewState, fd: FormData): Promise<Preview
       const { status, body } = await schwabPreviewOrder(hash, order);
       checks.push({ label, ...readPreview(status, body) });
     }
-    return { ok: true, symbol, amountUsd, priceUsd, checks };
+    return { ok: true, symbol, amountUsd, priceUsd, overCash: amountUsd > b.data.cashUsd, checks };
   } catch (e) {
     console.error("[schwab preview]", e instanceof Error ? e.message : e);
     return { ok: false, message: e instanceof Error ? `${e.message}.` : "The check failed." };
