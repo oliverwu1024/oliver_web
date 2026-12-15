@@ -11,7 +11,7 @@ const QUESTIONS = [
   ...["VOO", "QQQ", "SCHD", "KO"].map((s) => `asset?market=stock&symbol=${s}`),
   "asset?market=stock&symbol=VOO&range=5y",
   "asset?market=nope&symbol=BTC",
-  ...["cash", "journal", "alerts", "briefs", "briefs?id=nope", "markets", "crypto", "crypto?range=1y", "crypto?range=odd", "bot"],
+  ...["cash", "journal", "alerts", "briefs", "briefs?id=nope", "markets", "crypto", "crypto?range=1y", "crypto?range=odd", "bot", "overview", "radar", "ideas", "news", "news?all=1", "news?market=crypto&symbol=SOL", "news?market=bond&symbol=SOL"],
 ];
 
 /** Prices move between the two requests, so the newest bar and anything worked out from it may differ a little. */

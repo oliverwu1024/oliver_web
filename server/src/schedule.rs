@@ -1,6 +1,7 @@
 //! When the briefs are written, the same times as `worker/schedule.mjs`.
 //! Each is anchored to the clock of its own market, so daylight saving needs no handling.
 
+use crate::text::money;
 use jiff::tz::TimeZone;
 use serde::Serialize;
 
@@ -61,6 +62,44 @@ pub fn next_briefs(now: i64, count: usize) -> Vec<Event> {
         }
     }
     out.truncate(count);
+    out
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Draft {
+    symbol: String,
+    by: String,
+    size: f64,
+    limit_usd: Option<f64>,
+    run_at: i64,
+}
+
+/// An order waiting for its time, as it was saved.
+#[derive(serde::Deserialize)]
+pub struct Waiting {
+    draft: Draft,
+}
+
+impl Waiting {
+    fn event(&self) -> Event {
+        let d = &self.draft;
+        let what = if d.by == "usd" { format!("{} of", money(d.size)) } else { d.size.to_string() };
+        let at_most = d.limit_usd.map(|l| format!(" at {} or less", money(l))).unwrap_or_default();
+        Event { t: d.run_at, kind: "order", text: format!("Buy {what} {}{at_most}", d.symbol) }
+    }
+}
+
+/// The next few things that will happen on their own.
+pub fn coming_up(now: i64, orders: &[Waiting], sign_in_expires: Option<i64>) -> Vec<Event> {
+    const NOTICE: i64 = 3 * 86_400_000;
+    let mut out = next_briefs(now, 3);
+    out.extend(orders.iter().map(Waiting::event));
+    if let Some(t) = sign_in_expires.filter(|t| *t > now && *t - now < NOTICE) {
+        out.push(Event { t, kind: "signin", text: "Schwab sign-in runs out".to_owned() });
+    }
+    out.sort_by_key(|e| e.t);
+    out.truncate(6);
     out
 }
 

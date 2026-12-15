@@ -1,7 +1,7 @@
 //! The addresses, and who may use them.
 
 use crate::asset::{AssetError, Query, asset};
-use crate::candles::Prices;
+use crate::candles::{Market, Prices, clean_symbol};
 use crate::holdings;
 use crate::net::Net;
 use crate::store::Store;
@@ -30,6 +30,7 @@ pub struct App {
 pub struct About {
     pub ai: bool,
     pub telegram: bool,
+    pub schwab: bool,
     /// The most Claude may cost in a month.
     pub budget_usd: f64,
 }
@@ -114,6 +115,45 @@ async fn bot(State(app): State<Shared>, headers: HeaderMap) -> Response {
     answer(pages::bot(&app, currency(&headers)).await)
 }
 
+async fn overview(State(app): State<Shared>, headers: HeaderMap) -> Response {
+    Json(pages::overview(&app, currency(&headers)).await).into_response()
+}
+
+async fn radar(State(app): State<Shared>, headers: HeaderMap) -> Response {
+    Json(pages::radar_scores(&app, currency(&headers)).await).into_response()
+}
+
+async fn ideas(State(app): State<Shared>) -> Response {
+    Json(pages::ideas(&app).await).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct NewsQuery {
+    all: Option<String>,
+    market: Option<String>,
+    symbol: Option<String>,
+}
+
+/// A few stories on everything followed, all of them with ?all=1, or one asset's with ?market=&symbol=.
+async fn news(State(app): State<Shared>, axum::extract::Query(q): axum::extract::Query<NewsQuery>) -> Response {
+    let Some(symbol) = q.symbol else {
+        return if q.all.is_some() {
+            Json(pages::news_page(&app).await).into_response()
+        } else {
+            Json(pages::headlines(&app).await).into_response()
+        };
+    };
+    let market = match q.market.as_deref() {
+        Some("crypto") => Some(Market::Crypto),
+        Some("stock") => Some(Market::Stock),
+        _ => None,
+    };
+    match market.zip(clean_symbol(&symbol)) {
+        Some((market, symbol)) => Json(pages::headlines_about(&app, market, symbol).await).into_response(),
+        None => problem(StatusCode::BAD_REQUEST, AssetError::Request.to_string()),
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct One {
     id: Option<String>,
@@ -133,6 +173,10 @@ pub fn router(app: App) -> Router {
     let app = Arc::new(app);
     Router::new()
         .route("/api/desk/asset", get(asset_route))
+        .route("/api/desk/overview", get(overview))
+        .route("/api/desk/radar", get(radar))
+        .route("/api/desk/ideas", get(ideas))
+        .route("/api/desk/news", get(news))
         .route("/api/desk/cash", get(cash))
         .route("/api/desk/journal", get(journal))
         .route("/api/desk/alerts", get(alerts))
