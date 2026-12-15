@@ -3,7 +3,7 @@ import { held } from "@/desk/pages/Bot";
 import { splitBy } from "@/desk/pages/Cash";
 import { groupHoldings } from "@/desk/pages/Crypto";
 import { parseAsset } from "@/desk/pages/Desk";
-import { pickStories } from "@/desk/pages/News";
+import { pickStories, splitStories } from "@/desk/pages/News";
 import type { DeskStory } from "@/lib/desk/types";
 import type { CashRow } from "@/lib/portfolio/cash-shared";
 import type { Holding } from "@/lib/portfolio/types";
@@ -39,6 +39,15 @@ describe("news", () => {
     expect(urls("mine", "BTC")).toEqual(["1", "2"]);
     expect(urls("markets", null)).toEqual(["3", "4"]);
   });
+});
+
+it("leads the news with different assets that have a summary, then lists the rest newest first", () => {
+  const n = (url: string, time: number, a: string, summary = "x") => ({ url, time, assets: a ? [a] : [], summary }) as DeskStory;
+  const all = [n("1", 9, "SPCX"), n("2", 8, "SPCX"), n("3", 5, "QQQ"), n("4", 7, "VOO", ""), n("5", 6, "BTC")];
+  const { leads, rest } = splitStories(all);
+  expect(leads.map((s) => s.url)).toEqual(["1", "3", "5"]);
+  expect(rest.map((s) => s.url)).toEqual(["2", "4"]);
+  expect(splitStories(all.slice(0, 2)).leads).toHaveLength(2);
 });
 
 it("says how long a trade was held", () => {

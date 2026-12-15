@@ -251,9 +251,15 @@ th[aria-sort="descending"] .dk-sort { color: var(--foreground) !important; text-
 .dk-tiles a { display: flex; justify-content: space-between; gap: 12px; min-height: 60px; padding: 8px 0; border-top: 1px solid var(--dk-line); color: var(--foreground); text-decoration: none !important; }
 .dk-tiles a:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .dk-pair { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; }
-.dk-wide-news { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr)); gap: 0 48px; }
-.dk-wide-news li { gap: 4px; padding: 16px 0; min-width: 0; overflow-wrap: anywhere; }
-.dk-wide-news a { font-size: 17px; font-weight: 500; }
+.dk-leads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 56px; padding: 12px 0 20px !important; }
+.dk-leads li { display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
+.dk-leads h2 { font-size: 22px; text-wrap: balance; }
+.dk-leads p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); }
+.dk-leads a, .dk-headlines a { color: var(--foreground); }
+.dk-headlines li { display: grid; grid-template-columns: minmax(0, 1fr) 110px 190px 90px; gap: 24px; align-items: center; min-height: 52px; border-top: 1px solid var(--dk-line); }
+.dk-headlines li > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk-headlines li > a { font-size: 16px; padding: 12px 0; }
+.dk-headlines li > :last-child { text-align: right; }
 .dk-more summary { cursor: pointer; color: var(--accent); padding: 6px 0; }
 
 @media (max-width: 1240px) {
@@ -274,6 +280,10 @@ th[aria-sort="descending"] .dk-sort { color: var(--foreground) !important; text-
   .dk-body > .dk-aside { order: 2; padding: 0 20px 48px; }
   .dk-body > .dk-order { padding: 28px 20px 48px; }
   .dk-line { height: 180px; }
+  .dk-leads { grid-template-columns: minmax(0, 1fr); }
+  .dk-headlines li { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 14px 0; font-size: 13px; }
+  .dk-headlines li > :empty { display: none; }
+  .dk-headlines li > a { flex: 1 0 100%; padding: 0; white-space: normal; }
   .dk-scores :is(td, th):nth-child(n + 3) { display: none; }
   .dk-gauge { min-width: 150px; }
   .dk-chart { min-height: 420px; }
