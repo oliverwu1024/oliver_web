@@ -16,7 +16,7 @@ export async function runBotAlerts(now = Date.now()): Promise<number> {
   const [settings, prev] = await Promise.all([loadSettings(), readEncrypted<BotAlertState>(DOC)]);
   const { texts, state } = evaluateBot(bot, settings, prev ?? { sent: {} }, now);
   if (!texts.length) return 0;
-  await sendToOwner(texts.join("\n\n"), { link: { text: "Open bot page", path: "/portfolio/bot" } });
+  await sendToOwner(texts.join("\n\n"), { link: { text: "Open bot page", path: "/desk?page=bot" } });
   await writeEncrypted(DOC, state); // after sending, so a failed message is tried again
   return texts.length;
 }

@@ -68,7 +68,7 @@ export async function sendTest(): Promise<ActionState> {
   if (!(await isOwner())) return DENIED;
   if (!telegramConfigured()) return { ok: false, message: "Telegram isn't set up yet." };
   try {
-    await sendToOwner("✅ Your portfolio can reach you here.", { link: { text: "Open alerts", path: "/portfolio/alerts" } });
+    await sendToOwner("✅ Your portfolio can reach you here.", { link: { text: "Open alerts", path: "/desk?page=alerts" } });
     return { ok: true, message: "Sent. Check Telegram." };
   } catch (e) {
     console.error("[alerts]", e instanceof Error ? e.message : e);

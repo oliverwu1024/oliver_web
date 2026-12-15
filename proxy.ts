@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/auth";
 import { THEME_SCRIPT } from "@/app/theme-script";
+import { newAddress, OLD_SITE_COOKIE } from "@/lib/desk/moved";
 
 /**
  * Gate + Content-Security-Policy for the private portfolio.
@@ -12,6 +13,8 @@ import { THEME_SCRIPT } from "@/app/theme-script";
  * - The owner gets a strict, per-request nonce-based CSP (Next applies the
  *   nonce to its own scripts). The root layout's inline theme script is
  *   allowed by its exact SHA-256 hash.
+ * - The owner's visits to the old /portfolio pages go to the new ones in /desk,
+ *   unless they chose the old site (/portfolio?old=1, for a day).
  */
 const devBypass =
   process.env.NODE_ENV === "development" &&
@@ -38,8 +41,28 @@ function contentSecurityPolicy(nonce: string) {
   ].join("; ");
 }
 
+/** Where an old address should go now, or null to serve what was asked for. */
+function moved(req: NextRequest): NextResponse | null {
+  const { pathname, searchParams } = req.nextUrl;
+  if (pathname !== "/portfolio" && !pathname.startsWith("/portfolio/")) return null;
+  if (req.method !== "GET" && req.method !== "HEAD") return null; // the old pages' own forms
+  const cookie = { path: "/portfolio", httpOnly: true, sameSite: "lax", secure: !isDev } as const;
+  if (searchParams.get("old") === "1") {
+    const res = NextResponse.redirect(new URL("/portfolio", req.url));
+    res.cookies.set(OLD_SITE_COOKIE, "1", { ...cookie, maxAge: 86_400 });
+    return res;
+  }
+  const leaving = searchParams.get("old") === "0";
+  if (!leaving && req.cookies.get(OLD_SITE_COOKIE)?.value === "1") return null;
+  const res = NextResponse.redirect(new URL(newAddress(pathname, searchParams), req.url));
+  if (leaving) res.cookies.set(OLD_SITE_COOKIE, "", { ...cookie, maxAge: 0 });
+  return res;
+}
+
 export const proxy = auth((req) => {
   if (devBypass || req.auth?.user?.githubId) {
+    const elsewhere = moved(req);
+    if (elsewhere) return elsewhere;
     const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
     const policy = contentSecurityPolicy(nonce);
     const requestHeaders = new Headers(req.headers);

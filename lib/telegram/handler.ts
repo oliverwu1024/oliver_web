@@ -118,7 +118,7 @@ async function deployText(arg: string | undefined): Promise<string> {
   const amount = Number((arg ?? "").replace(/[$,]/g, ""));
   if (!(amount > 0) || amount > 10_000_000) return "Try /deploy 1000 (in USD)";
   const d = await loadInsights({ maxAgeMs: MAX_AGE });
-  if (!Object.keys(d.targets).length) return "Set your target allocation on the Insights page first, then I can split new money.";
+  if (!Object.keys(d.targets).length) return "Set your target allocation on the Radar page, under Invest new money, first, then I can split new money.";
   const plan = planDeploy(amount, d.positions, d.targets).filter((l) => l.amountUsd >= 0.01);
   return `**Splitting ${fmtMoney(amount)}**\n${plan
     .map((l) => `- ${l.key}: ${fmtMoney(l.amountUsd)} → ${l.afterPct.toFixed(1)}% (target ${l.targetPct}%)`)
@@ -154,7 +154,7 @@ async function findMarket(args: string[]): Promise<{ market: Market; rest: strin
 }
 
 async function boughtText(args: string[]): Promise<string> {
-  const usage = "Try /bought 0.01 BTC 45000 why I bought. The price is per unit in USD; for another currency or date, use the Journal tab.";
+  const usage = "Try /bought 0.01 BTC 45000 why I bought. The price is per unit in USD; for another currency or date, use the Journal page.";
   const explicit = /^(stock|crypto)$/i.test(args[0] ?? "") ? [args[0]] : [];
   const [qty, symbol, price, ...why] = args.slice(explicit.length);
   if (!qty || !symbol || !price) return usage;
@@ -233,7 +233,7 @@ async function ordersText(): Promise<string> {
     done.length &&
       `**Recent**\n${done.map((o) => (o.filledShares > 0 ? `- ✅ ${o.filledShares} ${o.symbol} at ${price(o)}` : `- ❌ ${o.symbol}: ${o.status.replace("-", " ")}`) + `, ${melbourneTime(o.placedAt)}`).join("\n")}`,
   ].filter(Boolean);
-  return parts.length ? parts.join("\n\n") : "No orders yet. You can place or schedule one on the Stocks tab.";
+  return parts.length ? parts.join("\n\n") : "No orders yet. You can place or schedule one on the Buy page.";
 }
 
 async function alertsText(): Promise<string> {
@@ -278,21 +278,21 @@ async function respond(text: string): Promise<void> {
       return latest ? sendBrief(latest) : sendToOwner(`No briefs yet. Try /brief ${BRIEF_KINDS[0]}`);
     }
     case "radar":
-      return sendToOwner(await radarText(), { link: { text: "Open Insights", path: "/portfolio/insights" } });
+      return sendToOwner(await radarText(), { link: { text: "Open radar", path: "/desk?page=radar" } });
     case "price":
       return sendToOwner(await priceText(args));
     case "news":
-      return sendToOwner(await newsText(args), { link: { text: "All news", path: "/portfolio/news" } });
+      return sendToOwner(await newsText(args), { link: { text: "All news", path: "/desk?page=news" } });
     case "deploy":
       return sendToOwner(await deployText(args[0]));
     case "bot":
-      return sendToOwner(await botText(), { link: { text: "Open bot page", path: "/portfolio/bot" } });
+      return sendToOwner(await botText(), { link: { text: "Open bot page", path: "/desk?page=bot" } });
     case "orders":
-      return sendToOwner(await ordersText(), { link: { text: "Open Stocks", path: "/portfolio/stocks" } });
+      return sendToOwner(await ordersText(), { link: { text: "Open orders", path: "/desk?page=orders" } });
     case "bought":
       return sendToOwner(await boughtText(args));
     case "journal":
-      return sendToOwner(await journalText(), { link: { text: "Open journal", path: "/portfolio/journal" } });
+      return sendToOwner(await journalText(), { link: { text: "Open journal", path: "/desk?page=journal" } });
     case "watch":
       return sendToOwner(await watchText(args));
     case "unwatch":
@@ -300,7 +300,7 @@ async function respond(text: string): Promise<void> {
     case "networth":
       return sendToOwner(await networthText());
     case "alerts":
-      return sendToOwner(await alertsText(), { link: { text: "Change alerts", path: "/portfolio/alerts" } });
+      return sendToOwner(await alertsText(), { link: { text: "Change alerts", path: "/desk?page=alerts" } });
     case "new":
       await writeEncrypted(CHAT_DOC, { t: 0, turns: [] });
       return sendToOwner("Fresh start. What would you like to know?");
