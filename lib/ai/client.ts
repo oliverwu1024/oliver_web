@@ -46,7 +46,7 @@ let client: Anthropic | null = null;
 function getClient(): Anthropic {
   // Explicit key only: on the server we never want the SDK to fall back to a
   // developer's local `ant auth login` profile.
-  client ??= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, timeout: 280_000, maxRetries: 2 });
+  client ??= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 2 });
   return client;
 }
 
@@ -62,7 +62,12 @@ export interface CallOptions {
   tools?: BetaToolUnion[];
   /** Code-execution container from an earlier response in the same loop (web search filtering uses one). */
   container?: string;
+  /** Deadline for the whole job, retries included. */
+  signal?: AbortSignal;
 }
+
+/** Vercel stops a function at 300s; give up earlier so there is time to save and send a fallback. */
+export const deadline = () => AbortSignal.timeout(240_000);
 
 export interface CallResult {
   message: BetaMessage;
@@ -94,7 +99,7 @@ export async function callClaude(opts: CallOptions): Promise<CallResult> {
       messages: opts.messages,
       ...(opts.tools?.length ? { tools: opts.tools } : {}),
       ...(opts.container ? { container: opts.container } : {}),
-    });
+    }, { signal: opts.signal });
   } catch (e) {
     if (e instanceof Anthropic.APIError) {
       console.warn(`[ai] ${opts.task} failed: ${e.status} ${e.message}`);

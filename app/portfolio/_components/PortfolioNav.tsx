@@ -11,6 +11,7 @@ const TABS = [
   { href: "/portfolio/markets", label: "Markets" },
   { href: "/portfolio/insights", label: "Insights" },
   { href: "/portfolio/briefs", label: "Briefs" },
+  { href: "/portfolio/alerts", label: "Alerts" },
 ];
 
 export default function PortfolioNav() {

@@ -37,6 +37,7 @@ export interface AiContext {
     change30dPct: number | null;
   };
   allocation: { asset: string; valueUsd: number; weightPct: number; targetPct: number | null; driftPts: number | null }[];
+  defiLoans: { protocol: string; debtUsd: number; collateralUsd: number; loanToCollateralPct: number | null }[];
   radar: {
     asset: string;
     held: boolean;
@@ -47,6 +48,7 @@ export interface AiContext {
     rsiWeekly: number | null;
     vs200dMaPct: number | null;
     from1yHighPct: number | null;
+    change7dPct: number | null;
     suggestedBuyLevels: { priceUsd: number; belowNowPct: number; basis: string }[];
     warnings: string[];
   }[];
@@ -86,6 +88,12 @@ export function shapeContext(d: InsightsData, snapshots: Snapshot[], now = new D
       targetPct: r(x.targetPct, 1),
       driftPts: r(x.driftPct, 1),
     })),
+    defiLoans: d.loans.map((l) => ({
+      protocol: l.protocol,
+      debtUsd: r(l.debtUsd, 0)!,
+      collateralUsd: r(l.collateralUsd, 0)!,
+      loanToCollateralPct: r(l.ltvPct, 1),
+    })),
     radar: d.radar.map((x) => ({
       asset: x.key,
       held: x.held,
@@ -96,6 +104,7 @@ export function shapeContext(d: InsightsData, snapshots: Snapshot[], now = new D
       rsiWeekly: r(x.rsiWeekly, 1),
       vs200dMaPct: r(x.vsSma200Pct, 1),
       from1yHighPct: r(x.drawdown1yPct, 1),
+      change7dPct: r(x.change7dPct, 1),
       suggestedBuyLevels: x.levels.map((l) => ({
         priceUsd: r(l.price, l.price < 1 ? 6 : 2)!,
         belowNowPct: r(l.distancePct, 1)!,

@@ -72,6 +72,9 @@ export interface Brief {
   mode: "ai" | "template";
   /** Why the numbers-only template was used. */
   note?: string;
+  /** Set on briefs written by the schedule, and whether Telegram got them. */
+  scheduled?: boolean;
+  delivered?: boolean;
 }
 
 export const TELEGRAM_MARK = "=== TELEGRAM ===";
