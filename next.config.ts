@@ -10,6 +10,11 @@ const privateHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  experimental: {
+    // Going back to a tab within 30 seconds shows it from the browser's memory.
+    // Saving anything or "Refresh now" clears this, and buying is always checked live on the server.
+    staleTimes: { dynamic: 30 },
+  },
   async headers() {
     return [
       {
