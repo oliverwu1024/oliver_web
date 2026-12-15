@@ -112,6 +112,32 @@ export function parseGoogleNews(xml: string, symbol: string): NewsItem[] {
 }
 
 /**
+ * Like fairShare, but after everyone's first story the room is split by weight.
+ * An asset without a weight gets that one story, then only leftover room.
+ */
+export function weightedShare<T extends Pick<NewsItem, "assets">>(items: T[], limit: number, weights: Map<string, number>): T[] {
+  const queues = new Map<string, T[]>();
+  for (const n of items) for (const a of n.assets) queues.set(a, [...(queues.get(a) ?? []), n]);
+  const got = new Map<string, number>();
+  const w = (a: string) => weights.get(a) ?? 0;
+  // How full an asset's share is: 0 before its first story, so everyone starts first.
+  const full = (a: string) => ((got.get(a) ?? 0) === 0 ? 0 : w(a) > 0 ? got.get(a)! / w(a) : Number.MAX_VALUE);
+  const picked = new Set<T>();
+  while (picked.size < limit) {
+    for (const [a, q] of queues) {
+      while (q.length && picked.has(q[0])) q.shift();
+      if (!q.length) queues.delete(a);
+    }
+    const next = [...queues.keys()].sort((a, b) => full(a) - full(b) || w(b) - w(a))[0];
+    if (!next) break;
+    const story = queues.get(next)!.shift()!;
+    picked.add(story);
+    for (const a of story.assets) got.set(a, (got.get(a) ?? 0) + 1); // a shared story counts for each
+  }
+  return [...picked];
+}
+
+/**
  * Pick up to `limit` stories so every asset gets a turn: each asset's newest
  * story first, then each one's second, and so on. Without this, names that are
  * written about all day push the others out. Expects newest first.

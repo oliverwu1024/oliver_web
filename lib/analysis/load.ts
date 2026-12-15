@@ -47,7 +47,7 @@ export interface InsightsData {
   netWorthVsPeakPct: number | null;
   sourcesFailing: string[];
   /** Brokerage positions; null while Schwab isn't connected. */
-  stocks: { symbol: string; name: string; qty: number; avgUsd: number | null; valueUsd: number; dayChangeUsd: number | null }[] | null;
+  stocks: { symbol: string; name: string; assetType?: string; qty: number; avgUsd: number | null; valueUsd: number; dayChangeUsd: number | null }[] | null;
   /** When the Schwab login runs out, ms. */
   schwabExpires: number | null;
   demo: boolean;
@@ -225,7 +225,7 @@ export async function loadInsights(opts: { maxAgeMs?: number } = {}): Promise<In
       ...crypto.sources.filter((s) => !s.ok).map((s) => s.label),
       ...(brokerageStale(brokerage) ? ["Schwab"] : []),
     ],
-    stocks: brokerage.data?.positions.map(({ symbol, name, qty, avgUsd, valueUsd, dayChangeUsd }) => ({ symbol, name, qty, avgUsd, valueUsd, dayChangeUsd })) ?? null,
+    stocks: brokerage.data?.positions.map(({ symbol, name, assetType, qty, avgUsd, valueUsd, dayChangeUsd }) => ({ symbol, name, assetType, qty, avgUsd, valueUsd, dayChangeUsd })) ?? null,
     schwabExpires: brokerage.signInExpires,
     demo: crypto.demo,
   };
