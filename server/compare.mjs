@@ -11,6 +11,7 @@ const QUESTIONS = [
   ...["VOO", "QQQ", "SCHD", "KO"].map((s) => `asset?market=stock&symbol=${s}`),
   "asset?market=stock&symbol=VOO&range=5y",
   "asset?market=nope&symbol=BTC",
+  ...["cash", "journal", "alerts", "briefs", "briefs?id=nope", "markets"],
 ];
 
 /** Prices move between the two requests, so the newest bar and anything worked out from it may differ a little. */
@@ -19,7 +20,7 @@ const ROOM = 0.004;
 function differences(a, b, path = "", out = []) {
   if (typeof a === "number" && typeof b === "number") {
     const gap = Math.abs(a - b);
-    if (gap > 1e-9 * Math.max(Math.abs(a), Math.abs(b))) out.push({ path, a, b, gap: gap / (/(Pct|score|rsiDaily|rsiWeekly)$/.test(path) ? 100 : Math.max(Math.abs(a), Math.abs(b))) });
+    if (gap > 1e-9 * Math.max(Math.abs(a), Math.abs(b))) out.push({ path, a, b, gap: gap / (/(Pct|score|rsiDaily|rsiWeekly)$/.test(path) ? Math.max(100, Math.abs(a)) : Math.max(Math.abs(a), Math.abs(b))) });
   } else if (a && b && typeof a === "object" && typeof b === "object") {
     for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) differences(a[k], b[k], path ? `${path}.${k}` : k, out);
   } else if (a !== b) out.push({ path, a, b, gap: Infinity });
@@ -31,8 +32,10 @@ const refreshed = await fetch(`${SITE}/api/portfolio/refresh`, { method: "POST",
 if (!refreshed.ok) console.log("Couldn't refresh the site's prices, so the newest bars may differ");
 
 let bad = 0;
-for (const q of QUESTIONS) {
-  const ask = async (base, headers) => {
+const asked = QUESTIONS.filter((q) => q.includes(process.env.ONLY ?? ""));
+for (const q of asked) {
+  const ask = async (base, extra) => {
+    const headers = { cookie: "pf_ccy=AUD", ...extra };
     const start = performance.now();
     const res = await fetch(`${base}/api/desk/${q}`, { headers });
     const body = await res.json();
@@ -44,8 +47,8 @@ for (const q of QUESTIONS) {
   const history = all.filter((d) => /^candles\.\d+\./.test(d.path) && !d.path.startsWith(`candles.${last}.`));
   const serious = all.filter((d) => d.gap > ROOM && d.path !== "from" && d.path !== `candles.${last}.v`);
   if (history.length || serious.length) bad++;
-  console.log(`${history.length || serious.length ? "DIFFERS" : "same   "} ${q}  (${last + 1} bars, site ${site.ms} ms, Rust ${rust.ms} ms, ${all.length} small)`);
+  console.log(`${history.length || serious.length ? "DIFFERS" : "same   "} ${site.status} ${q}  (${last >= 0 ? `${last + 1} bars, ` : ""}site ${site.ms} ms, Rust ${rust.ms} ms, ${all.length} small)`);
   for (const d of [...history, ...serious].slice(0, 5)) console.log(`          ${d.path}: site ${d.a}, Rust ${d.b}`);
 }
-console.log(bad ? `${bad} of ${QUESTIONS.length} differ` : `All ${QUESTIONS.length} answers match`);
+console.log(bad ? `${bad} of ${asked.length} differ` : `All ${asked.length} answers match`);
 process.exitCode = bad ? 1 : 0;

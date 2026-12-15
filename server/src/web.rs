@@ -2,9 +2,11 @@
 
 use crate::asset::{AssetError, Query, asset};
 use crate::candles::Prices;
+use crate::net::Net;
 use crate::store::Store;
+use crate::{fx, pages};
 use axum::extract::{Request, State, rejection::QueryRejection};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state, map_response};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -15,8 +17,20 @@ use subtle::ConstantTimeEq;
 pub struct App {
     pub prices: Prices,
     pub store: Store,
+    pub net: Net,
+    pub about: About,
     /// What a caller must present. Signing in with GitHub moves here in a later step.
     pub secret: String,
+}
+
+/// What else is connected, for the pages that mention it.
+#[derive(Default)]
+pub struct About {
+    pub ai: bool,
+    pub telegram: bool,
+    /// The most Claude may cost in a month.
+    pub budget_usd: f64,
+    pub coingecko_key: Option<String>,
 }
 
 type Shared = Arc<App>;
@@ -54,10 +68,57 @@ async fn asset_route(State(app): State<Shared>, q: Result<axum::extract::Query<Q
     }
 }
 
+fn answer<T: serde::Serialize, E: std::fmt::Display>(result: Result<T, E>) -> Response {
+    match result {
+        Ok(body) => Json(body).into_response(),
+        Err(e) => problem(StatusCode::BAD_GATEWAY, e.to_string()),
+    }
+}
+
+fn currency(headers: &HeaderMap) -> &'static str {
+    fx::chosen(headers.get(header::COOKIE).and_then(|v| v.to_str().ok()).unwrap_or_default())
+}
+
+async fn cash(State(app): State<Shared>, headers: HeaderMap) -> Response {
+    Json(pages::cash(&app, currency(&headers)).await).into_response()
+}
+
+async fn journal(State(app): State<Shared>, headers: HeaderMap) -> Response {
+    answer(pages::journal(&app, currency(&headers)).await)
+}
+
+async fn alerts(State(app): State<Shared>) -> Response {
+    answer(pages::alert_settings(&app).await)
+}
+
+async fn markets(State(app): State<Shared>) -> Response {
+    answer(pages::markets(&app).await)
+}
+
+#[derive(serde::Deserialize)]
+struct One {
+    id: Option<String>,
+}
+
+async fn briefs(State(app): State<Shared>, axum::extract::Query(q): axum::extract::Query<One>) -> Response {
+    match q.id.filter(|id| !id.is_empty()) {
+        None => answer(pages::briefs(&app).await),
+        Some(id) => match pages::brief(&app, &id).await {
+            Ok(None) => problem(StatusCode::BAD_GATEWAY, "That brief is no longer saved".to_owned()),
+            found => answer(found),
+        },
+    }
+}
+
 pub fn router(app: App) -> Router {
     let app = Arc::new(app);
     Router::new()
         .route("/api/desk/asset", get(asset_route))
+        .route("/api/desk/cash", get(cash))
+        .route("/api/desk/journal", get(journal))
+        .route("/api/desk/alerts", get(alerts))
+        .route("/api/desk/markets", get(markets))
+        .route("/api/desk/briefs", get(briefs))
         .fallback(|| async { not_found() })
         .layer(from_fn_with_state(app.clone(), owner_only))
         .route("/health", get(|| async { "ok" }))

@@ -1,6 +1,7 @@
 //! One asset's chart, dip score and buying levels: `GET /api/desk/asset`.
 
-use crate::candles::{History, Interval, Market, PriceError, Prices, clean_symbol, now_seconds};
+use crate::candles::{Interval, Market, PriceError, Prices, clean_symbol, now_seconds};
+use crate::daily::daily;
 use crate::indicators::{atr, closes, last, resistance, sma, supports};
 use crate::journal::{Buy, cost_basis};
 use crate::market::{Candle, DAY};
@@ -8,7 +9,6 @@ use crate::radar::{Radar, radar};
 use crate::store::Store;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::Arc;
 
 /// How much history the chart shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,33 +178,13 @@ fn word<T: serde::de::DeserializeOwned>(s: &str) -> Option<T> {
     serde_json::from_value(serde_json::Value::String(s.to_owned())).ok()
 }
 
-/// Daily bars for a stock, as the website last saved them. It refreshes these at least every three hours while in use.
-async fn saved_daily(store: &Store, symbol: &str) -> Option<Arc<History>> {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Saved {
-        #[serde(flatten)]
-        history: History,
-        saved_at: i64,
-    }
-    let saved: Saved = store.read(&format!("stock-1d-{symbol}")).await.ok()??;
-    (now_seconds() - saved.saved_at / 1000 < 3 * 3_600).then(|| Arc::new(saved.history))
-}
-
 pub async fn asset(prices: &Prices, store: &Store, q: &Query) -> Result<Asset, AssetError> {
     let market: Market = word(&q.market).ok_or(AssetError::Request)?;
     let symbol = clean_symbol(&q.symbol).ok_or(AssetError::Request)?;
     let range = q.range.as_deref().and_then(word).unwrap_or(Range::Quarter);
     let interval = q.bars.as_deref().and_then(word).unwrap_or(range.interval());
 
-    let daily = async {
-        if market == Market::Stock
-            && let Some(saved) = saved_daily(store, &symbol).await
-        {
-            return Ok(saved);
-        }
-        prices.history(market, &symbol, Interval::D1).await
-    };
+    let daily = daily(prices, store, market, &symbol);
     let chart = async {
         if interval == Interval::D1 { Ok(None) } else { prices.history(market, &symbol, interval).await.map(Some) }
     };
@@ -217,13 +197,12 @@ pub async fn asset(prices: &Prices, store: &Store, q: &Query) -> Result<Asset, A
 
     let from = range.start(now_seconds());
     let first = chart.candles.iter().find(|c| from.is_none_or(|f| c.t >= f));
-    let market_name = if market == Market::Crypto { "crypto" } else { "stock" };
     let mine: Vec<Logged> = logged
         .ok()
         .flatten()
         .unwrap_or_default()
         .into_iter()
-        .filter(|l| l.buy.market == market_name && l.buy.symbol == symbol)
+        .filter(|l| l.buy.market == market.word() && l.buy.symbol == symbol)
         .collect();
     let buys = mine
         .iter()

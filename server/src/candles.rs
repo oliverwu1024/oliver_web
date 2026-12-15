@@ -17,6 +17,15 @@ pub enum Market {
     Stock,
 }
 
+impl Market {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Crypto => "crypto",
+            Self::Stock => "stock",
+        }
+    }
+}
+
 /// How long one bar covers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Interval {

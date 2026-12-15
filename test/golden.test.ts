@@ -3,6 +3,10 @@ import { expect, it } from "vitest";
 import { planDeploy, type AllocationPosition, type Targets } from "@/lib/analysis/allocation";
 import { radar } from "@/lib/analysis/radar";
 import { riskReport } from "@/lib/analysis/risk";
+import { cleanSettings } from "@/lib/alerts/rules";
+import { nextBriefs } from "@/lib/desk/coming";
+import { parseQuotes } from "@/lib/schwab/quotes";
+import { POPULAR } from "@/lib/market/popular-names";
 import { costBasis, type Buy } from "@/lib/journal/journal";
 import type { Candle } from "@/lib/market/types";
 import { open, parseKey, seal } from "@/lib/portfolio/box.mjs";
@@ -79,6 +83,19 @@ const JOURNALS: { buys: Buy[]; prices: Record<string, number> }[] = [
 
 const SECRET = '{"note":"déjà vu ₿ 🎈","n":1.5}';
 
+// Around both daylight saving changes, a month's first day, a weekend and year's end.
+const MOMENTS = ["2026-12-15T10:30:00Z", "2026-03-07T20:00:00Z", "2026-04-04T14:00:00Z", "2026-10-03T14:00:00Z", "2026-10-31T23:59:00Z", "2026-11-01T06:29:59Z", "2026-12-31T21:30:00Z", "2027-02-28T22:00:00Z"].map((t) => Date.parse(t));
+
+const ALERTS: unknown[] = [null, {}, [], "x", { buyZone: false, majorsDipPct: 12.5, loanLtvPct: "70", depegBelow: 2, botLossPct: " ", botLiquidationPct: -3, levels: Array.from({ length: 25 }, (_, id) => ({ id })) }, { housekeeping: "no", othersDipPct: 90, levels: "x" }];
+
+const QUOTES: unknown = {
+  VOO: { quote: { lastPrice: 641.02, tradeTime: 1797330600000, netChange: -3.1 }, regular: { regularMarketLastPrice: 640.5, regularMarketTradeTime: 1797300000000 } },
+  "BRK/B": { quote: { lastPrice: 500, tradeTime: 1797330600000 }, extended: { lastPrice: 503.5, tradeTime: 1797340000000 } },
+  ODD: { quote: { lastPrice: 5, tradeTime: 10, netChange: 5 } }, // would put the last close at zero
+  NONE: { quote: { lastPrice: 0, tradeTime: 1 } },
+  TEXT: "nothing",
+};
+
 function record() {
   return {
     now: NOW,
@@ -86,6 +103,9 @@ function record() {
     radar: Object.fromEntries(Object.entries(SERIES).map(([k, c]) => [k, radar(c)])),
     risk: MIXES.map((m) => ({ positions: m, report: riskReport(m.map((p) => ({ key: p.key, valueUsd: p.valueUsd, daily: p.series ? SERIES[p.series] : undefined })), 365, NOW) })),
     plans: PLANS.map((p) => ({ ...p, targets: Object.entries(p.targets), lines: planDeploy(p.amount, p.positions, p.targets, { useTilt: p.tilt }) })),
+    briefs: MOMENTS.map((now) => ({ now, next: nextBriefs(now, 8) })),
+    alerts: ALERTS.map((saved) => ({ saved, clean: cleanSettings(saved) })),
+    quotes: { body: QUOTES, parsed: parseQuotes(QUOTES) },
     journals: JOURNALS.map((j) => ({ ...j, costs: costBasis(j.buys, j.prices) })),
   };
 }
@@ -98,6 +118,12 @@ it("the TypeScript maths still gives the recorded answers", () => {
   const saved = JSON.parse(readFileSync(FILE, "utf8"));
   expect(now).toEqual({ ...saved, box: undefined });
   expect(open(parseKey(saved.box.key, "test"), saved.box.sealed)).toBe(SECRET);
+});
+
+it("gives Rust the same list of well-known names", () => {
+  const names = "server/data/names.json";
+  if (process.env.UPDATE_GOLDEN) writeFileSync(names, `${JSON.stringify(POPULAR, null, 1)}\n`);
+  expect(JSON.parse(readFileSync(names, "utf8"))).toEqual(POPULAR);
 });
 
 it("opens a box locked by Rust", () => {
