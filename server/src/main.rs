@@ -39,7 +39,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
             ai: setting("ANTHROPIC_API_KEY").is_some(),
             telegram: setting("TELEGRAM_BOT_TOKEN").is_some()
                 && setting("ALLOWED_TELEGRAM_USER_ID").is_some_and(|id| id.chars().all(|c| c.is_ascii_digit())),
-            schwab: setting("SCHWAB_CLIENT_ID").is_some() && setting("SCHWAB_CLIENT_SECRET").is_some(),
             budget_usd: setting("AI_MONTHLY_BUDGET_USD")
                 .and_then(|v| v.parse().ok())
                 .filter(|v: &f64| v.is_finite() && *v >= 0.0)

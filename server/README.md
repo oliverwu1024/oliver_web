@@ -28,6 +28,23 @@ cargo test                                           # then make Rust agree
 
 The keys in the fixtures were made up for these tests and protect nothing.
 
+## On Railway
+
+A second service from this repo with root directory `/server`. `Dockerfile` and `railway.json` do the rest.
+
+| Variable | Value |
+|---|---|
+| `DESK_SERVER_SECRET` | a new random value, the same on Vercel |
+| `DATA_ENCRYPTION_KEY` | same as on Vercel |
+| `UPSTASH_REDIS_REST_URL` | from the Upstash console |
+| `UPSTASH_REDIS_REST_TOKEN` | the **read-only** token from the Upstash console |
+| `ZERION_API_KEY`, `EVM_WALLETS`, `SOLANA_WALLETS`, `BTC_XPUB` | same as on Vercel |
+| `COINGECKO_API_KEY`, `SOLANA_RPC_URL`, `TWELVEDATA_API_KEY`, `HYPERLIQUID_WALLET` | same as on Vercel, where they're set |
+
+It isn't given the Schwab, Telegram, Claude or GitHub keys, because this part doesn't use them. Vercel needs
+`DESK_SERVER_URL` and `DESK_SERVER_SECRET`. Then `/api/desk/check`, opened while signed in, compares the two on the
+real holdings and says only where they differ.
+
 ## Running it beside the site
 
 ```sh

@@ -72,6 +72,14 @@ async fn bad_questions_get_a_plain_answer() {
 }
 
 #[tokio::test]
+async fn refreshing_needs_the_secret_and_a_post() {
+    // `ask` sends a GET, which isn't how this one is used.
+    let auth = format!("Bearer {SECRET}");
+    assert_eq!(ask("/api/desk/refresh", Some(&auth)).await.0, StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(ask("/api/desk/refresh", None).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn health_is_open_and_says_nothing() {
     assert_eq!(ask("/health", None).await, (StatusCode::OK, "ok".into(), true));
 }
