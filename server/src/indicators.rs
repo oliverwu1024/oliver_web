@@ -191,19 +191,19 @@ pub fn fibonacci(c: &[Candle], lookback: usize) -> Option<Vec<(f64, f64)>> {
     )
 }
 
-#[derive(Debug, PartialEq)]
-pub struct Support {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Level {
     pub price: f64,
     pub touches: u32,
 }
 
-/// Prices below the latest close where the market turned before, nearest first.
-/// A turn is a bar whose low (or high) is the furthest of the `k` bars either
-/// side. Turns within `tolerance` of each other count as one level.
-pub fn supports(c: &[Candle], k: usize, tolerance: f64, max: usize) -> Vec<Support> {
-    let Some(latest) = c.last().filter(|_| c.len() > 2 * k) else {
+/// Prices where the market turned before, lowest first. A turn is a bar whose
+/// low (or high) is the furthest of the `k` bars either side. Turns within
+/// `tolerance` of each other count as one level.
+fn turning_points(c: &[Candle], k: usize, tolerance: f64) -> Vec<Level> {
+    if c.len() <= 2 * k {
         return Vec::new();
-    };
+    }
     let mut turns: Vec<f64> = Vec::new();
     for i in k..c.len() - k {
         let win = &c[i - k..=i + k];
@@ -226,11 +226,17 @@ pub fn supports(c: &[Candle], k: usize, tolerance: f64, max: usize) -> Vec<Suppo
             _ => groups.push((price, 1)),
         }
     }
-    groups
-        .into_iter()
-        .rev()
-        .map(|(sum, n)| Support { price: sum / f64::from(n), touches: n })
-        .filter(|s| s.price <= latest.c)
-        .take(max)
-        .collect()
+    groups.into_iter().map(|(sum, n)| Level { price: sum / f64::from(n), touches: n }).collect()
+}
+
+/// Levels at or below the latest close, nearest first.
+pub fn supports(c: &[Candle], k: usize, tolerance: f64, max: usize) -> Vec<Level> {
+    let Some(latest) = c.last() else { return Vec::new() };
+    turning_points(c, k, tolerance).into_iter().rev().filter(|l| l.price <= latest.c).take(max).collect()
+}
+
+/// The nearest level above the latest close.
+pub fn resistance(c: &[Candle], k: usize, tolerance: f64) -> Option<Level> {
+    let latest = c.last()?;
+    turning_points(c, k, tolerance).into_iter().find(|l| l.price > latest.c)
 }
