@@ -3,12 +3,17 @@ import { getConfig } from "./config";
 import { getDemoPortfolio } from "./demo";
 import { getZerionHistory, getZerionHoldings } from "./zerion";
 import { getBtcBalance } from "./bitcoin";
+import { botWallet, loadBotSnapshot } from "@/lib/hyperliquid/load";
 import { getSolanaHoldings } from "./solana";
 import { getBtcPrice, getBtcPriceHistory } from "./prices";
+import { BOT_SYMBOL } from "./types";
 import type { Holding, Portfolio, Range, SeriesPoint, SourceStatus } from "./types";
 
 // Built locally from the xpub, so no upstream icon — use CoinGecko's (allowlisted in the icon proxy).
 const BTC_ICON = "https://assets.coingecko.com/coins/images/1/small/bitcoin.png";
+
+const BOT_SOURCE = "Hyperliquid";
+const HYPERLIQUID_ICON = "https://coin-images.coingecko.com/asset_platforms/images/243/small/hyperliquid.png";
 
 interface SourceResult {
   holdings: Holding[];
@@ -118,6 +123,24 @@ export async function getPortfolio(
 
   if (tasks.length === 0) return getDemoPortfolio(range);
 
+  // Money on Hyperliquid's own exchange, which the wallet sources don't cover.
+  const bot = botWallet();
+  if (bot) {
+    tasks.push({
+      label: BOT_SOURCE,
+      run: async () => {
+        const s = await loadBotSnapshot();
+        if (!s || s.accountUsd <= 0) return { holdings: [], history: [] };
+        const change = s.performance.day.pnlUsd;
+        const holding: Holding = {
+          id: "hyperliquid", symbol: BOT_SYMBOL, name: "Trading bot account", iconUrl: HYPERLIQUID_ICON, chain: "hyperliquid", walletLabel: bot.label,
+          kind: "deposit", protocol: BOT_SOURCE, quantity: 1, price: s.accountUsd, value: s.accountUsd, change24hAbs: change, change24hPct: s.performance.day.returnPct,
+        };
+        return { holdings: [holding], history: [] };
+      },
+    });
+  }
+
   const settle = (p: Promise<SourceResult>) =>
     p.then(
       (value): PromiseSettledResult<SourceResult> => ({ status: "fulfilled", value }),
@@ -146,6 +169,10 @@ export async function getPortfolio(
     console.error(`[portfolio] ${tasks[i].label}: ${errMessage(r.reason)}`);
     return { label: tasks[i].label, ok: false, message: errMessage(r.reason) };
   });
+
+  // If a wallet source ever starts reporting the same account, keep theirs and drop ours.
+  const theirs = holdings.some((h) => h.symbol !== BOT_SYMBOL && h.walletLabel === bot?.label && (h.chain === "hyperliquid" || /hyperliquid/i.test(h.protocol ?? "")));
+  if (theirs) holdings.splice(0, holdings.length, ...holdings.filter((h) => h.symbol !== BOT_SYMBOL));
 
   holdings.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
   // Replace upstream ids (which can embed on-chain identifiers) with opaque ones

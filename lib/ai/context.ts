@@ -2,6 +2,7 @@ import { CASH_KEY, drift } from "@/lib/analysis/allocation";
 import type { InsightsData } from "@/lib/analysis/load";
 import { FLAG_TEXT, LABEL_TEXT } from "@/lib/analysis/radar";
 import { buyCostUsd, costBasis, sinceBuyPct, assetId, type Buy } from "@/lib/journal/journal";
+import type { BotSnapshot } from "@/lib/hyperliquid/load";
 import type { Snapshot } from "@/lib/portfolio/snapshot-shared";
 
 /**
@@ -41,6 +42,8 @@ export interface AiContext {
   };
   allocation: { asset: string; valueUsd: number; weightPct: number; targetPct: number | null; driftPts: number | null }[];
   stockPositions: { symbol: string; shares: number; avgCostUsd: number | null; valueUsd: number; pnlPct: number | null }[];
+  /** An automated strategy on Hyperliquid; null when there is none or it is unused. */
+  tradingBot: { accountUsd: number; pnl24hUsd: number; pnl7dUsd: number; pnl30dUsd: number; return30dPct: number | null; openPositions: string[] } | null;
   defiLoans: { protocol: string; debtUsd: number; collateralUsd: number; loanToCollateralPct: number | null }[];
   radar: {
     asset: string;
@@ -86,6 +89,7 @@ export function shapeContext(
   snapshots: Snapshot[],
   now = new Date(),
   journal: JournalData = { buys: [], prices: {} },
+  bot: BotSnapshot | null = null,
 ): AiContext {
   const t = now.getTime();
   const rows = drift(d.positions, d.targets);
@@ -117,6 +121,14 @@ export function shapeContext(
       valueUsd: r(p.valueUsd, 0)!,
       pnlPct: p.avgUsd && p.qty > 0 ? r((p.valueUsd / (p.avgUsd * p.qty) - 1) * 100, 1) : null,
     })),
+    tradingBot: bot && bot.accountUsd > 0 ? {
+      accountUsd: r(bot.accountUsd, 0)!,
+      pnl24hUsd: r(bot.performance.day.pnlUsd, 0)!,
+      pnl7dUsd: r(bot.performance.week.pnlUsd, 0)!,
+      pnl30dUsd: r(bot.performance.month.pnlUsd, 0)!,
+      return30dPct: r(bot.performance.month.returnPct, 1),
+      openPositions: bot.positions.map((p) => `${p.side} ${p.coin} ${p.leverage}x, ${r(p.valueUsd, 0)} USD`),
+    } : null,
     defiLoans: d.loans.map((l) => ({
       protocol: l.protocol,
       debtUsd: r(l.debtUsd, 0)!,
@@ -175,6 +187,7 @@ export function shapeContext(
       d.stocks
         ? "Stock positions come from the Schwab account. Its cash is counted in cash and stablecoins."
         : "Stock holdings are not connected, so the portfolio is crypto + cash. Stocks in the radar are on the watchlist.",
+      ...(bot && bot.accountUsd > 0 ? ["The trading bot (BOT in the allocation) runs its own strategy with leverage. Report how it is doing and any real danger; don't suggest trades for it or apply the long-only rules to it."] : []),
       "The journal holds only the buys the investor logged, so it may not cover everything they own.",
       ...d.radarErrors.map((e) => `No radar for ${e.key}: ${e.message}`),
     ],

@@ -1,5 +1,5 @@
 import "server-only";
-import { MARKET_DATA_TAG } from "@/lib/portfolio/redis";
+import { cachedFor } from "@/lib/market/cache";
 import { schwabGet } from "@/lib/schwab/oauth";
 import { parseQuotes } from "@/lib/schwab/quotes";
 import type { Market } from "./types";
@@ -63,8 +63,7 @@ async function coinQuotes(): Promise<Record<string, Quote>> {
   const items = POPULAR.crypto.flatMap((g) => g.items);
   const key = process.env.COINGECKO_API_KEY;
   const res = await fetch(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${items.map((i) => i.id).join(",")}`, {
-    headers: { accept: "application/json", ...(key ? { "x-cg-demo-api-key": key } : {}) },
-    next: { revalidate: 120, tags: [MARKET_DATA_TAG] },
+    ...cachedFor(120, { accept: "application/json", ...(key ? { "x-cg-demo-api-key": key } : {}) }),
     signal: AbortSignal.timeout(8000),
   });
   if (!res.ok) throw new Error(`CoinGecko responded ${res.status}`);

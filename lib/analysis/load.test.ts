@@ -5,11 +5,12 @@ const holding = (symbol: string, value: number, price: number) => ({
 });
 const stock = (symbol: string, valueUsd: number, chartable = true) => ({ symbol, name: `${symbol} Inc`, assetType: "EQUITY", qty: 1, avgUsd: 1, valueUsd, dayChangeUsd: 0, chartable });
 let brokerage: object;
+let extra: object[] = [];
 let targets: Record<string, number> = {};
 let watch: object[] = [];
 const candles = vi.fn();
 vi.mock("@/lib/portfolio", () => ({
-  getPortfolio: async () => ({ holdings: [holding("BTC", 1000, 100), holding("COIN", 50, 100)], sources: [], demo: false }),
+  getPortfolio: async () => ({ holdings: [holding("BTC", 1000, 100), holding("COIN", 50, 100), ...extra], sources: [], demo: false }),
 }));
 vi.mock("@/lib/portfolio/cached", () => ({ getCachedPortfolio: vi.fn() }));
 vi.mock("@/lib/portfolio/cash", () => ({ getCash: async () => ({ totalUsd: 200 }) }));
@@ -26,11 +27,13 @@ vi.mock("@/lib/market/daily", () => ({
   },
 }));
 const { loadInsights } = await import("./load");
+
 const asked = () => candles.mock.calls.map((c) => c[0]).sort();
 
 beforeEach(() => {
   candles.mockReset();
   targets = {};
+  extra = [];
   watch = [];
   brokerage = { data: { positions: [stock("VOO", 2000), stock("COIN", 300), stock("BOND 5%", 100, false)], cashUsd: 400, totalUsd: 2800 }, status: "ok", signInExpires: 9 };
 });
@@ -55,4 +58,13 @@ it("counts margin as debt and flags stale positions", async () => {
   brokerage = { data: { positions: [stock("VOO", 2000)], cashUsd: -500, totalUsd: 1500 }, status: "expired", signInExpires: 0 };
   const d = await loadInsights();
   expect(d).toMatchObject({ debtUsd: -500, cashUsd: 200, sourcesFailing: ["Schwab"] });
+});
+
+it("counts the trading bot's balance without pricing it, scoring it or calling it safe", async () => {
+  extra = [{ ...holding("BOT", 500, 500), kind: "deposit", protocol: "Hyperliquid" }];
+  const d = await loadInsights();
+  expect(d.positions.find((p) => p.key === "BOT")).toMatchObject({ valueUsd: 500, dipScore: null });
+  expect(d.totalUsd).toBe(4550);
+  expect(asked().join()).not.toContain("BOT");
+  expect(d.risk.perAsset.map((p) => p.key)).not.toContain("BOT");
 });

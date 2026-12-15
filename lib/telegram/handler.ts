@@ -11,6 +11,7 @@ import { FLAG_TEXT, LABEL_TEXT, radar } from "@/lib/analysis/radar";
 import { cleanSymbol, costBasis, parseBuy } from "@/lib/journal/journal";
 import { latestPrices, loadBuys, loadWatchlist, putBuy, saveWatchlist } from "@/lib/journal/store";
 import { addWatch } from "@/lib/journal/watchlist";
+import { loadBot } from "@/lib/hyperliquid/load";
 import { getDailyCandles } from "@/lib/market/daily";
 import { technicals } from "@/lib/market/technicals";
 import { normalizeSymbol, type Market } from "@/lib/market/types";
@@ -34,6 +35,7 @@ const COMMANDS = [
   { command: "price", description: "/price BTC or /price AAPL" },
   { command: "news", description: "Headlines on your assets, or /news NVDA" },
   { command: "deploy", description: "/deploy 1000 splits new money (USD)" },
+  { command: "bot", description: "How the trading bot is doing" },
   { command: "orders", description: "Scheduled, waiting and recent stock orders" },
   { command: "bought", description: "/bought 0.01 BTC 45000 why I bought (USD)" },
   { command: "journal", description: "Average cost and profit per asset" },
@@ -196,6 +198,23 @@ async function unwatchText(arg = ""): Promise<string> {
   return `Stopped watching ${arg.toUpperCase()}.`;
 }
 
+async function botText(): Promise<string> {
+  const d = await loadBot();
+  if (!d) return "No bot wallet is set up.";
+  if (d.unused) return "The bot hasn't been funded or traded on Hyperliquid yet.";
+  const money = (v: number) => `${v > 0 ? "+" : ""}${fmtMoney(v)}`;
+  const line = (name: string, p: { pnlUsd: number; returnPct: number | null }) => `${name} ${money(p.pnlUsd)}${p.returnPct == null ? "" : ` (${fmtPct(p.returnPct, true)})`}`;
+  const s = d.stats;
+  return [
+    `**Trading bot ${fmtMoney(d.accountUsd)}**`,
+    [line("24h", d.performance.day), line("7d", d.performance.week), line("30d", d.performance.month)].join("\n"),
+    s.count ? `${s.count} trades, ${s.winRatePct!.toFixed(0)}% won${s.profitFactor == null ? "" : `, won ÷ lost ${s.profitFactor.toFixed(2)}×`}` : "No completed trades yet.",
+    d.positions.length
+      ? `**Open**\n${d.positions.map((p) => `- ${p.side} ${p.coin} ${p.leverage}×: ${money(p.pnlUsd)}${p.liquidationUsd == null ? "" : `, liquidation at ${fmtPrice(p.liquidationUsd)} (now ${fmtPrice(p.markUsd)})`}`).join("\n")}`
+      : "No open positions.",
+  ].join("\n\n");
+}
+
 const melbourneTime = (t: number) =>
   new Date(t).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -223,6 +242,8 @@ async function alertsText(): Promise<string> {
     s.bigDip && `BTC, ETH or a stock down ${s.majorsDipPct}% in 7 days (other coins ${s.othersDipPct}%)`,
     s.loan && `a DeFi loan above ${s.loanLtvPct}% of its collateral`,
     s.depeg && `a stablecoin below $${s.depegBelow}`,
+    s.botLoss && `the trading bot down ${s.botLossPct}% in 24 hours (checked every 5 minutes)`,
+    s.botLiquidation && `the bot within ${s.botLiquidationPct}% of a liquidation (checked every 5 minutes)`,
     s.housekeeping && "data sources failing, or AI spend near the cap",
     ...s.levels.filter((l) => !l.firedAt).map((l) => `${l.symbol} ${l.direction} ${fmtPrice(l.price)}`),
   ].filter(Boolean);
@@ -263,6 +284,8 @@ async function respond(text: string): Promise<void> {
       return sendToOwner(await newsText(args), { link: { text: "All news", path: "/portfolio/news" } });
     case "deploy":
       return sendToOwner(await deployText(args[0]));
+    case "bot":
+      return sendToOwner(await botText(), { link: { text: "Open bot page", path: "/portfolio/bot" } });
     case "orders":
       return sendToOwner(await ordersText(), { link: { text: "Open Stocks", path: "/portfolio/stocks" } });
     case "bought":

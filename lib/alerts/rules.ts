@@ -30,6 +30,11 @@ export interface AlertSettings {
   depeg: boolean;
   depegBelow: number;
   housekeeping: boolean;
+  /** Trading bot: loss over 24 hours, and distance to liquidation, both %. */
+  botLoss: boolean;
+  botLossPct: number;
+  botLiquidation: boolean;
+  botLiquidationPct: number;
   levels: PriceLevel[];
 }
 
@@ -43,6 +48,10 @@ export const DEFAULT_SETTINGS: AlertSettings = {
   depeg: true,
   depegBelow: 0.99,
   housekeeping: true,
+  botLoss: true,
+  botLossPct: 10,
+  botLiquidation: true,
+  botLiquidationPct: 10,
   levels: [],
 };
 
@@ -190,7 +199,7 @@ const num = (v: unknown, min: number, max: number, fallback: number) => {
 export function cleanSettings(raw: unknown): AlertSettings {
   const s = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof AlertSettings, unknown>>;
   const d = DEFAULT_SETTINGS;
-  const bool = (k: "buyZone" | "bigDip" | "loan" | "depeg" | "housekeeping") => (typeof s[k] === "boolean" ? s[k] : d[k]);
+  const bool = (k: "buyZone" | "bigDip" | "loan" | "depeg" | "housekeeping" | "botLoss" | "botLiquidation") => (typeof s[k] === "boolean" ? s[k] : d[k]);
   return {
     buyZone: bool("buyZone"),
     bigDip: bool("bigDip"),
@@ -201,6 +210,10 @@ export function cleanSettings(raw: unknown): AlertSettings {
     depeg: bool("depeg"),
     depegBelow: num(s.depegBelow, 0.5, 0.999, d.depegBelow),
     housekeeping: bool("housekeeping"),
+    botLoss: bool("botLoss"),
+    botLossPct: num(s.botLossPct, 1, 100, d.botLossPct),
+    botLiquidation: bool("botLiquidation"),
+    botLiquidationPct: num(s.botLiquidationPct, 1, 90, d.botLiquidationPct),
     levels: Array.isArray(s.levels) ? (s.levels as PriceLevel[]).slice(0, MAX_LEVELS) : [],
   };
 }

@@ -1,6 +1,6 @@
 import "server-only";
+import { cachedFor } from "@/lib/market/cache";
 import { schwabCandles } from "./schwab-history";
-import { MARKET_DATA_TAG } from "@/lib/portfolio/redis";
 import { aggregate, WEEK_OFFSET } from "./aggregate";
 import { INTERVAL_SECONDS, type Candle, type Interval, type Market } from "./types";
 
@@ -21,10 +21,9 @@ export interface CandleResult {
 const REVALIDATE: Record<Interval, number> = { "15m": 120, "1h": 300, "4h": 600, "1d": 1800, "1w": 3600 };
 const TIMEOUT_MS = 10_000;
 
-async function getJson<T>(url: string, revalidate: number, headers: HeadersInit = {}): Promise<T> {
+async function getJson<T>(url: string, revalidate: number, headers: Record<string, string> = {}): Promise<T> {
   const res = await fetch(url, {
-    headers: { accept: "application/json", "user-agent": "portfolio-dashboard", ...headers },
-    next: { revalidate, tags: [MARKET_DATA_TAG] },
+    ...cachedFor(revalidate, { accept: "application/json", "user-agent": "portfolio-dashboard", ...headers }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) {

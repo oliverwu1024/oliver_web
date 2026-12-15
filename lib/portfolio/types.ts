@@ -49,3 +49,6 @@ export interface Portfolio {
 export function isRange(v: unknown): v is Range {
   return typeof v === "string" && (RANGES as readonly string[]).includes(v);
 }
+
+/** The trading bot's exchange account appears as one holding under this symbol. It is a balance, not a coin: no chart, no dip score. */
+export const BOT_SYMBOL = "BOT";

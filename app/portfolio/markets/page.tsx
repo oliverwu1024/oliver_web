@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { isOwner } from "@/lib/portfolio/access";
 import { getPortfolio } from "@/lib/portfolio";
+import { BOT_SYMBOL } from "@/lib/portfolio/types";
 import { getDisplayFx } from "@/lib/portfolio/fx";
 import { fmtMoney, fmtPct, fmtPrice } from "@/lib/portfolio/format";
 import { loadWatchlist } from "@/lib/journal/store";
@@ -107,7 +108,7 @@ async function YourCrypto() {
   // One row per chartable asset, merging wrapped/staked forms into the underlying.
   const rows = new Map<string, Row>();
   for (const h of p.holdings) {
-    if (h.kind === "loan" || h.value < 1) continue;
+    if (h.kind === "loan" || h.value < 1 || h.symbol === BOT_SYMBOL) continue;
     const sym = chartSymbol(h.symbol);
     if (!sym) continue;
     const isBase = h.symbol.toUpperCase() === sym;

@@ -1,10 +1,10 @@
 import "server-only";
+import { cachedFor } from "@/lib/market/cache";
 import { HDKey } from "@scure/bip32";
 import { base58check as b58c, bech32 } from "@scure/base";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { ripemd160 } from "@noble/hashes/legacy.js";
 import type { LabeledWallet } from "./config";
-import { MARKET_DATA_TAG } from "./redis";
 
 /**
  * Watch-only Bitcoin balance from an extended PUBLIC key (xpub/ypub/zpub).
@@ -82,14 +82,14 @@ interface AddrInfo {
   used: boolean;
 }
 
-const fetchOpts = { next: { revalidate: BTC_REVALIDATE_SECONDS, tags: [MARKET_DATA_TAG] } };
+const fetchOpts = () => cachedFor(BTC_REVALIDATE_SECONDS);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** One request for many addresses. */
 async function blockchainInfo(addresses: string[]): Promise<Map<string, AddrInfo>> {
   const res = await fetch(
     `https://blockchain.info/multiaddr?active=${addresses.join("|")}&n=0`,
-    fetchOpts,
+    fetchOpts(),
   );
   if (!res.ok) throw new Error(`blockchain.info responded ${res.status}`);
   const body = (await res.json()) as {
@@ -110,7 +110,7 @@ interface MempoolStats {
 
 async function mempoolOne(address: string): Promise<AddrInfo> {
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(`https://mempool.space/api/address/${address}`, fetchOpts);
+    const res = await fetch(`https://mempool.space/api/address/${address}`, fetchOpts());
     if (res.status === 429 && attempt < 2) {
       await sleep(1500 * (attempt + 1));
       continue;

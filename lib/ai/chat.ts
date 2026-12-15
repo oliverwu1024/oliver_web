@@ -8,6 +8,7 @@ import { getDailyCandles } from "@/lib/market/daily";
 import { technicals } from "@/lib/market/technicals";
 import { isInterval, isMarket, normalizeSymbol } from "@/lib/market/types";
 import { assetsOf, getNews, headlinesForAi } from "@/lib/news/load";
+import { loadBotSnapshot } from "@/lib/hyperliquid/load";
 import { loadSnapshots } from "@/lib/portfolio/snapshots";
 import { loadBriefs } from "./briefs";
 import { callClaude, deadline, sourcesOf, textOf } from "./client";
@@ -56,7 +57,7 @@ export const CHAT_TOOLS: BetaToolUnion[] = [
   {
     name: "get_portfolio",
     description:
-      "Net worth, recent changes, allocation vs target, buy radar for held, targeted and watchlist assets, the buy journal (average cost, P&L, reasons for past buys), and risk stats. Call this first for any question about the portfolio.",
+      "Net worth, recent changes, allocation vs target, buy radar for held, targeted and watchlist assets, the buy journal (average cost, P&L, reasons for past buys), the trading bot's results, and risk stats. Call this first for any question about the portfolio.",
     input_schema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -106,7 +107,7 @@ export function makeToolRunner(maxAgeMs?: number) {
     const input = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
     switch (name) {
       case "get_portfolio":
-        return shapeContext(await getInsights(), await loadSnapshots().catch(() => []), new Date(), await loadJournalData());
+        return shapeContext(await getInsights(), await loadSnapshots().catch(() => []), new Date(), await loadJournalData(), await loadBotSnapshot().catch(() => null));
       case "get_indicators": {
         const symbol = normalizeSymbol(String(input.symbol ?? ""));
         const market = String(input.market ?? "");
