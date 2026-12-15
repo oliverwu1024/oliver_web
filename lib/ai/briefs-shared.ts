@@ -20,21 +20,21 @@ export const BRIEF_META: Record<BriefKind, BriefMeta> = {
     task: "brief-daily",
     webSearches: 3,
     focus:
-      "Written just after the US stock market closes (morning in Melbourne). Cover: how US markets closed and why, what crypto did overnight, what it means for this portfolio, any change in buy zones, and what to watch in Asia today.",
+      "Written just after the US stock market closes (morning in Melbourne). Cover: how US stock markets closed and why, the biggest company and sector moves, what it means for this portfolio, any change in buy zones, and what to watch in Asia today. Give crypto a short section.",
   },
   asia: {
     label: "Asia session",
     task: "brief-daily",
     webSearches: 3,
     focus:
-      "Written during the Asian session. Cover: Nikkei, Hang Seng and ASX moves, crypto moves since the last brief, and whether any held or targeted asset is in or near a buy zone now.",
+      "Written during the Asian session. Cover: Nikkei, Hang Seng and ASX moves and what drives them, US futures, crypto moves in brief, and whether any held or targeted asset is in or near a buy zone now.",
   },
   "us-pre": {
     label: "US pre-market",
     task: "brief-daily",
     webSearches: 3,
     focus:
-      "Written an hour before the US market opens. Cover: US futures, today's economic calendar and notable earnings, crypto, and which assets are worth considering at the open, with price levels.",
+      "Written an hour before the US market opens. Cover: US futures, today's economic calendar, notable earnings and pre-market stock moves, a line or two on crypto, and which assets are worth considering at the open, with price levels.",
   },
   weekend: {
     label: "Weekend crypto",
@@ -88,6 +88,15 @@ export const TELEGRAM_MARK = "=== TELEGRAM ===";
 
 const money = (v: number) => `${v < 0 ? "-" : ""}$${Math.abs(Math.round(v)).toLocaleString("en-US")}`;
 const pct = (v: number | null) => (v == null ? "n/a" : `${v > 0 ? "+" : ""}${v}%`);
+
+/**
+ * How much of the news should be about stocks, 0–1. Follows the investor's own
+ * split, but keeps at least a quarter for each side on weekdays.
+ */
+export function stockShareFor(kind: BriefKind, mix: AiContext["investedMix"]): number {
+  if (kind === "weekend") return 0.15; // markets are shut; keep room for big weekend news
+  return mix ? Math.min(0.75, Math.max(0.25, mix.stocksPct / 100)) : 0.5;
+}
 
 /** Split the model's reply into title, site markdown and Telegram text. */
 export function splitBriefText(text: string, fallbackTitle: string): Pick<Brief, "title" | "body" | "telegram"> {
@@ -157,6 +166,11 @@ Numbers:
 - A JSON block of portfolio numbers computed by their own system accompanies each request. Use those numbers for anything about their holdings, prices of held assets, dip scores, RSI, buy levels and risk. Do not recompute or contradict them, and never invent a figure.
 - For market news and prices outside that JSON (indices, macro data, company news), use web search and the supplied headlines, and only state what a source supports.
 - If a source conflicts with the JSON on a held asset's price, trust the JSON.
+
+Balance:
+- investedMix says how the money is split between stocks and crypto. Give each side space to match, and lead with the larger one. The weekend brief is the exception: it is about crypto.
+- Judge what matters by money, not by how many assets there are. A holding under about 2% of the portfolio gets a mention only if something unusual happened to it or it is a real buying opportunity. Don't walk through small coins one by one.
+- The supplied headlines may lean either way. Don't let the number of stories decide the emphasis.
 
 Judgement:
 - Be specific and take a view: say which asset looks most worth adding to and why, or say plainly that nothing stands out and waiting is fine. Waiting is a normal answer.
