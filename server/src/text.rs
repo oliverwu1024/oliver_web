@@ -50,3 +50,13 @@ pub fn price(v: f64) -> String {
     let rounded = round(&digits, zeros + 4);
     format!("${}", rounded.trim_end_matches('0').trim_end_matches('.'))
 }
+
+/// A percentage, like 12.30% or −12.30%.
+pub fn percent(v: f64) -> String {
+    format!("{}{}%", if v < 0.0 { "−" } else { "" }, fixed(v.abs(), 2))
+}
+
+/// A percentage with its direction, like +12.30%.
+pub fn signed_percent(v: f64) -> String {
+    format!("{}{}%", if v >= 0.0 { "+" } else { "−" }, fixed(v.abs(), 2))
+}

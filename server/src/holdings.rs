@@ -260,6 +260,7 @@ async fn evm_wallet(
     }
     let mut found = Found::default();
     let known = recent.is_some();
+    found.reused = known;
     found.holdings = recent.unwrap_or_default();
     if !known {
         found.holdings = evm_positions(net, key, w, "only_simple").await?;
@@ -417,7 +418,7 @@ async fn solana_wallet(net: &Net, rpc: &str, w: &Wallet) -> Result<Found, String
         })?;
         known.extend(found);
     }
-    Ok(Found { holdings: replies.holdings(&w.label, &known), history: Vec::new(), defi_from: None })
+    Ok(Found { holdings: replies.holdings(&w.label, &known), history: Vec::new(), defi_from: None, reused: false })
 }
 
 // --- Bitcoin ---
@@ -469,6 +470,7 @@ async fn bitcoin_wallets(net: &Net, s: &Settings, range: Option<Range>) -> Resul
         holdings: holdings.collect(),
         history: pairs(&past["prices"], 1.0, balances.iter().sum()),
         defi_from: None,
+        reused: false,
     })
 }
 
@@ -497,7 +499,7 @@ async fn bot_account(net: &Net, w: &Wallet) -> Result<Found, String> {
         change24h_abs: Some(s.performance.day.pnl_usd),
         change24h_pct: s.performance.day.return_pct,
     };
-    Ok(Found { holdings: vec![holding], history: Vec::new(), defi_from: None })
+    Ok(Found { holdings: vec![holding], history: Vec::new(), defi_from: None, reused: false })
 }
 
 // --- All of it together ---
@@ -508,6 +510,8 @@ struct Found {
     history: Vec<Point>,
     /// When the DeFi part was read, if the website read it.
     defi_from: Option<i64>,
+    /// Taken from a recent copy, not read just now.
+    reused: bool,
 }
 
 /// Adds several lines up on one grid. It starts where every line has begun,
@@ -561,10 +565,13 @@ pub fn older_copies(p: &Portfolio) -> Vec<String> {
     p.sources.iter().filter_map(say).collect()
 }
 
-/// A wallet as the website last read it.
-#[derive(Clone, Debug, Deserialize)]
+/// A wallet as it was last read.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Copy {
     pub at: i64,
+    /// When it was last asked for, even if that was refused. Only kept for DeFi.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tried: Option<i64>,
     pub holdings: Vec<Holding>,
 }
 
@@ -586,14 +593,25 @@ impl Saved {
             let chain = if ["solana", "bitcoin"].contains(&h.chain.as_str()) { h.chain.as_str() } else { "evm" };
             h.symbol != BOT && kind == chain && label.split(", ").any(|l| l == h.wallet_label)
         };
-        let whole = self
-            .whole
-            .as_ref()
-            .filter(|p| !p.demo && p.sources.iter().all(|s| s.from.is_none()))
-            .map(|p| Copy { at: p.updated_at, holdings: p.holdings.iter().filter(mine).cloned().collect() });
+        let whole = self.whole.as_ref().filter(|p| !p.demo && p.sources.iter().all(|s| s.from.is_none())).map(|p| {
+            Copy { at: p.updated_at, tried: None, holdings: p.holdings.iter().filter(mine).cloned().collect() }
+        });
         let copies = [self.copies.get(id).cloned(), whole.filter(|c| !c.holdings.is_empty())];
         copies.into_iter().flatten().max_by_key(|c| c.at).filter(|c| now - c.at < max_age_ms)
     }
+}
+
+/// What was just read, to be saved.
+#[derive(Default)]
+pub struct Fresh {
+    pub wallets: HashMap<String, Copy>,
+    pub defi: HashMap<String, Copy>,
+}
+
+/// Coins are read often, DeFi a few times a day: see lib/portfolio/defi.ts.
+fn defi_due(copy: &Copy, now: i64) -> bool {
+    let tried = copy.tried.unwrap_or(0);
+    (now - copy.at >= DEFI_EVERY_MS || tried == 0) && now - tried >= HOUR_MS
 }
 
 const HOUR_MS: i64 = 3_600_000;
@@ -605,28 +623,57 @@ const GOOD_FOR_MS: i64 = 7 * 24 * HOUR_MS;
 
 /// Everything in every wallet. `range` also asks for its value over time.
 /// A wallet that can't be read is named in `sources`, and the rest still count.
-pub async fn portfolio(net: &Net, s: &Settings, saved: &Saved, range: Range, with_history: bool) -> Portfolio {
+/// `keeps` says that what is returned as fresh will be saved. Without that, DeFi is only
+/// asked for when there is no copy at all, so a limited allowance isn't spent for nothing.
+pub async fn portfolio(
+    net: &Net,
+    s: &Settings,
+    saved: &Saved,
+    range: Range,
+    with_history: bool,
+    keeps: bool,
+) -> (Portfolio, Fresh) {
     let now = jiff::Timestamp::now().as_millisecond();
     let history = with_history.then_some(range);
     let zerion_key = s.zerion_key.as_deref().filter(|_| !s.evm.is_empty());
     if zerion_key.is_none() && s.solana.is_empty() && s.bitcoin.is_empty() {
-        return demo(range, now);
+        return (demo(range, now), Fresh::default());
     }
 
     // Zerion is asked about one wallet at a time, because of its limits.
     let evm = async {
         let mut out = Vec::new();
+        let mut fresh = Fresh::default();
         for w in zerion_key.iter().flat_map(|_| &s.evm) {
             // The website shares this source's daily limit, so its copy from the last hour will do.
             let recent = saved.copy(&format!("evm:{}", w.label), now, HOUR_MS).map(|c| c.holdings);
-            let defi = saved.defi.get(&w.label).filter(|c| now - c.at < DEFI_GOOD_FOR_MS);
+            let mut defi = saved.defi.get(&w.label).filter(|c| now - c.at < DEFI_GOOD_FOR_MS).cloned();
+            if recent.is_none() && keeps {
+                // From before DeFi was kept apart.
+                defi = defi.or_else(|| {
+                    let mut old = saved.copy(&format!("evm:{}", w.label), now, GOOD_FOR_MS)?;
+                    old.holdings.retain(|h| h.kind != Kind::Wallet);
+                    Some(old)
+                });
+                if defi.as_ref().is_none_or(|c| defi_due(c, now)) {
+                    let asked = evm_positions(net, zerion_key.unwrap_or_default(), w, "only_complex").await;
+                    defi = match asked {
+                        Ok(holdings) => Some(Copy { at: now, tried: Some(now), holdings }),
+                        Err(e) => {
+                            eprintln!("[wallets-defi] {e}");
+                            defi.map(|c| Copy { tried: Some(now), ..c })
+                        }
+                    };
+                    fresh.defi.extend(defi.clone().map(|c| (w.label.clone(), c)));
+                }
+            }
             out.push((
                 "evm",
                 w.label.clone(),
-                evm_wallet(net, zerion_key.unwrap_or_default(), w, recent, defi, history).await,
+                evm_wallet(net, zerion_key.unwrap_or_default(), w, recent, defi.as_ref(), history).await,
             ));
         }
-        out
+        (out, fresh)
     };
     let rpc = s.solana_rpc.as_deref().unwrap_or("https://api.mainnet-beta.solana.com");
     let solana = join_all(s.solana.iter().map(|w| solana_wallet(net, rpc, w)));
@@ -644,7 +691,7 @@ pub async fn portfolio(net: &Net, s: &Settings, saved: &Saved, range: Range, wit
             None => None,
         }
     };
-    let (evm, solana, bitcoin, bot) = tokio::join!(evm, solana, bitcoin, bot);
+    let ((evm, mut fresh), solana, bitcoin, bot) = tokio::join!(evm, solana, bitcoin, bot);
     let solana = s.solana.iter().map(|w| w.label.clone()).zip(solana).map(|(label, found)| ("solana", label, found));
 
     let mut holdings = Vec::new();
@@ -656,6 +703,11 @@ pub async fn portfolio(net: &Net, s: &Settings, saved: &Saved, range: Range, wit
         let mut missing = false;
         let message = match found {
             Ok(f) => {
+                let current = !f.reused && f.defi_from.is_none_or(|at| now - at < DEFI_EVERY_MS);
+                if current && kind != "bot" {
+                    let copy = Copy { at: now, tried: None, holdings: f.holdings.clone() };
+                    fresh.wallets.insert(format!("{kind}:{label}"), copy);
+                }
                 holdings.extend(f.holdings);
                 lines.push(f.history);
                 if let Some(at) = f.defi_from.filter(|at| now - at >= DEFI_EVERY_MS) {
@@ -678,14 +730,15 @@ pub async fn portfolio(net: &Net, s: &Settings, saved: &Saved, range: Range, wit
         };
         sources.push(Source { label, ok: !missing, message, from, part });
     }
-    Portfolio {
+    let found = Portfolio {
         holdings: tidy(holdings, s.bot().map(|w| w.label.as_str())),
         history: add_up(&lines),
         range,
         sources,
         demo: false,
         updated_at: now,
-    }
+    };
+    (found, fresh)
 }
 
 /// Largest first, with plain ids in place of the sources' own, which can contain addresses.
@@ -797,7 +850,7 @@ mod tests {
         assert_eq!(symbols("bitcoin:Blue, Other", 3 * HOUR_MS), Some(1));
         assert_eq!(symbols("evm:Rabby 1", HOUR_MS), None); // too old
         // A newer copy wins, and placeholders never count.
-        let copy = Copy { at: now - HOUR_MS, holdings: Vec::new() };
+        let copy = Copy { at: now - HOUR_MS, tried: None, holdings: Vec::new() };
         let newer = Saved { copies: [("evm:Rabby 1".to_owned(), copy)].into(), whole: Some(whole), ..Saved::default() };
         assert_eq!(newer.copy("evm:Rabby 1", now, 24 * HOUR_MS).map(|c| c.at), Some(now - HOUR_MS));
         assert!(Saved { whole: Some(all), ..Saved::default() }.copy("evm:Rabby 1", now, 24 * HOUR_MS).is_none());

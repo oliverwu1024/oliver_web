@@ -6,7 +6,7 @@ import { getDailyCandles } from "@/lib/market/daily";
 import type { Market } from "@/lib/market/types";
 import { syncOrders } from "@/lib/schwab/orders";
 import { sendToOwner } from "@/lib/telegram/api";
-import { evaluateAlerts, type AlertSettings } from "./rules";
+import { EMPTY_STATE, evaluateAlerts, type Alert, type AlertSettings, type AlertState } from "./rules";
 import { loadSettings, loadState, saveSettings, saveState } from "./store";
 
 /** Holdings change slowly and Zerion requests are scarce; prices below are live. */
@@ -36,30 +36,28 @@ const atNight = (now: Date) => {
   return h >= 22 || h < 7;
 };
 
-/** One hourly check. Everything new goes out as a single message; returns how many alerts it held. */
-export async function runAlerts(now = new Date()): Promise<number> {
-  await syncOrders().catch((e) => console.warn("[orders]", e)); // follow up on orders still waiting to fill
-  const [settings, prev, insights, spend] = await Promise.all([
-    loadSettings(),
-    loadState(),
-    loadInsights({ maxAgeMs: HOLDINGS_MAX_AGE }),
-    spendStatus(),
-  ]);
+async function check(settings: AlertSettings, prev: AlertState, now: Date) {
+  const [insights, spend] = await Promise.all([loadInsights({ maxAgeMs: HOLDINGS_MAX_AGE }), spendStatus()]);
   const stablePrices: Record<string, number> = {};
   for (const s of insights.stables) {
     const p = (await lastPrice("crypto", s.symbol)) ?? s.price;
     if (p != null) stablePrices[s.symbol] = p;
   }
-  const { alerts, state, firedLevels } = evaluateAlerts(
-    { insights, stablePrices, levelPrices: await levelPrices(settings), spend },
-    settings,
-    prev,
-    now.getTime(),
-  );
+  return { demo: insights.demo, ...evaluateAlerts({ insights, stablePrices, levelPrices: await levelPrices(settings), spend }, settings, prev, now.getTime()) };
+}
+
+/** Everything that would be announced if nothing had been sent before. Sends and saves nothing: it is for comparing with the Rust server. */
+export const wouldAlert = async (now = new Date()): Promise<Alert[]> => (await check(await loadSettings(), EMPTY_STATE, now)).alerts;
+
+/** One hourly check. Everything new goes out as a single message; returns how many alerts it held. */
+export async function runAlerts(now = new Date()): Promise<number> {
+  await syncOrders().catch((e) => console.warn("[orders]", e)); // follow up on orders still waiting to fill
+  const [settings, prev] = await Promise.all([loadSettings(), loadState()]);
+  const { alerts, state, firedLevels, demo } = await check(settings, prev, now);
 
   if (alerts.length) {
     await sendToOwner(
-      (insights.demo ? "(Demo holdings)\n\n" : "") + alerts.map((a) => a.text).join("\n\n"),
+      (demo ? "(Demo holdings)\n\n" : "") + alerts.map((a) => a.text).join("\n\n"),
       { silent: atNight(now) && !alerts.some((a) => a.urgent), link: { text: "Open radar", path: "/desk?page=radar" } },
     );
   }

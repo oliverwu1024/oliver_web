@@ -5,11 +5,12 @@
 //! uses the saved token while it lasts and never renews it. It can only GET.
 
 use crate::candles::now_seconds;
+use crate::market::Candle;
 use crate::store::{Store, StoreError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 const HOST: &str = "https://api.schwabapi.com";
@@ -109,6 +110,35 @@ pub async fn quotes(
     let list = symbols.iter().map(|s| s.replace('.', "%2F")).collect::<Vec<_>>().join("%2C");
     let path = format!("/marketdata/v1/quotes?symbols={list}&fields=quote%2Cextended%2Cregular");
     Ok(parse_quotes(&get(http, store, &path).await?))
+}
+
+/// Daily bars stamped at midnight UTC, like the other sources' daily bars.
+pub fn parse_history(body: &Value) -> Option<Vec<Candle>> {
+    let rows = body["candles"].as_array().filter(|r| !r.is_empty())?;
+    let mut days = BTreeMap::new();
+    for r in rows {
+        let t = (r["datetime"].as_f64()? / 86_400_000.0).floor() as i64 * 86_400;
+        let price = |k: &str| r[k].as_f64();
+        let bar = Candle {
+            t,
+            o: price("open")?,
+            h: price("high")?,
+            l: price("low")?,
+            c: price("close")?,
+            v: price("volume").unwrap_or(0.0),
+        };
+        days.insert(t, bar);
+    }
+    Some(days.into_values().collect())
+}
+
+/// Five years of daily bars. `symbol` must have been through `clean_symbol`.
+pub async fn daily_bars(http: &reqwest::Client, store: &Store, symbol: &str) -> Result<Vec<Candle>, SchwabError> {
+    let symbol = symbol.replacen('.', "%2F", 1);
+    let path = format!(
+        "/marketdata/v1/pricehistory?symbol={symbol}&periodType=year&period=5&frequencyType=daily&frequency=1&needExtendedHoursData=false"
+    );
+    parse_history(&get(http, store, &path).await?).ok_or(SchwabError::Shape)
 }
 
 // --- The account ---
