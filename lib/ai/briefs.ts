@@ -7,7 +7,7 @@ import { AiUnavailable, assertCanSpend, callClaude, deadline, sourcesOf, textOf 
 import type { AiContext } from "./context";
 import { buildContext } from "./load-context";
 import { getNews, headlinesForAi } from "@/lib/news/load";
-import { stockWeights } from "@/lib/news/weights";
+import { splitStocks } from "@/lib/news/weights";
 
 type Headlines = ReturnType<typeof headlinesForAi>;
 
@@ -88,7 +88,7 @@ export async function generateBrief(
     const news = headlinesForAi(
       await getNews(assets, kind === "weekly" || kind === "monthly" || kind === "preview" ? 24 * 7 : 36),
       stockShareFor(kind),
-      stockWeights(
+      splitStocks(
         ctx.stockPositions.map((p) => ({ ...p, etf: p.type === "ETF" })),
         assets.filter((a) => a.market === "stock"),
       ),

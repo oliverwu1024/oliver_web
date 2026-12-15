@@ -1,6 +1,7 @@
 import "server-only";
 import { cachedFor } from "@/lib/market/cache";
 import type { RadarRow } from "@/lib/analysis/load";
+import type { StockSplit } from "./weights";
 import { fairShare, mergeNews, parseGoogleNews, parseRss, weightedShare, type NewsAsset, type NewsItem } from "./rss";
 
 /** Headlines from publishers' public RSS feeds. No keys, no cost; every link opens the original article. */
@@ -77,20 +78,34 @@ export const assetsOf = (radar: Pick<RadarRow, "market" | "key" | "name">[]): Ne
  * A compact mix for Claude: stories about the investor's assets, sharing room
  * fairly between them, then the general picture. `stockShare` (0–1) splits both
  * between stocks and crypto, because crypto sites publish far more often. A side
- * with too few stories gives its room to the other. `weights` (see weights.ts)
- * divides the stock side between names; without it they take equal turns.
+ * with too few stories gives its room to the other. With `split` (see weights.ts)
+ * the stock side is split again: half for companies, in equal turns, and half
+ * for ETFs, each by its percentage.
  */
-export function headlinesForAi(all: NewsItem[], stockShare = 0.5, weights = new Map<string, number>(), mine = 24, general = 10) {
-  const news = all.filter((n) => !n.displayOnly);
-  const pick = (from: NewsItem[], total: number, choose: (n: NewsItem[], limit: number, side: NewsItem["topic"]) => NewsItem[]) => {
+export function headlinesForAi(all: NewsItem[], stockShare = 0.5, split?: StockSplit, mine = 24, general = 10) {
+  // A general site's story about a coin alone is crypto news.
+  const aboutStocks = (n: NewsItem) => !split || !n.assets.length || n.assets.some((a) => split.companies.has(a) || split.etfs.has(a));
+  const news = all.filter((n) => !n.displayOnly).map((n) => (n.topic === "markets" && !aboutStocks(n) ? { ...n, topic: "crypto" as const } : n));
+  type Choose = (n: NewsItem[], limit: number) => NewsItem[];
+  const pick = (from: NewsItem[], total: number, stocks: Choose, coins: Choose) => {
     const markets = from.filter((n) => n.topic === "markets");
     const crypto = from.filter((n) => n.topic === "crypto");
     const m = Math.min(markets.length, Math.max(Math.round(total * stockShare), total - crypto.length));
-    return [...choose(markets, m, "markets"), ...choose(crypto, total - m, "crypto")];
+    return [...stocks(markets, m), ...coins(crypto, total - m)];
   };
-  const about = pick(news.filter((n) => n.assets.length), mine, (n, limit, side) =>
-    side === "markets" && weights.size ? weightedShare(n, limit, weights) : fairShare(n, limit));
-  const rest = pick(news.filter((n) => !n.assets.length), general, (n, limit) => n.slice(0, limit));
+  const stocks: Choose = (from, limit) => {
+    if (!split) return fairShare(from, limit);
+    // A story about a company and an ETF is company news.
+    const ofCompanies = (n: NewsItem) => n.assets.filter((a) => split.companies.has(a));
+    const companies = from.filter((n) => ofCompanies(n).length);
+    const funds = from.filter((n) => !ofCompanies(n).length);
+    const f = Math.min(funds.length, Math.max(Math.floor(limit / 2), limit - companies.length));
+    const turns = fairShare(companies.map((n) => ({ n, assets: ofCompanies(n) })), limit - f);
+    return [...turns.map((t) => t.n), ...weightedShare(funds, f, split.etfs)];
+  };
+  const newest: Choose = (n, limit) => n.slice(0, limit);
+  const about = pick(news.filter((n) => n.assets.length), mine, stocks, fairShare);
+  const rest = pick(news.filter((n) => !n.assets.length), general, newest, newest);
   return [...about, ...rest].map((n) => ({
     headline: n.title,
     source: n.source,

@@ -76,12 +76,12 @@ describe("brief text", () => {
   });
 });
 
-it("splits weekday news evenly and keeps weekends on crypto", () => {
-  expect(["us-close", "asia", "us-pre", "preview", "weekly", "monthly"].map((k) => stockShareFor(k as Parameters<typeof stockShareFor>[0]))).toEqual(Array(6).fill(0.5));
+it("gives stocks two thirds of weekday news and keeps weekends on crypto", () => {
+  expect(["us-close", "asia", "us-pre", "preview", "weekly", "monthly"].map((k) => stockShareFor(k as Parameters<typeof stockShareFor>[0]))).toEqual(Array(6).fill(2 / 3));
   expect(stockShareFor("weekend")).toBeLessThan(0.2);
 });
 
 it("gives Claude each stock's move today", () => {
   const stocks = [{ symbol: "VOO", name: "Vanguard", qty: 2, avgUsd: 100, valueUsd: 220, dayChangeUsd: 20 }];
-  expect(shapeContext({ ...insights, stocks }, [], now).stockPositions).toEqual([{ symbol: "VOO", name: "Vanguard", type: "ETF", pctOfStocks: 100, changeTodayPct: 10, shares: 2, avgCostUsd: 100, valueUsd: 220, pnlPct: 10 }]);
+  expect(shapeContext({ ...insights, stocks }, [], now).stockPositions).toEqual([{ symbol: "VOO", name: "Vanguard", type: "ETF", pctOfEtfs: 100, changeTodayPct: 10, shares: 2, avgCostUsd: 100, valueUsd: 220, pnlPct: 10 }]);
 });
