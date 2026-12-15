@@ -1,0 +1,184 @@
+"use client";
+
+import { useState } from "react";
+import type { PositionRow } from "@/app/portfolio/stocks/PositionsTable";
+import type { DeskStocks } from "@/lib/desk/types";
+import { fmtMoney, fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
+import { ORDER_TYPE_LABEL, type OrderStatus } from "@/lib/schwab/order";
+import { href, refresh, send, useData, type Answer } from "../store";
+import { Ask, Go, Show, signed, tone, when } from "../ui";
+
+const STATUS: Record<OrderStatus, string> = {
+  submitting: "Sending", unknown: "Unconfirmed, check Schwab", working: "Waiting to fill", filled: "Bought", rejected: "Refused", canceled: "Cancelled", "not-placed": "Not placed",
+};
+
+const after = (r: Answer) => {
+  refresh("stocks", "overview");
+  return r;
+};
+
+function SignIn({ s }: { s: DeskStocks }) {
+  const [url, setUrl] = useState("");
+  const [note, setNote] = useState("");
+  const why = {
+    off: "Schwab isn't set up on this site yet.",
+    disconnected: "You sign in on Schwab's own site. This page never sees your password, and each sign-in lasts 7 days.",
+    expired: "Schwab sign-ins last 7 days, and yours has run out.",
+    error: "Schwab isn't responding. This usually clears up by itself. If it doesn't, sign in again.",
+    ok: "",
+  }[s.status];
+  return (
+    <section className="dk-note">
+      <h2>{s.status === "error" ? "Schwab isn't responding" : "Sign in to Schwab"}</h2>
+      <p>{why}{s.account && s.updatedAt && ` These are your positions from ${when(s.updatedAt)}.`}</p>
+      {s.status !== "off" && (
+        <>
+          <a className="dk-primary" href="/api/schwab/connect" {...(s.pasteToFinish ? { target: "_blank", rel: "noreferrer" } : {})}>Sign in at Schwab</a>
+          {s.pasteToFinish && (
+            <form className="dk-stack" onSubmit={async (e) => {
+              e.preventDefault();
+              setNote("Connecting…");
+              setNote(after(await send("act/schwab-finish", { url })).message ?? "");
+            }}>
+              <label>Afterwards your browser shows a page that won&apos;t load. Copy its whole address and paste it here straight away.<input required autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://127.0.0.1/?code=…" /></label>
+              <button className="dk-option">Finish</button>
+              <p role="status">{note}</p>
+            </form>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function Account({ s }: { s: DeskStocks }) {
+  const a = s.account!;
+  const value = a.totalUsd - a.cashUsd;
+  const day = s.positions.reduce<number | null>((n, p) => (n == null || p.dayChange == null ? null : n + p.dayChange), 0);
+  const costed = s.positions.filter((p) => p.cost != null);
+  const cost = costed.reduce((n, p) => n + p.cost!, 0);
+  const gain = costed.reduce((n, p) => n + p.value, 0) - cost;
+  const pct = (part: number, of: number) => (of > 0 ? fmtPct((part / of) * 100, true) : "");
+  return (
+    <>
+      <div>
+        <h1 className="dk-label">Schwab account</h1>
+        <div className="dk-figure">{fmtMoney(a.totalUsd)}</div>
+        <p className="dk-soft">In US dollars{s.updatedAt && `, loaded ${when(s.updatedAt)}`}</p>
+      </div>
+      <dl className="dk-held">
+        <div><dt>Day change</dt><dd className={tone(day)}>{day == null ? "Unknown" : signed(day, "USD")} <small>{day != null && pct(day, value - day)}</small></dd></div>
+        <div><dt>Gain or loss</dt><dd className={tone(gain)}>{signed(gain, "USD")} <small>{pct(gain, cost)}</small></dd></div>
+        <div><dt>In shares</dt><dd>{fmtMoney(value)}</dd></div>
+        <div><dt>Paid for them</dt><dd>{fmtMoney(cost)}</dd></div>
+        <div><dt>Cash</dt><dd>{fmtMoney(a.cashUsd)}</dd></div>
+      </dl>
+    </>
+  );
+}
+
+type Key = "symbol" | "qty" | "price" | "priceChange" | "value" | "dayChange" | "cost" | "gain";
+const COLUMNS: [Key, string][] = [["symbol", "Stock"], ["qty", "Shares"], ["price", "Price"], ["priceChange", "Price change"], ["value", "Value"], ["dayChange", "Day change"], ["cost", "Cost"], ["gain", "Gain or loss"]];
+
+function Positions({ rows }: { rows: PositionRow[] }) {
+  const [sort, setSort] = useState<{ key: Key; up: boolean }>({ key: "value", up: false });
+  const sorted = [...rows].sort((a, b) => {
+    const x = a[sort.key];
+    const y = b[sort.key];
+    if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; // unknowns last either way
+    const c = typeof x === "string" ? x.localeCompare(String(y)) : x - Number(y);
+    return sort.up ? c : -c;
+  });
+  const change = (v: number | null, p: number | null) => <td className={tone(v)}>{v == null ? "Unknown" : signed(v, "USD")}{p != null && <small>{fmtPct(p, true)}</small>}</td>;
+  return (
+    <section>
+      <h2>Positions</h2>
+      <div className="dk-scroll">
+        <table className="dk-table dk-numbers">
+          <thead><tr>{COLUMNS.map(([key, label]) => (
+            <th key={key} scope="col" aria-sort={sort.key !== key ? "none" : sort.up ? "ascending" : "descending"}>
+              <button type="button" className="dk-sort" onClick={() => setSort({ key, up: sort.key === key ? !sort.up : key === "symbol" })}>{label}</button>
+            </th>
+          ))}</tr></thead>
+          <tbody>{sorted.map((r) => (
+            <tr key={r.symbol}>
+              <th scope="row">{r.chartable ? <Go to={href({ a: `stock:${r.symbol}` })}>{r.symbol}</Go> : r.symbol}<small>{r.name}</small></th>
+              <td>{fmtQty(r.qty)}</td>
+              <td title={r.lastUsd == null ? undefined : `Last trade ${fmtPrice(r.lastUsd)}${r.regularUsd != null ? `, regular hours ${fmtPrice(r.regularUsd)}` : ""}`}>{r.price == null ? "Unknown" : fmtPrice(r.price)}{r.lastAt != null && <small>{when(r.lastAt)}</small>}</td>
+              {change(r.priceChange, r.priceChangePct)}
+              <td>{fmtMoney(r.value)}</td>
+              {change(r.dayChange, r.dayChangePct)}
+              <td>{r.cost == null ? "Unknown" : fmtMoney(r.cost)}</td>
+              {change(r.gain, r.gainPct)}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="dk-soft dk-small">Prices can include trading before and after hours, so they may differ from Schwab&apos;s site while the market is closed.</p>
+    </section>
+  );
+}
+
+function Lists({ s }: { s: DeskStocks }) {
+  const cancel = (what: "cancel" | "cancel-scheduled", id: string) => async () => after(await send("orders", { do: what, id }));
+  return (
+    <>
+      <section>
+        <h2>Scheduled</h2>
+        {s.scheduled.length === 0 ? <p className="dk-soft">Nothing is scheduled.</p> : s.scheduled.map(({ id, draft: d }) => (
+          <div key={id} className="dk-item">
+            <div>
+              <b>{d.by === "usd" ? `${fmtMoney(d.size)} of ${d.symbol}` : `${fmtQty(d.size)} ${d.symbol}`}</b>
+              <div>{ORDER_TYPE_LABEL[d.type]}{d.limitUsd != null && ` at ${fmtPrice(d.limitUsd)}`}{d.maxPriceUsd != null && `, skipped above ${fmtPrice(d.maxPriceUsd)}`}</div>
+              <div className="dk-soft">{when(d.runAt)}, Melbourne time</div>
+            </div>
+            <Ask what={`Cancel the ${d.symbol} order`} label="Cancel" yes="Yes, cancel it" run={cancel("cancel-scheduled", id)} />
+          </div>
+        ))}
+      </section>
+      <section>
+        <h2>Orders placed here</h2>
+        {s.orders.length === 0 ? <p className="dk-soft">No orders yet.</p> : s.orders.map((o) => (
+          <div key={o.id} className="dk-item">
+            <div>
+              <b>{fmtQty(o.filledShares || o.shares)} {o.symbol} at {fmtPrice(o.fillPriceUsd ?? o.estPriceUsd)}</b>
+              <div className={o.status === "filled" ? "dk-up" : o.status === "working" || o.status === "submitting" ? undefined : "dk-down"}>{STATUS[o.status]}</div>
+              <div className="dk-soft">{ORDER_TYPE_LABEL[o.type ?? "MARKET"]}{o.duration === "GTC" && ", until cancelled"}, {when(o.placedAt)}</div>
+              {o.message && o.status !== "filled" && <div className="dk-soft">{o.message}</div>}
+            </div>
+            {o.status === "working" && o.schwabId && <Ask what={`Cancel the ${o.symbol} order`} label="Cancel" yes="Yes, cancel it" run={cancel("cancel", o.id)} />}
+          </div>
+        ))}
+      </section>
+    </>
+  );
+}
+
+export default function Orders() {
+  const stocks = useData<DeskStocks>("stocks", 60_000);
+  return (
+    <div className="dk-body dk-two">
+      <main className="dk-main">
+        <Show from={stocks} what="your Schwab account">
+          {(s) => (
+            <>
+              {s.status !== "ok" && <SignIn s={s} />}
+              {s.account && <Account s={s} />}
+              {s.positions.length > 0 && <Positions rows={s.positions} />}
+              {s.status === "ok" && (
+                <div className="dk-item">
+                  <div className="dk-soft">{s.signInExpires && `Signed in until ${when(s.signInExpires)}. `}<a href="/api/schwab/connect">Renew now</a></div>
+                  <Ask what="Disconnect Schwab" label="Disconnect" yes="Yes, disconnect" run={async () => after(await send("act/schwab-disconnect"))} />
+                </div>
+              )}
+            </>
+          )}
+        </Show>
+      </main>
+      <aside className="dk-aside" aria-label="Orders">
+        <Go to={href({ page: "buy" })} className="dk-primary">Buy stocks</Go>
+        {stocks.data && <Lists s={stocks.data} />}
+      </aside>
+    </div>
+  );
+}

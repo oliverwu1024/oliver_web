@@ -162,7 +162,7 @@ function Coming({ o }: { o: DeskOverview }) {
     <section>
       <h2>Coming up</h2>
       {o.coming.map((e) => <div key={`${e.t}${e.text}`}><b>{when(e.t)}</b><div className="dk-soft">{e.text}</div></div>)}
-      <p><a href="/portfolio/stocks">All orders</a></p>
+      <p><Go to={href({ page: "orders" })}>All orders</Go></p>
     </section>
   );
 }
@@ -214,7 +214,7 @@ export default function Desk() {
             <Show from={overview} what="your portfolio">
               {(o) => (
                 <>
-                  {o.notices.length > 0 && <div className="dk-note">{o.notices.map((n) => <p key={n}>{n}</p>)}{o.schwab === "expired" && <a href="/portfolio/stocks">Sign in to Schwab</a>}</div>}
+                  {o.notices.length > 0 && <div className="dk-note">{o.notices.map((n) => <p key={n}>{n}</p>)}{o.schwab === "expired" && <Go to={href({ page: "orders" })}>Sign in to Schwab</Go>}</div>}
                   {row ? <Plain row={row} o={o} /> : picked ? <p>You don&apos;t hold that any more.</p> : <Everything o={o} />}
                 </>
               )}

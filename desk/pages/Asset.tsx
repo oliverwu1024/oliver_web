@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import PriceChart, { type ChartLine, type ChartMarker } from "@/app/portfolio/_components/PriceChart";
 import type { DeskAsset, DeskRow } from "@/lib/desk/types";
 import { CHART_RANGE_LABEL, CHART_RANGES, INTERVAL_LABEL, INTERVALS, isChartRange, isInterval, RANGE_INTERVAL, type Market } from "@/lib/market/types";
 import { fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
-import { go, href, useData, useQuery } from "../store";
+import { go, href, refresh, send, useData, useQuery } from "../store";
 import { Choice, Go, money, percent, Show, signed, tone } from "../ui";
 
 const RANGE_OPTIONS = CHART_RANGES.map((r) => [r, CHART_RANGE_LABEL[r]] as const);
@@ -24,6 +24,20 @@ function Chart({ a, avgUsd }: { a: DeskAsset; avgUsd: number | null }) {
   ], [a, avgUsd]);
   const markers = useMemo<ChartMarker[]>(() => (a.journal?.buys ?? []).map((t) => ({ t, label: "Bought" })), [a]);
   return <PriceChart desk candles={a.candles} interval={a.interval} visibleFrom={a.from} lines={lines} markers={markers} />;
+}
+
+function Watch({ a }: { a: DeskAsset }) {
+  const [note, setNote] = useState("");
+  return (
+    <>
+      <button type="button" className="dk-option" onClick={async () => {
+        const r = await send(a.watched ? "act/unwatch" : "act/watch", { market: a.market, symbol: a.symbol });
+        setNote(r.message ?? "");
+        if (r.ok) refresh(`asset?market=${a.market}&symbol=${a.symbol}`, "ideas", "stocks", "radar");
+      }}>{a.watched ? "Stop watching" : "Watch it"}</button>
+      {note && <p role="status" className="dk-soft">{note}</p>}
+    </>
+  );
 }
 
 function Moment({ a }: { a: DeskAsset }) {
@@ -47,8 +61,9 @@ function Moment({ a }: { a: DeskAsset }) {
           ))}
         </>
       )}
-      {a.market === "stock" && <a className="dk-primary" href={`/portfolio/stocks/buy?symbol=${encodeURIComponent(a.symbol)}`}>Buy {a.symbol}</a>}
-      <a className="dk-option" href={`/portfolio/markets/${a.market}/${encodeURIComponent(a.symbol)}`}>{a.watched ? "On your watchlist" : "Watch it or log a buy"}</a>
+      {a.market === "stock" && <Go className="dk-primary" to={href({ page: "buy", symbol: a.symbol })}>Buy {a.symbol}</Go>}
+      <Watch a={a} />
+      <a className="dk-option" href={`/portfolio/journal?market=${a.market}&symbol=${encodeURIComponent(a.symbol)}`}>Log a buy</a>
     </section>
   );
 }
