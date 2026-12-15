@@ -3,17 +3,17 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { isOwner } from "@/lib/portfolio/access";
-import { fmtMoney, fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
+import { fmtMoney, fmtPct } from "@/lib/portfolio/format";
 import { getDisplayFx } from "@/lib/portfolio/fx";
 import { getBrokerage } from "@/lib/schwab/brokerage";
 import { callbackIsOurs, schwabGet } from "@/lib/schwab/oauth";
+import type { Brokerage } from "@/lib/schwab/parse";
 import { parseQuotes, type PriceInfo } from "@/lib/schwab/quotes";
 import { syncOrders } from "@/lib/schwab/orders";
 import { loadScheduled } from "@/lib/schwab/scheduled-store";
-import Delta from "../_components/Delta";
-import Tile from "../_components/Tile";
 import { disconnectSchwab } from "./actions";
 import PasteForm from "./PasteForm";
+import PositionsTable, { type PositionRow } from "./PositionsTable";
 import OrderLists from "./OrderLists";
 
 export const metadata: Metadata = { title: "Stocks · Portfolio" };
@@ -29,6 +29,39 @@ async function priceTimes(symbols: string[]): Promise<Record<string, PriceInfo>>
   return schwabGet(`/marketdata/v1/quotes?${q}`).then(parseQuotes).catch(() => ({}));
 }
 
+/** The headline numbers on one line, like a brokerage statement. */
+function AccountSummary({ d, money }: { d: Brokerage; money: (usd: number) => string }) {
+  const value = d.totalUsd - d.cashUsd;
+  const day = d.positions.reduce<number | null>((a, p) => (a == null || p.dayChangeUsd == null ? null : a + p.dayChangeUsd), 0);
+  const costed = d.positions.filter((p) => p.avgUsd != null);
+  const cost = costed.reduce((a, p) => a + p.avgUsd! * p.qty, 0);
+  const gain = costed.reduce((a, p) => a + p.valueUsd, 0) - cost;
+  const items: { label: string; text: string; pct?: number | null; tone?: string }[] = [
+    { label: "Account value", text: money(d.totalUsd) },
+    { label: "Cash", text: money(d.cashUsd) },
+    { label: "Market value", text: money(value) },
+    { label: "Day change", text: day == null ? "—" : money(day), pct: day != null && value - day > 0 ? (day / (value - day)) * 100 : null, tone: tone(day) },
+    { label: "Cost basis", text: money(cost) },
+    { label: "Gain or loss", text: money(gain), pct: cost > 0 ? (gain / cost) * 100 : null, tone: tone(gain) },
+  ];
+  return (
+    <section className="p-6 rounded-2xl bg-surface border border-foreground/5">
+      <h2 className="text-sm font-mono text-muted uppercase tracking-wider">Account summary</h2>
+      <dl className="mt-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-6 gap-y-5">
+        {items.map((i, n) => (
+          <div key={i.label} className={n === 0 ? "lg:border-r lg:border-foreground/10" : ""}>
+            <dt className="text-xs text-muted">{i.label}</dt>
+            <dd className={`mt-1 text-xl font-bold tabular-nums ${i.tone ?? ""}`}>
+              {i.text}
+              {i.pct != null && <span className="block text-sm font-normal">{fmtPct(i.pct, true)}</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 export default async function StocksPage({ searchParams }: { searchParams: Promise<{ connect?: string }> }) {
   await connection();
   if (!(await isOwner())) notFound();
@@ -40,11 +73,32 @@ export default async function StocksPage({ searchParams }: { searchParams: Promi
     loadScheduled().catch(() => []),
     b.status === "ok" && d ? priceTimes(d.positions.filter((p) => p.chartable).map((p) => p.symbol)) : ({} as Record<string, PriceInfo>),
   ]);
-  const day = d?.positions.reduce<number | null>((a, p) => (a == null || p.dayChangeUsd == null ? null : a + p.dayChangeUsd), 0) ?? null;
-  const prev = d && day != null ? d.totalUsd - day : 0;
-  const costed = d?.positions.filter((p) => p.avgUsd != null) ?? [];
-  const cost = costed.reduce((a, p) => a + p.avgUsd! * p.qty, 0);
-  const pnl = costed.reduce((a, p) => a + p.valueUsd, 0) - cost;
+  const rows: PositionRow[] = (d?.positions ?? []).map((p) => {
+    const quote = quotes[p.symbol];
+    // What Schwab valued each share at, which is what the totals use.
+    const price = p.chartable && p.qty > 0 ? p.valueUsd / p.qty : null;
+    const prevClose = quote?.prevCloseUsd ?? null;
+    const before = p.dayChangeUsd == null ? null : p.valueUsd - p.dayChangeUsd;
+    const cost = p.avgUsd == null ? null : p.avgUsd * p.qty;
+    return {
+      symbol: p.symbol,
+      name: p.name,
+      chartable: p.chartable,
+      qty: p.qty,
+      price,
+      lastUsd: quote?.lastUsd ?? null,
+      lastAt: quote?.lastAt ?? null,
+      regularUsd: quote?.regularUsd ?? null,
+      priceChange: price != null && prevClose ? price - prevClose : null,
+      priceChangePct: price != null && prevClose ? (price / prevClose - 1) * 100 : null,
+      value: p.valueUsd,
+      dayChange: p.dayChangeUsd,
+      dayChangePct: before && before > 0 ? (p.dayChangeUsd! / before) * 100 : null,
+      cost,
+      gain: cost == null ? null : p.valueUsd - cost,
+      gainPct: cost && cost > 0 ? (p.valueUsd / cost - 1) * 100 : null,
+    };
+  });
 
   return (
     <>
@@ -90,89 +144,9 @@ export default async function StocksPage({ searchParams }: { searchParams: Promi
             </p>
             <Link href="/portfolio/stocks/buy" className="px-5 py-2 text-sm rounded-lg bg-accent text-white">Buy stocks</Link>
           </div>
+          <AccountSummary d={d} money={(v) => fmtMoney(v * perUsd, currency)} />
+          <PositionsTable rows={rows} currency={currency} perUsd={perUsd} loadedAt={b.updatedAt} />
           <OrderLists orders={orders.slice(0, 10)} scheduled={scheduled} />
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <Tile
-              label="Account value"
-              sub={day != null && <Delta abs={day * perUsd} pct={prev > 0 ? (day / prev) * 100 : null} currency={currency} />}
-            >
-              {fmtMoney(d.totalUsd * perUsd, currency)}
-            </Tile>
-            <Tile label="Invested" sub={<span className="text-muted">{d.positions.length} positions</span>}>
-              {fmtMoney((d.totalUsd - d.cashUsd) * perUsd, currency)}
-            </Tile>
-            <Tile label="Cash" sub={<span className="text-muted">In the brokerage account</span>}>{fmtMoney(d.cashUsd * perUsd, currency)}</Tile>
-            <Tile label="Unrealised profit" sub={<span className={tone(pnl)}>{cost > 0 ? fmtPct((pnl / cost) * 100, true) : "—"}</span>}>
-              <span className={tone(pnl)}>{fmtMoney(pnl * perUsd, currency)}</span>
-            </Tile>
-          </div>
-
-          <section className="rounded-2xl bg-surface border border-foreground/5 overflow-hidden">
-            <div className="px-6 pt-5 pb-3">
-              <h2 className="text-sm font-mono text-muted uppercase tracking-wider">Positions</h2>
-              <p className="mt-1 text-xs text-muted">
-                {b.updatedAt && `Loaded ${when(b.updatedAt)}, Melbourne time. `}
-                Prices can include extended and overnight trading, so they may differ from Schwab&apos;s website when the market is closed.
-              </p>
-            </div>
-            {d.positions.length === 0 ? (
-              <p className="px-6 pb-6 text-sm text-muted">No positions in this account.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm tabular-nums">
-                  <thead className="text-xs text-muted">
-                    <tr className="border-y border-foreground/5">
-                      <th scope="col" className="px-6 py-2 text-left font-medium">Holding</th>
-                      {["Shares", "Average cost", "Price", "Today", "Value", "Profit or loss", "Weight"].map((h) => (
-                        <th key={h} scope="col" className="px-3 last:pr-6 py-2 text-right font-medium">{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-foreground/5">
-                    {d.positions.map((p) => {
-                      const c = p.avgUsd == null ? null : p.avgUsd * p.qty;
-                      const gain = c == null ? null : p.valueUsd - c;
-                      const quote = quotes[p.symbol];
-                      // What Schwab valued each share at, which is what the totals use.
-                      const priceUsd = p.chartable && p.qty > 0 ? p.valueUsd / p.qty : null;
-                      return (
-                        <tr key={p.symbol}>
-                          <td className="px-6 py-3">
-                            {p.chartable ? (
-                              <Link href={`/portfolio/markets/stock/${encodeURIComponent(p.symbol)}`} className="font-semibold hover:text-accent">{p.symbol}</Link>
-                            ) : (
-                              <span className="font-semibold">{p.symbol}</span>
-                            )}
-                            <div className="text-xs text-muted max-w-56 truncate">{p.name}</div>
-                          </td>
-                          <td className="px-3 py-3 text-right">{fmtQty(p.qty)}</td>
-                          <td className="px-3 py-3 text-right">{fmtPrice(p.avgUsd)}</td>
-                          <td className="px-3 py-3 text-right whitespace-nowrap">
-                            {fmtPrice(priceUsd)}
-                            {quote && (
-                              <div className="text-xs text-muted">
-                                Last trade {fmtPrice(quote.lastUsd)}, {when(quote.lastAt)}
-                                {quote.regularUsd != null && quote.regularUsd !== quote.lastUsd && <div>Regular hours {fmtPrice(quote.regularUsd)}</div>}
-                              </div>
-                            )}
-                          </td>
-                          <td className={`px-3 py-3 text-right ${tone(p.dayChangeUsd)}`}>
-                            {p.dayChangeUsd == null ? "—" : fmtMoney(p.dayChangeUsd * perUsd, currency)}
-                          </td>
-                          <td className="px-3 py-3 text-right">{fmtMoney(p.valueUsd * perUsd, currency)}</td>
-                          <td className={`px-3 py-3 text-right ${tone(gain)}`}>
-                            {gain == null ? "—" : fmtMoney(gain * perUsd, currency)}
-                            {gain != null && c! > 0 && <div className="text-xs">{fmtPct((gain / c!) * 100, true)}</div>}
-                          </td>
-                          <td className="px-3 pr-6 py-3 text-right text-muted">{d.totalUsd > 0 ? `${((p.valueUsd / d.totalUsd) * 100).toFixed(1)}%` : "—"}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
 
           <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted">
             <p>

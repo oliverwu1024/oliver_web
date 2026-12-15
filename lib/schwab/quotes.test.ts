@@ -10,8 +10,8 @@ it("uses the most recent trade of any session and keeps the regular price", () =
     errors: { invalidSymbols: ["X"] },
   };
   expect(parseQuotes(body)).toEqual({
-    VOO: { lastUsd: 646, lastAt: 300, regularUsd: 641, changePct: 0 }, // previous close 646
-    "BRK.B": { lastUsd: 500, lastAt: 200, regularUsd: null, changePct: null },
+    VOO: { lastUsd: 646, lastAt: 300, regularUsd: 641, prevCloseUsd: 646, changePct: 0 },
+    "BRK.B": { lastUsd: 500, lastAt: 200, regularUsd: null, prevCloseUsd: null, changePct: null },
   });
   expect(parseQuotes(null)).toEqual({});
 });
