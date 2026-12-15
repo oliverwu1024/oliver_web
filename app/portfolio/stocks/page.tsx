@@ -7,14 +7,20 @@ import { fmtMoney, fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { getDisplayFx } from "@/lib/portfolio/fx";
 import { getBrokerage } from "@/lib/schwab/brokerage";
 import { callbackIsOurs } from "@/lib/schwab/oauth";
-import { orderLimitUsd } from "@/lib/schwab/order";
+import { dailyLimitUsd, orderLimitUsd, spentToday, type OrderStatus } from "@/lib/schwab/order";
+import { syncOrders } from "@/lib/schwab/orders";
+import { ordersEnabled } from "@/lib/schwab/place";
 import Delta from "../_components/Delta";
 import Tile from "../_components/Tile";
 import { disconnectSchwab } from "./actions";
 import PasteForm from "./PasteForm";
-import PreviewForm from "./PreviewForm";
+import BuyTicket from "./BuyTicket";
 
 export const metadata: Metadata = { title: "Stocks · Portfolio" };
+
+const STATUS_TEXT: Record<OrderStatus, string> = {
+  submitting: "Sending", unknown: "Unconfirmed, check Schwab", working: "Waiting to fill", filled: "Bought", rejected: "Refused", canceled: "Cancelled", "not-placed": "Not placed",
+};
 
 const when = (t: number) =>
   new Date(t).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", dateStyle: "medium", timeStyle: "short" });
@@ -26,6 +32,8 @@ export default async function StocksPage({ searchParams }: { searchParams: Promi
 
   const [sp, b, { currency, perUsd }] = await Promise.all([searchParams, getBrokerage(), getDisplayFx()]);
   const d = b.data;
+  const orders = await syncOrders().catch(() => []);
+  const leftToday = Math.max(0, dailyLimitUsd() - spentToday(orders, new Date().getTime()));
   const day = d?.positions.reduce<number | null>((a, p) => (a == null || p.dayChangeUsd == null ? null : a + p.dayChangeUsd), 0) ?? null;
   const prev = d && day != null ? d.totalUsd - day : 0;
   const costed = d?.positions.filter((p) => p.avgUsd != null) ?? [];
@@ -135,14 +143,32 @@ export default async function StocksPage({ searchParams }: { searchParams: Promi
             )}
           </section>
 
-          {b.status === "ok" && <PreviewForm limitUsd={orderLimitUsd()} />}
+          {b.status === "ok" && <BuyTicket enabled={ordersEnabled()} limitUsd={orderLimitUsd()} leftTodayUsd={leftToday} cashUsd={d.cashUsd} />}
+
+          {orders.length > 0 && (
+            <section className="p-6 rounded-2xl bg-surface border border-foreground/5">
+              <h2 className="text-sm font-mono text-muted uppercase tracking-wider">Orders placed here</h2>
+              <ul className="mt-2 divide-y divide-foreground/5 text-sm">
+                {orders.slice(0, 10).map((o) => (
+                  <li key={o.id} className="py-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                    <span>
+                      <span className="font-semibold">{o.symbol}</span>{" "}
+                      <span className="tabular-nums">{fmtQty(o.filledShares || o.shares)} at {fmtPrice(o.fillPriceUsd ?? o.estPriceUsd)}</span>
+                      <span className="text-muted"> · {when(o.placedAt)}</span>
+                    </span>
+                    <span className={o.status === "filled" ? "text-gain" : o.status === "working" ? "text-muted" : "text-loss"}>{STATUS_TEXT[o.status]}</span>
+                    {o.message && o.status !== "filled" && <span className="w-full text-xs text-muted">{o.message}</span>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted">
             <p>
-              No orders can be placed from here.
               {b.status === "ok" && b.signInExpires && (
                 <>
-                  {" "}Signed in until {when(b.signInExpires)}.{" "}
+                  Signed in until {when(b.signInExpires)}.{" "}
                   <a href="/api/schwab/connect" className="text-accent hover:underline">Renew now</a>
                 </>
               )}

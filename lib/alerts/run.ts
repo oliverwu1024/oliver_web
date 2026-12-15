@@ -4,6 +4,7 @@ import { spendStatus } from "@/lib/ai/usage-store";
 import { getCandles } from "@/lib/market/candles";
 import { getDailyCandles } from "@/lib/market/daily";
 import type { Market } from "@/lib/market/types";
+import { syncOrders } from "@/lib/schwab/orders";
 import { sendToOwner } from "@/lib/telegram/api";
 import { evaluateAlerts, type AlertSettings } from "./rules";
 import { loadSettings, loadState, saveSettings, saveState } from "./store";
@@ -37,6 +38,7 @@ const atNight = (now: Date) => {
 
 /** One hourly check. Everything new goes out as a single message; returns how many alerts it held. */
 export async function runAlerts(now = new Date()): Promise<number> {
+  await syncOrders().catch((e) => console.warn("[orders]", e)); // follow up on orders still waiting to fill
   const [settings, prev, insights, spend] = await Promise.all([
     loadSettings(),
     loadState(),
