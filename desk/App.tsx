@@ -23,7 +23,7 @@ const PAGES = [
   { name: "Buy", page: "buy", tab: true, show: Buy },
   { name: "Radar", page: "radar", tab: true, show: Radar },
   { name: "Briefs", page: "briefs", tab: true, show: Briefs },
-  { name: "Orders", page: "orders", show: Orders },
+  { name: "Stocks", page: "orders", show: Orders }, // the address stays: Telegram messages link to it
   { name: "Crypto", page: "crypto", show: Crypto },
   { name: "Cash", page: "cash", show: Cash },
   { name: "Bot", page: "bot", show: Bot },
