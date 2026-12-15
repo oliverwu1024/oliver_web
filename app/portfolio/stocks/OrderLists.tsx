@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { fmtMoney, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { ORDER_TYPE_LABEL, type OrderRecord, type OrderStatus } from "@/lib/schwab/order";
-import type { Scheduled } from "@/lib/schwab/scheduled";
+import type { Scheduled } from "@/lib/schwab/scheduled-store";
 import { cancelOrder, cancelScheduled, type ConfirmState } from "./order-actions";
 
 const STATUS: Record<OrderStatus, string> = {
