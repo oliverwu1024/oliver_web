@@ -1,0 +1,134 @@
+import type { ChartRange, Candle, Interval, Market } from "@/lib/market/types";
+
+/**
+ * What the desk's pages receive. This is the contract between the React app in
+ * /desk and whatever serves it (Next today, Rust later), so keep it plain JSON.
+ * Amounts are in the display currency unless the name ends in Usd.
+ */
+
+export interface DeskPart {
+  symbol: string;
+  wallet: string;
+  chain: string;
+  kind: string;
+  protocol?: string;
+  qty: number;
+  value: number;
+}
+
+export interface DeskRow {
+  id: string;
+  kind: "asset" | "cash" | "stables" | "bot" | "small" | "debt";
+  name: string;
+  value: number;
+  /** Price move over the last day. Null when there is none to speak of, like cash. */
+  move: number | null;
+  movePct: number | null;
+  /** Assets only. */
+  market?: Market;
+  symbol?: string;
+  iconUrl?: string;
+  /** False for options, bonds and the like. */
+  chartable?: boolean;
+  /** Null when wrapped and staked versions are mixed, so one count would mislead. */
+  qty?: number | null;
+  avgUsd?: number | null;
+  gain?: number | null;
+  gainPct?: number | null;
+  parts?: DeskPart[];
+}
+
+export interface DeskClass {
+  key: "stocks" | "crypto" | "cash" | "bot";
+  label: string;
+  value: number;
+  pct: number;
+}
+
+export interface DeskPoint {
+  t: number;
+  date: string;
+  total: number;
+  partial: boolean;
+}
+
+export interface DeskCashAccount {
+  id: string;
+  name: string;
+  currency: string;
+  amount: number;
+  value: number | null;
+}
+
+export interface DeskOverview {
+  currency: string;
+  updatedAt: number;
+  demo: boolean;
+  net: number;
+  /** Price moves over the last day, all assets. */
+  move: number;
+  movePct: number | null;
+  /** Names of the assets behind most of the move, if one or two explain it. */
+  movers: string[];
+  /** Change since an earlier day's snapshot, including money added or spent. */
+  since: { label: string; change: number; pct: number | null; partial: boolean } | null;
+  classes: DeskClass[];
+  rows: DeskRow[];
+  history: DeskPoint[];
+  cash: DeskCashAccount[];
+  /** Things that make the numbers incomplete, in plain words. */
+  notices: string[];
+  schwab: "off" | "disconnected" | "expired" | "error" | "ok";
+  coming: DeskEvent[];
+}
+
+export interface DeskEvent {
+  t: number;
+  text: string;
+  kind: "brief" | "order" | "signin";
+}
+
+export interface DeskDip {
+  score: number;
+  zone: string;
+  notes: string[];
+  rsiDaily: number | null;
+  rsiWeekly: number | null;
+  vs200Pct: number | null;
+  fromHighPct: number | null;
+  levels: { priceUsd: number; awayPct: number; why: string }[];
+}
+
+export interface DeskAsset {
+  market: Market;
+  symbol: string;
+  range: ChartRange;
+  interval: Interval;
+  source: string;
+  /** Unix seconds of the first bar in the chosen range; null shows everything. */
+  from: number | null;
+  candles: Candle[];
+  priceUsd: number;
+  rangePct: number | null;
+  dip: DeskDip | null;
+  /** From the buy journal. */
+  journal: { qty: number; avgUsd: number; buys: number[] } | null;
+  watched: boolean;
+}
+
+export interface DeskIdea {
+  market: Market;
+  symbol: string;
+  name: string;
+  score: number;
+  zone: string;
+  text: string;
+}
+
+export interface DeskNews {
+  title: string;
+  url: string;
+  source: string;
+  time: number;
+  assets: string[];
+}

@@ -29,6 +29,7 @@ const nextConfig: NextConfig = {
       },
       { source: "/portfolio", headers: privateHeaders },
       { source: "/portfolio/:path*", headers: privateHeaders },
+      { source: "/desk/:path*", headers: privateHeaders },
     ];
   },
 };
