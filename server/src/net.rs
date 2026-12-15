@@ -37,6 +37,11 @@ impl Net {
         Ok(Self { http, cache: Mutex::default() })
     }
 
+    /// Forget every answer, so the next ones are new.
+    pub async fn forget(&self) {
+        self.cache.lock().await.clear();
+    }
+
     /// Asks a question that is sent as JSON but only reads, like the ones blockchain servers take.
     pub async fn post<T: DeserializeOwned>(&self, url: &str, body: &str, fresh: Duration) -> Result<T, NetError> {
         let request = self.http.post(url).header("content-type", "application/json").body(body.to_owned());

@@ -30,7 +30,6 @@ pub struct App {
 pub struct About {
     pub ai: bool,
     pub telegram: bool,
-    pub schwab: bool,
     /// The most Claude may cost in a month.
     pub budget_usd: f64,
 }
@@ -115,6 +114,11 @@ async fn bot(State(app): State<Shared>, headers: HeaderMap) -> Response {
     answer(pages::bot(&app, currency(&headers)).await)
 }
 
+async fn refresh(State(app): State<Shared>) -> Response {
+    tokio::join!(app.net.forget(), app.prices.forget());
+    StatusCode::NO_CONTENT.into_response()
+}
+
 async fn overview(State(app): State<Shared>, headers: HeaderMap) -> Response {
     Json(pages::overview(&app, currency(&headers)).await).into_response()
 }
@@ -173,6 +177,7 @@ pub fn router(app: App) -> Router {
     let app = Arc::new(app);
     Router::new()
         .route("/api/desk/asset", get(asset_route))
+        .route("/api/desk/refresh", axum::routing::post(refresh))
         .route("/api/desk/overview", get(overview))
         .route("/api/desk/radar", get(radar))
         .route("/api/desk/ideas", get(ideas))

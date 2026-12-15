@@ -449,6 +449,9 @@ it("only orders the owner confirmed can reach the code that buys", () => {
   expect(using(/schwab\/scheduled"/)).toEqual(["app/api/jobs/[job]/route.ts"]);
   expect(using(/order-actions"/)).toEqual(["app/api/desk/orders/route.ts", "app/portfolio/stocks/OrderLists.tsx", "app/portfolio/stocks/buy/BuyScreen.tsx"]);
   expect(using(/\("orders", \{/)).toEqual(["desk/pages/Buy.tsx", "desk/pages/Orders.tsx"]); // the only screens that send orders or cancel them
-  expect(using(/\/api\/desk\//)).toEqual(["desk/store.ts"]); // no job, bot or AI code calls the desk's addresses
+  expect(using(/\/api\/desk\//)).toEqual(["app/api/desk/check/route.ts", "desk/store.ts"]); // no job, bot or AI code calls the desk's addresses
+  const check = all.find((x) => x.f === "app/api/desk/check/route.ts")!.src; // compares answers: it may only read, and never orders
+  expect(check).not.toMatch(/orders|\/act/);
+  expect([...check.matchAll(/`[^`]*`, \{ method: "\w+"/g)].map((m) => m[0])).toEqual(['`${rust.url}/api/desk/refresh`, { method: "POST"']); // only clears remembered prices
   expect(using(/"SELL"/)).toEqual([]);
 });

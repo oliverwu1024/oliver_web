@@ -107,6 +107,11 @@ impl Prices {
         Ok(Self { http, twelve_data_key, cache: Mutex::new(Cache::new()) })
     }
 
+    /// Forget every price, so the next ones are new.
+    pub async fn forget(&self) {
+        self.cache.lock().await.clear();
+    }
+
     /// `symbol` must have been through `clean_symbol`.
     pub async fn history(&self, market: Market, symbol: &str, interval: Interval) -> Result<Arc<History>, PriceError> {
         let key = (format!("{market:?}:{symbol}"), interval);

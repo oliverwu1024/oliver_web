@@ -1,5 +1,7 @@
 // Asks the website and the Rust server the same questions and lists every difference.
 //   node server/compare.mjs            (website on :3001 with PORTFOLIO_DEV_BYPASS=1, Rust on :8080)
+import { differences, ROOM } from "../lib/desk/compare.ts";
+
 const SITE = process.env.SITE ?? "http://localhost:3001";
 const RUST = process.env.RUST ?? "http://localhost:8080";
 const auth = { authorization: `Bearer ${process.env.DESK_SERVER_SECRET}` };
@@ -13,19 +15,6 @@ const QUESTIONS = [
   "asset?market=nope&symbol=BTC",
   ...["cash", "journal", "alerts", "briefs", "briefs?id=nope", "markets", "crypto", "crypto?range=1y", "crypto?range=odd", "bot", "overview", "radar", "ideas", "news", "news?all=1", "news?market=crypto&symbol=SOL", "news?market=bond&symbol=SOL"],
 ];
-
-/** Prices move between the two requests, so the newest bar and anything worked out from it may differ a little. */
-const ROOM = 0.004;
-
-function differences(a, b, path = "", out = []) {
-  if (typeof a === "number" && typeof b === "number") {
-    const gap = Math.abs(a - b);
-    if (gap > 1e-9 * Math.max(Math.abs(a), Math.abs(b))) out.push({ path, a, b, gap: gap / (/(Pct|score|rsiDaily|rsiWeekly)$/.test(path) ? Math.max(100, Math.abs(a)) : Math.max(Math.abs(a), Math.abs(b))) });
-  } else if (a && b && typeof a === "object" && typeof b === "object") {
-    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) differences(a[k], b[k], path ? `${path}.${k}` : k, out);
-  } else if (a !== b) out.push({ path, a, b, gap: Infinity });
-  return out;
-}
 
 // The site reuses prices for up to 30 minutes, so start it fresh.
 const refreshed = await fetch(`${SITE}/api/portfolio/refresh`, { method: "POST", headers: { origin: SITE } });

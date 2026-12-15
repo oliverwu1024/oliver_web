@@ -373,7 +373,7 @@ pub async fn load(app: &App, max_age_ms: i64) -> Insights {
         targets(app),
         snapshots(app),
         watchlist,
-        brokerage(&app.net.http, &app.store, app.about.schwab),
+        brokerage(&app.net.http, &app.store),
     );
     let plan = Plan::new(Inputs { crypto, cash_usd: bank.total_usd, targets, snapshots, watchlist, brokerage });
     let found = daily_all(&app.prices, &app.store, &plan.wanted()).await;

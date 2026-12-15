@@ -216,13 +216,15 @@ const HOUR_MS: i64 = 3_600_000;
 
 /// The account now. If Schwab can't be read, the last known positions, so net
 /// worth doesn't seem to collapse each time the weekly sign-in runs out.
-pub async fn brokerage(http: &reqwest::Client, store: &Store, configured: bool) -> Brokerage {
+///
+/// This part is never given Schwab's app keys, so it can't renew or start a
+/// sign-in. Whether Schwab is set up at all shows from what the website saved.
+pub async fn brokerage(http: &reqwest::Client, store: &Store) -> Brokerage {
     let nothing = |status| Brokerage { data: None, status, sign_in_expires: None };
-    if !configured {
-        return nothing(Status::Off);
-    }
-    let Ok(Some(tokens)) = store.read::<Option<Tokens>>("schwab-tokens").await.map(Option::flatten) else {
-        return nothing(Status::Disconnected);
+    let tokens = match store.read::<Option<Tokens>>("schwab-tokens").await {
+        Ok(Some(Some(tokens))) => tokens,
+        Ok(None) => return nothing(Status::Off), // nobody ever signed in
+        _ => return nothing(Status::Disconnected),
     };
     let expires = if tokens.rejected { 0 } else { tokens.connected_at + SIGN_IN_MS };
     let sign_in_expires = Some(expires);

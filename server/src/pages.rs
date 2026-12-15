@@ -346,7 +346,7 @@ pub async fn overview(app: &App, currency: &str) -> Overview {
         bank(app),
         display(&app.net, currency),
         insights::snapshots(app),
-        schwab::brokerage(&app.net.http, &app.store, app.about.schwab),
+        schwab::brokerage(&app.net.http, &app.store),
         waiting,
     );
     let now = now_ms();
