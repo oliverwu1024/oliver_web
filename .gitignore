@@ -45,3 +45,6 @@ next-env.d.ts
 
 # backups from the Telegram bot (encrypted), and anything opened from them
 portfolio-backup-*
+
+# Rust build output
+/server/target/
