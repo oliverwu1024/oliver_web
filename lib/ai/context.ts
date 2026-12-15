@@ -19,8 +19,10 @@ function changeSince(snaps: Snapshot[], days: number, now: number): number | nul
   const latest = ok[ok.length - 1];
   const cutoff = now - days * 86_400_000;
   const base = [...ok].reverse().find((s) => s.t <= cutoff);
-  if (!base || base.total <= 0) return null;
-  return ((latest.total - base.total) / base.total) * 100;
+  if (!base) return null;
+  // Connecting the brokerage isn't a gain: leave stocks out until both days have them.
+  const worth = (s: Snapshot) => (base.stocks == null || latest.stocks == null ? s.total - (s.stocks ?? 0) : s.total);
+  return worth(base) > 0 ? ((worth(latest) - worth(base)) / worth(base)) * 100 : null;
 }
 
 export interface AiContext {
@@ -38,6 +40,7 @@ export interface AiContext {
     change30dPct: number | null;
   };
   allocation: { asset: string; valueUsd: number; weightPct: number; targetPct: number | null; driftPts: number | null }[];
+  stockPositions: { symbol: string; shares: number; avgCostUsd: number | null; valueUsd: number; pnlPct: number | null }[];
   defiLoans: { protocol: string; debtUsd: number; collateralUsd: number; loanToCollateralPct: number | null }[];
   radar: {
     asset: string;
@@ -107,6 +110,13 @@ export function shapeContext(
       targetPct: r(x.targetPct, 1),
       driftPts: r(x.driftPct, 1),
     })),
+    stockPositions: (d.stocks ?? []).map((p) => ({
+      symbol: p.symbol,
+      shares: r(p.qty, 4)!,
+      avgCostUsd: r(p.avgUsd, 2),
+      valueUsd: r(p.valueUsd, 0)!,
+      pnlPct: p.avgUsd && p.qty > 0 ? r((p.valueUsd / (p.avgUsd * p.qty) - 1) * 100, 1) : null,
+    })),
     defiLoans: d.loans.map((l) => ({
       protocol: l.protocol,
       debtUsd: r(l.debtUsd, 0)!,
@@ -162,7 +172,9 @@ export function shapeContext(
     },
     notes: [
       "Dip score 0–100: higher = more stretched to the downside = better moment to add. It is a timing aid, not a forecast.",
-      "Stock holdings are not connected yet (Schwab pending), so the portfolio is crypto + cash. Stocks in the radar are on the watchlist.",
+      d.stocks
+        ? "Stock positions come from the Schwab account. Its cash is counted in cash and stablecoins."
+        : "Stock holdings are not connected, so the portfolio is crypto + cash. Stocks in the radar are on the watchlist.",
       "The journal holds only the buys the investor logged, so it may not cover everything they own.",
       ...d.radarErrors.map((e) => `No radar for ${e.key}: ${e.message}`),
     ],

@@ -1,6 +1,7 @@
 import "server-only";
 import { getPortfolio } from "@/lib/portfolio";
 import { getCachedPortfolio } from "@/lib/portfolio/cached";
+import { brokerageStale, getBrokerage } from "@/lib/schwab/brokerage";
 import { getCash } from "@/lib/portfolio/cash";
 import { loadSnapshots } from "@/lib/portfolio/snapshots";
 import { loadWatchlist } from "@/lib/journal/store";
@@ -44,6 +45,10 @@ export interface InsightsData {
   stables: { symbol: string; valueUsd: number; price: number | null }[];
   netWorthVsPeakPct: number | null;
   sourcesFailing: string[];
+  /** Brokerage positions; null while Schwab isn't connected. */
+  stocks: { symbol: string; qty: number; avgUsd: number | null; valueUsd: number }[] | null;
+  /** When the Schwab login runs out, ms. */
+  schwabExpires: number | null;
   demo: boolean;
 }
 
@@ -69,17 +74,19 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R
 
 /** `maxAgeMs` lets background jobs reuse stored holdings (see cached.ts); prices are still live. */
 export async function loadInsights(opts: { maxAgeMs?: number } = {}): Promise<InsightsData> {
-  const [crypto, cash, targets, snapshots, watchlist] = await Promise.all([
+  const [crypto, cash, targets, snapshots, watchlist, brokerage] = await Promise.all([
     opts.maxAgeMs ? getCachedPortfolio(opts.maxAgeMs) : getPortfolio("1d", { history: false }),
     getCash(),
     loadTargets().catch(() => ({}) as Targets),
     loadSnapshots().catch(() => []),
     loadWatchlist().catch(() => []),
+    getBrokerage(),
   ]);
 
   const value = new Map<string, number>();
   const meta = new Map<string, { name: string; iconUrl?: string }>();
   const walletPrice = new Map<string, number>();
+  const unchartable = new Set<string>(); // options, bonds: counted, not scored
   let stables = 0;
   const stableCoins = new Map<string, InsightsData["stables"][number]>();
   let debtUsd = 0;
@@ -102,22 +109,43 @@ export async function loadInsights(opts: { maxAgeMs?: number } = {}): Promise<In
     if (h.symbol.toUpperCase() === key && h.price) walletPrice.set(key, h.price);
     if (h.symbol.toUpperCase() === key || !meta.has(key)) meta.set(key, { name: h.name, iconUrl: h.iconUrl });
   }
-  const cashUsd = cash.totalUsd + stables;
+  const cashUsd = cash.totalUsd + stables + Math.max(brokerage.data?.cashUsd ?? 0, 0);
+  debtUsd += Math.min(brokerage.data?.cashUsd ?? 0, 0); // margin
+
+  // Stock positions sit next to the coins. If both use a ticker, the stock's key gets a suffix.
+  const stockKey = (symbol: string) => (value.has(symbol) && !stockKeys.has(symbol) ? `${symbol}-STOCK` : symbol);
+  const stockKeys = new Map<string, string>(); // key → ticker
+  for (const p of brokerage.data?.positions ?? []) {
+    if (p.valueUsd <= 0) continue;
+    const key = stockKey(p.symbol);
+    value.set(key, p.valueUsd);
+    meta.set(key, { name: p.name });
+    if (p.chartable) stockKeys.set(key, p.symbol);
+    else unchartable.add(key);
+  }
 
   // Score everything held (above dust), every targeted asset, and the watchlist.
-  const scored = [...value.entries()].filter(([, v]) => v >= MIN_VALUE_USD).map(([k]) => k);
+  const scored = [...value.entries()].filter(([k, v]) => v >= MIN_VALUE_USD && !unchartable.has(k)).map(([k]) => k);
   for (const k of Object.keys(targets)) if (k !== CASH_KEY && !scored.includes(k)) scored.push(k);
 
   const watched = new Set(watchlist.map((w) => `${w.market}:${w.symbol}`));
   const assets: { market: Market; key: string }[] = [
     ...new Set([...scored, ...watchlist.filter((w) => w.market === "crypto").map((w) => w.symbol)]),
-  ].map((key) => ({ market: "crypto", key }));
-  for (const w of watchlist) if (w.market === "stock") assets.push({ market: "stock", key: w.symbol });
+  ].map((key) => ({ market: stockKeys.has(key) ? "stock" : "crypto", key }));
+  const heldStocks = new Set(stockKeys.values());
+  for (const w of watchlist) {
+    if (w.market !== "stock" || heldStocks.has(w.symbol)) continue;
+    // A targeted ticker that is also a watched stock means the stock.
+    const target = assets.find((a) => a.key === w.symbol && !value.has(a.key));
+    if (target) target.market = "stock";
+    else assets.push({ market: "stock", key: w.symbol });
+  }
 
-  const fetched = await mapLimit(assets, 2, (a) => getDailyCandles(a.market, a.key));
+  const fetched = await mapLimit(assets, 2, (a) => getDailyCandles(a.market, stockKeys.get(a.key) ?? a.key));
   const candles = new Map<string, Candle[]>();
   const radarErrors: InsightsData["radarErrors"] = [];
   const rows: RadarRow[] = [];
+  const scoreByKey: [string, number][] = [];
   fetched.forEach((r, i) => {
     const { key, market } = assets[i];
     if (r.status === "rejected") {
@@ -132,28 +160,32 @@ export async function loadInsights(opts: { maxAgeMs?: number } = {}): Promise<In
       radarErrors.push({ key, message: "Exchange price doesn't match your token (probably another asset with the same ticker)" });
       return;
     }
-    if (market === "crypto") candles.set(key, r.value.candles);
+    if (value.has(key) && (market === "crypto" || stockKeys.has(key))) candles.set(key, r.value.candles);
     const res = radar(r.value.candles);
     if (!res) {
       radarErrors.push({ key, message: "Not enough price history" });
       return;
     }
-    const v = market === "crypto" ? (value.get(key) ?? 0) : 0;
-    const info = market === "crypto" ? meta.get(key) : undefined;
+    // A watched stock can share its ticker with a coin you hold; it isn't that holding.
+    const own = market === "crypto" || stockKeys.has(key);
+    const v = own ? (value.get(key) ?? 0) : 0;
+    const info = own ? meta.get(key) : undefined;
+    const symbol = stockKeys.get(key) ?? key;
+    if (own || !value.has(key)) scoreByKey.push([key, res.score]);
     rows.push({
       ...res,
-      key,
+      key: symbol,
       market,
       name: info?.name ?? key,
       iconUrl: info?.iconUrl,
       valueUsd: v,
       held: v >= MIN_VALUE_USD,
-      watched: watched.has(`${market}:${key}`),
+      watched: watched.has(`${market}:${symbol}`),
     });
   });
   rows.sort((a, b) => b.score - a.score);
 
-  const scoreOf = new Map(rows.filter((r) => r.market === "crypto").map((r) => [r.key, r.score]));
+  const scoreOf = new Map(scoreByKey);
   const positions: AllocationPosition[] = [...value.entries()]
     .filter(([, v]) => v > 0)
     .map(([key, v]) => ({ key, valueUsd: v, dipScore: scoreOf.get(key) ?? null }));
@@ -179,7 +211,12 @@ export async function loadInsights(opts: { maxAgeMs?: number } = {}): Promise<In
     loans: loanPositions(crypto.holdings),
     stables: [...stableCoins.values()].filter((s) => s.valueUsd >= MIN_VALUE_USD),
     netWorthVsPeakPct: peak && latest != null ? ((latest - peak) / peak) * 100 : null,
-    sourcesFailing: crypto.sources.filter((s) => !s.ok).map((s) => s.label),
+    sourcesFailing: [
+      ...crypto.sources.filter((s) => !s.ok).map((s) => s.label),
+      ...(brokerageStale(brokerage) ? ["Schwab"] : []),
+    ],
+    stocks: brokerage.data?.positions.map(({ symbol, qty, avgUsd, valueUsd }) => ({ symbol, qty, avgUsd, valueUsd })) ?? null,
+    schwabExpires: brokerage.signInExpires,
     demo: crypto.demo,
   };
 }

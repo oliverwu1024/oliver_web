@@ -1,4 +1,5 @@
 import "server-only";
+import { schwabCandles } from "./schwab-history";
 import { MARKET_DATA_TAG } from "@/lib/portfolio/redis";
 import { aggregate, WEEK_OFFSET } from "./aggregate";
 import { INTERVAL_SECONDS, type Candle, type Interval, type Market } from "./types";
@@ -133,7 +134,11 @@ async function twelveData(symbol: string, interval: Interval): Promise<Candle[]>
 // ---------------------------------------------------------------------------
 
 export async function getCandles(market: Market, symbol: string, interval: Interval): Promise<CandleResult> {
-  if (market === "stock") return { candles: await twelveData(symbol, interval), source: "Twelve Data" };
+  if (market === "stock") {
+    const candles = await schwabCandles(symbol, interval);
+    if (candles) return { candles, source: "Schwab" };
+    return { candles: await twelveData(symbol, interval), source: "Twelve Data" };
+  }
   // Weekly bars: Kraken has native weeklies back to ~2013 in one request; Coinbase
   // needs 13 daily pages. Everything else: Coinbase first (more listings).
   const order =

@@ -68,7 +68,7 @@ export interface Alert {
 }
 
 export interface AlertInput {
-  insights: Pick<InsightsData, "radar" | "loans" | "sourcesFailing">;
+  insights: Pick<InsightsData, "radar" | "loans" | "sourcesFailing" | "schwabExpires">;
   /** Live price per held stablecoin. */
   stablePrices: Record<string, number>;
   /** Live price per "market:SYMBOL" used by price levels. */
@@ -154,11 +154,24 @@ export function evaluateAlerts(
   }
 
   for (const label of input.insights.sourcesFailing) {
+    // An expired login has its own message below.
+    if (label === "Schwab" && (input.insights.schwabExpires ?? 0) <= now) continue;
     const n = (prev.failing[label] ?? 0) + 1;
     state.failing[label] = n;
     if (settings.housekeeping && n >= FAILING_CHECKS) {
       fire(`source:${label}`, 3 * DAY, `🔧 ${label} hasn't loaded for the last ${n} checks, so your totals are incomplete.`);
     }
+  }
+  const expires = input.insights.schwabExpires;
+  if (settings.housekeeping && expires != null && expires - now < DAY) {
+    const gone = expires <= now;
+    fire(
+      `schwab:${gone ? "expired" : "soon"}`,
+      gone ? 3 * DAY : 2 * DAY,
+      gone
+        ? "🔑 Your Schwab login has expired, so stock positions are frozen. Sign in again from the Stocks tab."
+        : "🔑 Your Schwab login runs out within a day (Schwab limits it to 7 days). Reconnect from the Stocks tab.",
+    );
   }
   const { month, usd, budget } = input.spend;
   if (settings.housekeeping && budget > 0 && usd >= budget * 0.8) {

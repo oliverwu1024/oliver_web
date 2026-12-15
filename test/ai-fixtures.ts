@@ -19,7 +19,7 @@ export const insights: InsightsData = {
     perAsset: [], correlation: { keys: [], matrix: [] }, top1Pct: 60, top3Pct: 100, effectivePositions: 2.2, days: 365,
   },
   targets: { BTC: 50, ETH: 30, CASH: 20 },
-  totalUsd: 10000, cashUsd: 1000, debtUsd: 0, loans: [], stables: [], netWorthVsPeakPct: -10, sourcesFailing: [], demo: false,
+  totalUsd: 10000, cashUsd: 1000, debtUsd: 0, loans: [], stables: [], netWorthVsPeakPct: -10, sourcesFailing: [], stocks: null, schwabExpires: null, demo: false,
 };
 
 export const usage = { input_tokens: 10_000, output_tokens: 1_000, server_tool_use: { web_search_requests: 2 } }; // $0.08

@@ -1,4 +1,5 @@
 import "server-only";
+import { brokerageStale, getBrokerage } from "@/lib/schwab/brokerage";
 import { getPortfolio } from ".";
 import { getCash } from "./cash";
 import { getUsdRates } from "./fx";
@@ -25,9 +26,10 @@ export type SnapshotResult =
   | { status: "skipped"; reason: string };
 
 export async function takeSnapshot(): Promise<SnapshotResult> {
-  const [crypto, cash] = await Promise.all([
+  const [crypto, cash, brokerage] = await Promise.all([
     getPortfolio("1d", { history: false }),
     getCash(),
+    getBrokerage(),
   ]);
   if (crypto.demo) {
     return { status: "skipped", reason: "No real crypto data configured (demo mode)" };
@@ -41,9 +43,9 @@ export async function takeSnapshot(): Promise<SnapshotResult> {
     t: now.getTime(),
     crypto: c.net,
     cash: cash.totalUsd,
-    stocks: null,
-    total: c.net + cash.totalUsd,
-    partial: crypto.sources.some((s) => !s.ok) || Boolean(cash.error),
+    stocks: brokerage.data?.totalUsd ?? null,
+    total: c.net + cash.totalUsd + (brokerage.data?.totalUsd ?? 0),
+    partial: crypto.sources.some((s) => !s.ok) || Boolean(cash.error) || brokerageStale(brokerage),
     rates,
   };
 

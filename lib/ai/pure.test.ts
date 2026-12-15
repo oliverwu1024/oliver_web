@@ -48,6 +48,12 @@ describe("shapeContext", () => {
   });
 });
 
+it("connecting the brokerage doesn't count as a gain", () => {
+  const withStocks = { ...snap(0, 1100), stocks: 1000 };
+  expect(shapeContext(insights, [snap(1, 100), withStocks], now).netWorth.change1dPct).toBe(0);
+  expect(shapeContext(insights, [{ ...snap(1, 1000), stocks: 900 }, withStocks], now).netWorth.change1dPct).toBe(10);
+});
+
 describe("brief text", () => {
   it("splits title, body and Telegram text and drops any preamble", () => {
     const b = splitBriefText(`Let me look.\n# BTC near support\n## Markets\n- up\n${TELEGRAM_MARK}\n📈 short`, "x");
