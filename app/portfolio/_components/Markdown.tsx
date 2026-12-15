@@ -2,10 +2,10 @@ import { Fragment, type ReactNode } from "react";
 
 /**
  * Minimal markdown for AI-written text: headings, bullets, numbered lists,
- * bold, inline code and http(s) links. It only ever builds React elements, so
+ * bold, italics, inline code and http(s) links. It only ever builds React elements, so
  * model or web content can't inject HTML or script.
  */
-const INLINE = /\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+const INLINE = /\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(?<![\w*])\*([^*\s](?:[^*]*[^*\s])?)\*(?![\w*])/g;
 
 function inline(text: string): ReactNode[] {
   const out: ReactNode[] = [];
@@ -14,6 +14,7 @@ function inline(text: string): ReactNode[] {
     if (m.index > last) out.push(text.slice(last, m.index));
     if (m[1] != null) out.push(<strong key={m.index}>{inline(m[1])}</strong>);
     else if (m[2] != null) out.push(<code key={m.index} className="font-mono text-[0.9em]">{m[2]}</code>);
+    else if (m[5] != null) out.push(<em key={m.index}>{inline(m[5])}</em>);
     else
       out.push(
         <a key={m.index} href={m[4]} target="_blank" rel="noopener noreferrer nofollow" className="text-accent hover:underline">
@@ -26,11 +27,11 @@ function inline(text: string): ReactNode[] {
   return out;
 }
 
-type Block = { kind: "h" | "p" | "ul" | "ol"; lines: string[] };
+type Block = { kind: "h" | "p" | "ul" | "ol"; lines: string[]; nested: boolean[] };
 
 function parse(md: string): Block[] {
   const blocks: Block[] = [];
-  let open: Block | null = null;
+  let open = null as Block | null;
   for (const raw of md.split("\n")) {
     const line = raw.trim();
     if (!line) {
@@ -39,13 +40,16 @@ function parse(md: string): Block[] {
     }
     const h = line.match(/^#{1,6}\s+(.*)$/);
     if (h) {
-      blocks.push({ kind: "h", lines: [h[1]] });
+      blocks.push({ kind: "h", lines: [h[1]], nested: [false] });
       open = null;
       continue;
     }
     const li = line.match(/^(?:[-*•]|(\d+)[.)])\s+(.*)$/);
-    const kind = li ? (li[1] ? "ol" : "ul") : "p";
-    if (!open || open.kind !== kind) blocks.push((open = { kind, lines: [] }));
+    // Indented items stay in the open list and are drawn one level in.
+    const nested: boolean = !!li && /^(\s{2,}|\t)/.test(raw) && (open?.kind === "ul" || open?.kind === "ol");
+    const kind: Block["kind"] = nested ? open!.kind : li ? (li[1] ? "ol" : "ul") : "p";
+    if (!open || open.kind !== kind) blocks.push((open = { kind, lines: [], nested: [] }));
+    open.nested.push(nested);
     open.lines.push(li ? li[2] : line);
   }
   return blocks;
@@ -67,7 +71,7 @@ export default function Markdown({ text }: { text: string }) {
         const List = b.kind;
         return (
           <List key={i} className={`${b.kind === "ul" ? "list-disc" : "list-decimal"} pl-5 space-y-1.5`}>
-            {b.lines.map((l, j) => <li key={j}>{inline(l)}</li>)}
+            {b.lines.map((l, j) => <li key={j} className={b.nested[j] ? "ml-5 list-[circle]" : undefined}>{inline(l)}</li>)}
           </List>
         );
       })}

@@ -14,6 +14,13 @@ describe("Markdown", () => {
     expect(h).toMatch(/<ul.*<ol/);
   });
 
+  it("renders italics and indented bullets, leaving stray asterisks alone", () => {
+    expect(html("*note* and 2 * 3 * 4")).toContain("<em>note</em> and 2 * 3 * 4");
+    const h = html("- **Risks:**\n  - debt\n- next");
+    expect(h.match(/<ul/g)).toHaveLength(1);
+    expect(h).toMatch(/<li class="ml-5[^"]*">debt/);
+  });
+
   it("never emits raw HTML or script links", () => {
     const h = html("<img src=x onerror=alert(1)> [x](javascript:alert(1)) **<script>**");
     expect(h).not.toMatch(/<img|<script|href="javascript/);

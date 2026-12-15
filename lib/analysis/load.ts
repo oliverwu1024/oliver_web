@@ -69,6 +69,7 @@ export async function loadInsights(): Promise<InsightsData> {
 
   const value = new Map<string, number>();
   const meta = new Map<string, { name: string; iconUrl?: string }>();
+  const walletPrice = new Map<string, number>();
   let stables = 0;
   let debtUsd = 0;
   for (const h of crypto.holdings) {
@@ -83,6 +84,8 @@ export async function loadInsights(): Promise<InsightsData> {
     const key = chartSymbol(h.symbol);
     if (!key) continue;
     value.set(key, (value.get(key) ?? 0) + h.value);
+    // Only the asset itself: wrapped/staked versions (wstETH) trade at another price.
+    if (h.symbol.toUpperCase() === key && h.price) walletPrice.set(key, h.price);
     if (h.symbol.toUpperCase() === key || !meta.has(key)) meta.set(key, { name: h.name, iconUrl: h.iconUrl });
   }
   const cashUsd = cash.totalUsd + stables;
@@ -99,6 +102,14 @@ export async function loadInsights(): Promise<InsightsData> {
     const key = scored[i];
     if (r.status === "rejected") {
       radarErrors.push({ key, message: r.reason instanceof Error ? r.reason.message : "No price data" });
+      return;
+    }
+    // Two tokens can share a ticker. If the exchange's price is far from the
+    // wallet's, it is a different asset and its chart would mislead.
+    const held = crypto.demo ? undefined : walletPrice.get(key);
+    const close = r.value.candles[r.value.candles.length - 1]?.c;
+    if (held && close && Math.abs(close / held - 1) > 0.25) {
+      radarErrors.push({ key, message: "Exchange price doesn't match your token (probably another asset with the same ticker)" });
       return;
     }
     candles.set(key, r.value.candles);
