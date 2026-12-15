@@ -76,21 +76,12 @@ describe("brief text", () => {
   });
 });
 
-describe("balance between stocks and crypto", () => {
-  it("measures invested money, not cash or the trading bot", () => {
-    const d = {
-      ...insights,
-      positions: [{ key: "BTC", valueUsd: 100 }, { key: "VOO", valueUsd: 300 }, { key: "CASH", valueUsd: 900 }, { key: "BOT", valueUsd: 500 }],
-      stocks: [{ symbol: "VOO", qty: 1, avgUsd: 1, valueUsd: 300 }],
-    };
-    expect(shapeContext(d, [], now).investedMix).toEqual({ stocksPct: 75, cryptoPct: 25 });
-    expect(shapeContext({ ...d, positions: [], stocks: null }, [], now).investedMix).toBeNull();
-  });
+it("splits weekday news evenly and keeps weekends on crypto", () => {
+  expect(["us-close", "asia", "us-pre", "preview", "weekly", "monthly"].map((k) => stockShareFor(k as Parameters<typeof stockShareFor>[0]))).toEqual(Array(6).fill(0.5));
+  expect(stockShareFor("weekend")).toBeLessThan(0.2);
+});
 
-  it("follows the split within limits, and stays on crypto at weekends", () => {
-    expect(stockShareFor("us-close", { stocksPct: 60, cryptoPct: 40 })).toBe(0.6);
-    expect(stockShareFor("asia", { stocksPct: 100, cryptoPct: 0 })).toBe(0.75);
-    expect(stockShareFor("asia", { stocksPct: 0, cryptoPct: 100 })).toBe(0.25);
-    expect(stockShareFor("weekend", { stocksPct: 100, cryptoPct: 0 })).toBeLessThan(0.2);
-  });
+it("gives Claude each stock's move today", () => {
+  const stocks = [{ symbol: "VOO", name: "Vanguard", qty: 2, avgUsd: 100, valueUsd: 220, dayChangeUsd: 20 }];
+  expect(shapeContext({ ...insights, stocks }, [], now).stockPositions).toEqual([{ symbol: "VOO", name: "Vanguard", changeTodayPct: 10, shares: 2, avgCostUsd: 100, valueUsd: 220, pnlPct: 10 }]);
 });

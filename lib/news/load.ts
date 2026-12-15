@@ -1,7 +1,7 @@
 import "server-only";
 import { cachedFor } from "@/lib/market/cache";
 import type { RadarRow } from "@/lib/analysis/load";
-import { mergeNews, parseRss, type NewsAsset, type NewsItem } from "./rss";
+import { fairShare, mergeNews, parseGoogleNews, parseRss, type NewsAsset, type NewsItem } from "./rss";
 
 /** Headlines from publishers' public RSS feeds. No keys, no cost; every link opens the original article. */
 
@@ -17,16 +17,25 @@ const FEEDS: [source: string, url: string, topic: NewsItem["topic"]][] = [
 ];
 /** Yahoo has real feeds for these coins; for smaller ones it returns unrelated stories. */
 const YAHOO_COINS = new Set(["BTC", "ETH", "SOL"]);
-const MAX_TICKER_FEEDS = 12;
+/** Followed coins that the sites above rarely cover, and how to search for them. */
+const SEARCHED: Record<string, string> = { AVAX: "Avalanche AVAX crypto", HYPE: "Hyperliquid HYPE" };
+const MAX_TICKER_FEEDS = 60; // far above any real account; a guard, not a limit
+const AT_ONCE = 8;
 
-async function feed(source: string, url: string, topic: NewsItem["topic"], asset?: string): Promise<NewsItem[]> {
+async function feed(
+  source: string,
+  url: string,
+  topic: NewsItem["topic"],
+  asset?: string,
+  parse = (xml: string) => parseRss(xml, source, topic),
+): Promise<NewsItem[]> {
   try {
     const res = await fetch(url, {
       ...cachedFor(900, { "user-agent": "portfolio-dashboard", accept: "application/rss+xml, application/xml, text/xml" }),
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) throw new Error(`responded ${res.status}`);
-    const items = parseRss(await res.text(), source, topic);
+    const items = parse(await res.text());
     return asset ? items.map((n) => ({ ...n, assets: [asset] })) : items;
   } catch (e) {
     console.warn(`[news] ${source}${asset ? ` ${asset}` : ""}: ${e instanceof Error ? e.message : e}`);
@@ -37,11 +46,26 @@ async function feed(source: string, url: string, topic: NewsItem["topic"], asset
 const tickerUrl = (a: NewsAsset) =>
   `https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(a.market === "stock" ? a.symbol.replace(".", "-") : `${a.symbol}-USD`)}&region=US&lang=en-US`;
 
+/** Run jobs a few at a time, so thirty stocks don't mean thirty requests at once. */
+async function inBatches<T>(jobs: (() => Promise<T>)[]): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < jobs.length; i += AT_ONCE) out.push(...(await Promise.all(jobs.slice(i, i + AT_ONCE).map((j) => j()))));
+  return out;
+}
+
 export async function getNews(assets: NewsAsset[], maxAgeHours = 72, now = Date.now()): Promise<NewsItem[]> {
   const tickers = assets.filter((a) => a.market === "stock" || YAHOO_COINS.has(a.symbol)).slice(0, MAX_TICKER_FEEDS);
-  const feeds = await Promise.all([
-    ...FEEDS.map(([s, u, t]) => feed(s, u, t)),
-    ...tickers.map((a) => feed("Yahoo Finance", tickerUrl(a), a.market === "stock" ? "markets" : "crypto", a.symbol)),
+  const searched = assets.filter((a) => a.market === "crypto" && SEARCHED[a.symbol]);
+  const feeds = await inBatches([
+    ...FEEDS.map(([s, u, t]) => () => feed(s, u, t)),
+    ...tickers.map((a) => () => feed("Yahoo Finance", tickerUrl(a), a.market === "stock" ? "markets" : "crypto", a.symbol)),
+    ...searched.map((a) => () =>
+      feed(
+        "Google News",
+        `https://news.google.com/rss/search?q=${encodeURIComponent(`${SEARCHED[a.symbol]} when:3d`)}&hl=en-US&gl=US&ceid=US:en`,
+        "crypto", a.symbol, (xml) => parseGoogleNews(xml, a.symbol),
+      ),
+    ),
   ]);
   return mergeNews(feeds, assets, now, maxAgeHours);
 }
@@ -50,21 +74,21 @@ export const assetsOf = (radar: Pick<RadarRow, "market" | "key" | "name">[]): Ne
   radar.map((r) => ({ market: r.market, symbol: r.key, name: r.name }));
 
 /**
- * A compact mix for Claude: stories about the investor's assets first, then the
- * general picture. Crypto sites publish far more often than business ones, so
- * taking the newest stories would be nearly all crypto: `stockShare` (0–1) sets
- * the split instead. A side with too few stories gives its room to the other.
+ * A compact mix for Claude: stories about the investor's assets, sharing room
+ * fairly between them, then the general picture. `stockShare` (0–1) splits both
+ * between stocks and crypto, because crypto sites publish far more often. A side
+ * with too few stories gives its room to the other.
  */
-export function headlinesForAi(news: NewsItem[], stockShare = 0.5, mine = 14, general = 12) {
-  const pick = (from: NewsItem[], total: number) => {
+export function headlinesForAi(all: NewsItem[], stockShare = 0.5, mine = 24, general = 10) {
+  const news = all.filter((n) => !n.displayOnly);
+  const pick = (from: NewsItem[], total: number, choose: (n: NewsItem[], limit: number) => NewsItem[]) => {
     const markets = from.filter((n) => n.topic === "markets");
     const crypto = from.filter((n) => n.topic === "crypto");
-    const want = Math.round(total * stockShare);
-    const m = Math.min(markets.length, Math.max(want, total - crypto.length));
-    return [...markets.slice(0, m), ...crypto.slice(0, total - m)];
+    const m = Math.min(markets.length, Math.max(Math.round(total * stockShare), total - crypto.length));
+    return [...choose(markets, m), ...choose(crypto, total - m)];
   };
-  const about = pick(news.filter((n) => n.assets.length), mine);
-  const rest = pick(news.filter((n) => !n.assets.length), general);
+  const about = pick(news.filter((n) => n.assets.length), mine, fairShare);
+  const rest = pick(news.filter((n) => !n.assets.length), general, (n, limit) => n.slice(0, limit));
   return [...about, ...rest].map((n) => ({
     headline: n.title,
     source: n.source,

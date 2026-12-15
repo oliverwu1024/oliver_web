@@ -2,7 +2,6 @@ import { CASH_KEY, drift } from "@/lib/analysis/allocation";
 import type { InsightsData } from "@/lib/analysis/load";
 import { FLAG_TEXT, LABEL_TEXT } from "@/lib/analysis/radar";
 import { buyCostUsd, costBasis, sinceBuyPct, assetId, type Buy } from "@/lib/journal/journal";
-import { BOT_SYMBOL } from "@/lib/portfolio/types";
 import type { BotSnapshot } from "@/lib/hyperliquid/load";
 import type { Snapshot } from "@/lib/portfolio/snapshot-shared";
 
@@ -41,10 +40,8 @@ export interface AiContext {
     change7dPct: number | null;
     change30dPct: number | null;
   };
-  /** How invested money splits, leaving out cash, stablecoins and the trading bot. null when nothing is invested. */
-  investedMix: { stocksPct: number; cryptoPct: number } | null;
   allocation: { asset: string; valueUsd: number; weightPct: number; targetPct: number | null; driftPts: number | null }[];
-  stockPositions: { symbol: string; shares: number; avgCostUsd: number | null; valueUsd: number; pnlPct: number | null }[];
+  stockPositions: { symbol: string; name: string; changeTodayPct: number | null; shares: number; avgCostUsd: number | null; valueUsd: number; pnlPct: number | null }[];
   /** An automated strategy on Hyperliquid; null when there is none or it is unused. */
   tradingBot: { accountUsd: number; pnl24hUsd: number; pnl7dUsd: number; pnl30dUsd: number; return30dPct: number | null; openPositions: string[] } | null;
   defiLoans: { protocol: string; debtUsd: number; collateralUsd: number; loanToCollateralPct: number | null }[];
@@ -96,9 +93,6 @@ export function shapeContext(
 ): AiContext {
   const t = now.getTime();
   const rows = drift(d.positions, d.targets);
-  const invested = d.positions.filter((p) => p.key !== CASH_KEY && p.key !== BOT_SYMBOL).reduce((a, p) => a + Math.max(p.valueUsd, 0), 0);
-  const inStocks = (d.stocks ?? []).reduce((a, p) => a + Math.max(p.valueUsd, 0), 0);
-  const stocksPct = invested > 0 ? Math.min(100, Math.round((inStocks / invested) * 100)) : null;
   return {
     asOf: now.toISOString(),
     melbourneTime: now.toLocaleString("en-AU", { timeZone: "Australia/Melbourne", dateStyle: "full", timeStyle: "short" }),
@@ -113,7 +107,6 @@ export function shapeContext(
       change7dPct: r(changeSince(snapshots, 7, t), 1),
       change30dPct: r(changeSince(snapshots, 30, t), 1),
     },
-    investedMix: stocksPct == null ? null : { stocksPct, cryptoPct: 100 - stocksPct },
     allocation: rows.map((x) => ({
       asset: x.key === CASH_KEY ? "CASH (cash accounts + stablecoins)" : x.key,
       valueUsd: r(x.valueUsd, 0)!,
@@ -123,6 +116,8 @@ export function shapeContext(
     })),
     stockPositions: (d.stocks ?? []).map((p) => ({
       symbol: p.symbol,
+      name: p.name,
+      changeTodayPct: p.dayChangeUsd != null && p.valueUsd - p.dayChangeUsd > 0 ? r((p.dayChangeUsd / (p.valueUsd - p.dayChangeUsd)) * 100, 1) : null,
       shares: r(p.qty, 4)!,
       avgCostUsd: r(p.avgUsd, 2),
       valueUsd: r(p.valueUsd, 0)!,

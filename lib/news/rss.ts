@@ -9,6 +9,8 @@ export interface NewsItem {
   topic: "crypto" | "markets";
   /** Tickers of yours this is about. */
   assets: string[];
+  /** The publisher allows showing it here but nothing else, so it isn't given to Claude. */
+  displayOnly?: boolean;
 }
 
 export interface NewsAsset {
@@ -80,7 +82,10 @@ export function mergeNews(feeds: NewsItem[][], assets: NewsAsset[], now: number,
     if (n.time < oldest || n.time > now + 3_600_000) continue;
     const key = n.title.toLowerCase().replace(/[^a-z0-9]+/g, "");
     const seen = byKey.get(key);
-    if (seen) seen.assets = [...new Set([...seen.assets, ...n.assets])];
+    if (seen) {
+      seen.assets = [...new Set([...seen.assets, ...n.assets])];
+      if (!n.displayOnly) delete seen.displayOnly; // also published openly
+    }
     else byKey.set(key, { ...n });
   }
   const coins = assets.filter((a) => a.market === "crypto");
@@ -90,4 +95,39 @@ export function mergeNews(feeds: NewsItem[][], assets: NewsAsset[], now: number,
       assets: [...new Set([...n.assets, ...coins.filter((a) => mentions(`${n.title} ${n.summary}`, a)).map((a) => a.symbol)])],
     }))
     .sort((a, b) => b.time - a.time);
+}
+
+/** Price tickers and converter pages that search feeds return as "news". */
+const JUNK = /\b(exchange rate|live price|price history|price today|cash out|to USDC?\b.*\brate|how to buy|converter)\b/i;
+
+/** Google News results: the real publisher is in <source> and repeated at the end of the title. */
+export function parseGoogleNews(xml: string, symbol: string): NewsItem[] {
+  const sources = [...xml.matchAll(/<item[\s>][\s\S]*?<\/item>/gi)].map(([item]) => field(item, "source"));
+  // parseRss may drop broken items, so match publishers by title instead of position.
+  return parseRss(xml, "Google News", "crypto").flatMap((n) => {
+    const source = sources.filter((s) => s && n.title.endsWith(` - ${s}`)).sort((a, b) => b.length - a.length)[0];
+    const title = source ? n.title.slice(0, -(source.length + 3)) : n.title;
+    return JUNK.test(title) ? [] : [{ ...n, title, source: source ?? n.source, summary: "", assets: [symbol], displayOnly: true }];
+  });
+}
+
+/**
+ * Pick up to `limit` stories so every asset gets a turn: each asset's newest
+ * story first, then each one's second, and so on. Without this, names that are
+ * written about all day push the others out. Expects newest first.
+ */
+export function fairShare(items: NewsItem[], limit: number): NewsItem[] {
+  const queues = new Map<string, NewsItem[]>();
+  for (const n of items) for (const a of n.assets) queues.set(a, [...(queues.get(a) ?? []), n]);
+  const picked = new Set<NewsItem>();
+  while (picked.size < limit) {
+    const before = picked.size;
+    for (const q of queues.values()) {
+      while (q.length && picked.has(q[0])) q.shift(); // already shown for another asset
+      const next = q.shift();
+      if (next && picked.size < limit) picked.add(next);
+    }
+    if (picked.size === before) break;
+  }
+  return [...picked];
 }

@@ -42,7 +42,8 @@ it("adds stocks and brokerage cash, and keeps a stock apart from a coin with the
   const d = await loadInsights();
   expect(Object.fromEntries(d.positions.map((p) => [p.key, p.valueUsd]))).toEqual({ BTC: 1000, COIN: 50, VOO: 2000, "COIN-STOCK": 300, "BOND 5%": 100, CASH: 600 });
   expect(d.totalUsd).toBe(4050);
-  expect(asked()).toEqual(["crypto:BTC", "crypto:COIN", "stock:COIN", "stock:VOO"]);
+  expect(asked()).toEqual(["crypto:AVAX", "crypto:BTC", "crypto:COIN", "crypto:ETH", "crypto:HYPE", "crypto:SOL", "stock:COIN", "stock:VOO"]);
+  expect(d.radar.find((r) => r.key === "HYPE")).toMatchObject({ held: false, watched: true });
   expect(d.radar.filter((r) => r.key === "COIN").map((r) => [r.market, r.valueUsd]).sort()).toEqual([["crypto", 50], ["stock", 300]]);
 });
 
