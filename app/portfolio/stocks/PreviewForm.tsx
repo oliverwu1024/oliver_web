@@ -28,6 +28,11 @@ export default function PreviewForm({ limitUsd }: { limitUsd: number }) {
           <p className="text-sm">
             {state.symbol} at about {fmtMoney(state.priceUsd)} a share
           </p>
+          {state.overCash && (
+            <p className="mt-1 text-sm text-muted">
+              This is more than your Schwab cash, so a refusal may only be about money. Check the message under each one.
+            </p>
+          )}
           <ul className="mt-3 divide-y divide-foreground/5">
             {state.checks.map((c) => (
               <li key={c.label} className="py-3 text-sm">

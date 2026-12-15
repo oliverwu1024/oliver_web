@@ -180,9 +180,11 @@ describe("order preview", () => {
     expect(JSON.stringify(r)).not.toMatch(/12345678|A{20}/);
   });
 
-  it("stops over-limit and over-balance amounts before contacting Schwab about them", async () => {
+  it("stops over-limit amounts, and only warns when a preview exceeds the cash", async () => {
     docs.set("schwab-tokens", tokens());
-    for (const amount of ["1001", "101"]) expect((await previewBuy({ ok: false }, form(amount))).ok).toBe(false); // $100 cash
+    expect((await previewBuy({ ok: false }, form("1001"))).ok).toBe(false);
     expect(calls.some((c) => c.url.endsWith("/previewOrder"))).toBe(false);
+    expect(await previewBuy({ ok: false }, form("101"))).toMatchObject({ ok: true, overCash: true }); // $100 cash
+    expect(await previewBuy({ ok: false }, form("99"))).toMatchObject({ ok: true, overCash: false });
   });
 });
