@@ -4,7 +4,7 @@ use crate::asset::Dip;
 use crate::candles::Market;
 use crate::daily::{daily, daily_all};
 use crate::fx::{Display, display, usd_rates};
-use crate::holdings::{Holding, Point, Range, portfolio};
+use crate::holdings::{Holding, Point, Range, older_copies, portfolio};
 use crate::insights::{self, Insights, Position, Unscored};
 use crate::journal::{Buy, Cost, cost_basis};
 use crate::names::{name_of, popular};
@@ -295,7 +295,8 @@ pub struct Crypto {
 /// Every wallet and DeFi holding, in the currency shown.
 pub async fn crypto(app: &App, currency: &str, range: Range) -> Crypto {
     let wallets = app.wallets();
-    let (p, shown) = tokio::join!(portfolio(&app.net, &wallets, range, true), display(&app.net, currency));
+    let saved = insights::saved_wallets(app).await;
+    let (p, shown) = tokio::join!(portfolio(&app.net, &wallets, &saved, range, true), display(&app.net, currency));
     let k = shown.per_usd;
     let mut notices = Vec::new();
     if p.demo {
@@ -305,6 +306,7 @@ pub async fn crypto(app: &App, currency: &str, range: Range) -> Crypto {
     if !failed.is_empty() {
         notices.push(format!("{} didn't load, so the totals are too low for now.", failed.join(", ")));
     }
+    notices.extend(older_copies(&p));
     let holding = |h: Holding| Holding {
         price: h.price.map(|p| p * k),
         value: h.value * k,
@@ -344,9 +346,10 @@ pub async fn bot(app: &App, currency: &str) -> Result<BotPage, hyperliquid::BotE
 pub async fn overview(app: &App, currency: &str) -> Overview {
     let wallets = app.wallets();
     const DAY_MS: i64 = 86_400_000;
+    let saved = insights::saved_wallets(app).await;
     let waiting = async { app.store.read::<Vec<Waiting>>("scheduled-orders").await.ok().flatten().unwrap_or_default() };
     let (crypto, bank, shown, snapshots, brokerage, waiting) = tokio::join!(
-        portfolio(&app.net, &wallets, Range::Day, false),
+        portfolio(&app.net, &wallets, &saved, Range::Day, false),
         bank(app),
         display(&app.net, currency),
         insights::snapshots(app),

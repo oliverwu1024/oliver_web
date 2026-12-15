@@ -90,6 +90,9 @@ pub struct Source {
     pub ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// Set when the source failed and this is an earlier copy: when that was taken, in unix milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -225,13 +228,21 @@ pub fn zerion_holdings(label: &str, page: &Value) -> Vec<Holding> {
         .collect()
 }
 
-async fn evm_wallet(net: &Net, key: &str, w: &Wallet, range: Option<Range>) -> Result<Found, String> {
+async fn evm_wallet(
+    net: &Net,
+    key: &str,
+    w: &Wallet,
+    recent: Option<Vec<Holding>>,
+    range: Option<Range>,
+) -> Result<Found, String> {
     // The address becomes part of the path, so only let through what an address looks like.
     if !w.address.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
         return Err("That isn't a wallet address".to_owned());
     }
     let mut found = Found::default();
-    let mut next = Some(format!(
+    let known = recent.is_some();
+    found.holdings = recent.unwrap_or_default();
+    let mut next = (!known).then(|| format!(
         "{ZERION}/wallets/{}/positions/?filter[positions]=no_filter&filter[trash]=only_non_trash&currency=usd&sort=value",
         w.address
     ));
@@ -505,9 +516,54 @@ pub fn add_up(lines: &[Vec<Point>]) -> Vec<Point> {
         .collect()
 }
 
+/// Says which wallets show an earlier copy, because their source wouldn't answer.
+pub fn older_copies(p: &Portfolio) -> Vec<String> {
+    let say = |s: &Source| {
+        let minutes = ((p.updated_at - s.from?) as f64 / 60_000.0).round().max(1.0);
+        let ago = if minutes < 90.0 { format!("{minutes} min") } else { format!("{} hr", (minutes / 60.0).round()) };
+        Some(format!("{} isn't answering right now, so it shows what was there {ago} ago.", s.label))
+    };
+    p.sources.iter().filter_map(say).collect()
+}
+
+/// A wallet as the website last read it.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Copy {
+    pub at: i64,
+    pub holdings: Vec<Holding>,
+}
+
+/// What the website saved, by wallet, like "evm:Main".
+#[derive(Default)]
+pub struct Saved {
+    pub copies: HashMap<String, Copy>,
+    /// The last complete portfolio, from before copies were kept.
+    pub whole: Option<Portfolio>,
+}
+
+impl Saved {
+    /// The newest copy of one wallet, if it is younger than `max_age_ms`.
+    fn copy(&self, id: &str, now: i64, max_age_ms: i64) -> Option<Copy> {
+        let (kind, label) = id.split_once(':')?;
+        let mine = |h: &&Holding| {
+            let chain = if ["solana", "bitcoin"].contains(&h.chain.as_str()) { h.chain.as_str() } else { "evm" };
+            h.symbol != BOT && kind == chain && label.split(", ").any(|l| l == h.wallet_label)
+        };
+        let whole = self
+            .whole
+            .as_ref()
+            .filter(|p| !p.demo)
+            .map(|p| Copy { at: p.updated_at, holdings: p.holdings.iter().filter(mine).cloned().collect() });
+        let copies = [self.copies.get(id).cloned(), whole.filter(|c| !c.holdings.is_empty())];
+        copies.into_iter().flatten().max_by_key(|c| c.at).filter(|c| now - c.at < max_age_ms)
+    }
+}
+
+const HOUR_MS: i64 = 3_600_000;
+
 /// Everything in every wallet. `range` also asks for its value over time.
 /// A wallet that can't be read is named in `sources`, and the rest still count.
-pub async fn portfolio(net: &Net, s: &Settings, range: Range, with_history: bool) -> Portfolio {
+pub async fn portfolio(net: &Net, s: &Settings, saved: &Saved, range: Range, with_history: bool) -> Portfolio {
     let now = jiff::Timestamp::now().as_millisecond();
     let history = with_history.then_some(range);
     let zerion_key = s.zerion_key.as_deref().filter(|_| !s.evm.is_empty());
@@ -519,7 +575,13 @@ pub async fn portfolio(net: &Net, s: &Settings, range: Range, with_history: bool
     let evm = async {
         let mut out = Vec::new();
         for w in zerion_key.iter().flat_map(|_| &s.evm) {
-            out.push((w.label.clone(), evm_wallet(net, zerion_key.unwrap_or_default(), w, history).await));
+            // The website shares this source's daily limit, so its copy from the last hour will do.
+            let recent = saved.copy(&format!("evm:{}", w.label), now, HOUR_MS).map(|c| c.holdings);
+            out.push((
+                "evm",
+                w.label.clone(),
+                evm_wallet(net, zerion_key.unwrap_or_default(), w, recent, history).await,
+            ));
         }
         out
     };
@@ -527,21 +589,27 @@ pub async fn portfolio(net: &Net, s: &Settings, range: Range, with_history: bool
     let solana = join_all(s.solana.iter().map(|w| solana_wallet(net, rpc, w)));
     let bitcoin = async {
         let labels: Vec<&str> = s.bitcoin.iter().map(|w| w.label.as_str()).collect();
-        if labels.is_empty() { None } else { Some((labels.join(", "), bitcoin_wallets(net, s, history).await)) }
+        if labels.is_empty() {
+            None
+        } else {
+            Some(("bitcoin", labels.join(", "), bitcoin_wallets(net, s, history).await))
+        }
     };
     let bot = async {
         match s.bot() {
-            Some(w) => Some((EXCHANGE.to_owned(), bot_account(net, w).await)),
+            Some(w) => Some(("bot", EXCHANGE.to_owned(), bot_account(net, w).await)),
             None => None,
         }
     };
     let (evm, solana, bitcoin, bot) = tokio::join!(evm, solana, bitcoin, bot);
-    let solana = s.solana.iter().map(|w| w.label.clone()).zip(solana);
+    let solana = s.solana.iter().map(|w| w.label.clone()).zip(solana).map(|(label, found)| ("solana", label, found));
 
     let mut holdings = Vec::new();
     let mut lines = Vec::new();
     let mut sources = Vec::new();
-    for (label, found) in evm.into_iter().chain(solana).chain(bitcoin).chain(bot) {
+    for (kind, label, found) in evm.into_iter().chain(solana).chain(bitcoin).chain(bot) {
+        let mut from = None;
+        let mut missing = false;
         let message = match found {
             Ok(f) => {
                 holdings.extend(f.holdings);
@@ -550,10 +618,17 @@ pub async fn portfolio(net: &Net, s: &Settings, range: Range, with_history: bool
             }
             Err(e) => {
                 eprintln!("[portfolio] a wallet failed: {e}");
+                match saved.copy(&format!("{kind}:{label}"), now, 24 * HOUR_MS) {
+                    Some(copy) => {
+                        holdings.extend(copy.holdings);
+                        from = Some(copy.at);
+                    }
+                    None => missing = true,
+                }
                 Some(e)
             }
         };
-        sources.push(Source { label, ok: message.is_none(), message });
+        sources.push(Source { label, ok: !missing, message, from });
     }
     Portfolio {
         holdings: tidy(holdings, s.bot().map(|w| w.label.as_str())),
@@ -650,8 +725,32 @@ pub fn demo(range: Range, now: i64) -> Portfolio {
             label: "Demo data".into(),
             ok: true,
             message: Some("Placeholder values — add API keys to see real holdings".into()),
+            from: None,
         }],
         demo: true,
         updated_at: now,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn earlier_copies_are_for_one_wallet_and_not_too_old() {
+        let now = 1_797_330_600_000;
+        let all = demo(Range::Day, now - 2 * HOUR_MS);
+        let whole = Portfolio { demo: false, ..all.clone() };
+        let saved = Saved { copies: HashMap::new(), whole: Some(whole.clone()) };
+        let symbols = |id: &str, age| saved.copy(id, now, age).map(|c| c.holdings.len());
+        assert_eq!(symbols("evm:Rabby 1", 3 * HOUR_MS), Some(3));
+        assert_eq!(symbols("solana:Rabby 1", 3 * HOUR_MS), None); // the same name on another network
+        assert_eq!(symbols("bitcoin:Blue, Other", 3 * HOUR_MS), Some(1));
+        assert_eq!(symbols("evm:Rabby 1", HOUR_MS), None); // too old
+        // A newer copy wins, and placeholders never count.
+        let copy = Copy { at: now - HOUR_MS, holdings: Vec::new() };
+        let newer = Saved { copies: [("evm:Rabby 1".to_owned(), copy)].into(), whole: Some(whole) };
+        assert_eq!(newer.copy("evm:Rabby 1", now, 24 * HOUR_MS).map(|c| c.at), Some(now - HOUR_MS));
+        assert!(Saved { whole: Some(all), ..Saved::default() }.copy("evm:Rabby 1", now, 24 * HOUR_MS).is_none());
     }
 }

@@ -4,6 +4,7 @@ import { getDemoPortfolio } from "./demo";
 import { getZerionHistory, getZerionHoldings } from "./zerion";
 import { getBtcBalance } from "./bitcoin";
 import { botWallet, loadBotSnapshot } from "@/lib/hyperliquid/load";
+import { keepGood, lastGood } from "./last-good";
 import { getSolanaHoldings } from "./solana";
 import { getBtcPrice, getBtcPriceHistory } from "./prices";
 import { BOT_SYMBOL } from "./types";
@@ -57,13 +58,14 @@ export async function getPortfolio(
   const withHistory = opts.history ?? true;
   const cfg = getConfig();
   // Zerion tasks run one at a time (free-plan rate limits); others in parallel.
-  type Task = { label: string; run: () => Promise<SourceResult>; sequential?: boolean };
+  type Task = { id: string; label: string; run: () => Promise<SourceResult>; sequential?: boolean };
   const tasks: Task[] = [];
 
   if (cfg.zerionKey) {
     const key = cfg.zerionKey;
     for (const w of cfg.evmWallets) {
       tasks.push({
+        id: `evm:${w.label}`,
         label: w.label,
         sequential: true,
         run: async () => {
@@ -79,14 +81,17 @@ export async function getPortfolio(
 
   for (const w of cfg.solanaWallets) {
     tasks.push({
+      id: `solana:${w.label}`,
       label: w.label,
       run: async () => ({ holdings: await getSolanaHoldings(w), history: [] }),
     });
   }
 
   if (cfg.btcWallets.length > 0) {
+    const label = cfg.btcWallets.map((w) => w.label).join(", ");
     tasks.push({
-      label: cfg.btcWallets.map((w) => w.label).join(", "),
+      id: `bitcoin:${label}`,
+      label,
       run: async () => {
         const [balances, price, priceHistory] = await Promise.all([
           Promise.all(cfg.btcWallets.map((w) => getBtcBalance(w))),
@@ -127,6 +132,7 @@ export async function getPortfolio(
   const bot = botWallet();
   if (bot) {
     tasks.push({
+      id: "bot",
       label: BOT_SOURCE,
       run: async () => {
         const s = await loadBotSnapshot();
@@ -158,6 +164,9 @@ export async function getPortfolio(
   })();
   await sequentialDone;
   const settled = await Promise.all(tasks.map((t) => results.get(t)!));
+  const good = new Map(settled.flatMap((r, i) => (r.status === "fulfilled" && tasks[i].id !== "bot" ? [[tasks[i].id, r.value.holdings] as const] : [])));
+  const failed = tasks.filter((t, i) => settled[i].status === "rejected" && t.id !== "bot").map((t) => t.id);
+  const [copies] = await Promise.all([failed.length ? lastGood(failed) : null, keepGood(good)]);
   const holdings: Holding[] = [];
   const histories: SeriesPoint[][] = [];
   const sources: SourceStatus[] = settled.map((r, i) => {
@@ -167,6 +176,11 @@ export async function getPortfolio(
       return { label: tasks[i].label, ok: true };
     }
     console.error(`[portfolio] ${tasks[i].label}: ${errMessage(r.reason)}`);
+    const copy = copies?.get(tasks[i].id);
+    if (copy) {
+      holdings.push(...copy.holdings.map((h) => ({ ...h })));
+      return { label: tasks[i].label, ok: true, message: errMessage(r.reason), from: copy.at };
+    }
     return { label: tasks[i].label, ok: false, message: errMessage(r.reason) };
   });
 

@@ -2,7 +2,7 @@ import type { CashSummary } from "@/lib/portfolio/cash";
 import type { BrokerageState } from "@/lib/schwab/brokerage";
 import type { Snapshot } from "@/lib/portfolio/snapshot-shared";
 import { chartSymbol, isStablecoin } from "@/lib/market/symbols";
-import { cryptoTotals } from "@/lib/portfolio/totals";
+import { cryptoTotals, olderCopies } from "@/lib/portfolio/totals";
 import { BOT_SYMBOL, type Portfolio } from "@/lib/portfolio/types";
 import type { DeskClass, DeskEvent, DeskOverview, DeskRow } from "./types";
 
@@ -149,6 +149,7 @@ export function buildOverview(x: OverviewInput): DeskOverview {
   if (crypto.demo) notices.push("The crypto numbers are placeholders until your wallets are set up.");
   const failed = crypto.sources.filter((s) => !s.ok).map((s) => s.label);
   if (failed.length) notices.push(`${failed.join(", ")} didn't load, so the total is too low for now.`);
+  notices.push(...olderCopies(crypto));
   if (cash.error) notices.push(`Some cash is missing from the total: ${cash.error}.`);
   if (brokerage.status === "expired") notices.push("Your Schwab sign-in has run out, so stock values are from the last time it worked.");
   if (brokerage.status === "error") notices.push("Schwab isn't responding, so stock values are from the last time it worked.");

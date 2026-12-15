@@ -15,7 +15,7 @@ export async function getCachedPortfolio(maxAgeMs: number, now = Date.now()): Pr
   if (saved && now - saved.updatedAt < maxAgeMs) return saved;
   const fresh = await getPortfolio("1d", { history: false });
   // Never store placeholders or an incomplete set of wallets.
-  if (!fresh.demo && fresh.sources.every((s) => s.ok)) {
+  if (!fresh.demo && fresh.sources.every((s) => s.ok && !s.from)) {
     await writeEncrypted(DOC, fresh).catch((e) => console.warn("[holdings-cache]", e));
   }
   return fresh;

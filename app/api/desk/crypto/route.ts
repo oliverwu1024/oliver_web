@@ -2,6 +2,7 @@ import { respond } from "@/lib/desk/respond";
 import type { DeskCrypto } from "@/lib/desk/types";
 import { getPortfolio } from "@/lib/portfolio";
 import { convertHoldings, convertSeries, getDisplayFx } from "@/lib/portfolio/fx";
+import { olderCopies } from "@/lib/portfolio/totals";
 import { isRange } from "@/lib/portfolio/types";
 
 export const maxDuration = 60;
@@ -22,6 +23,7 @@ export const GET = (req: Request) =>
       notices: [
         ...(p.demo ? ["These are placeholder holdings until your wallets are set up."] : []),
         ...(failed.length ? [`${failed.join(", ")} didn't load, so the totals are too low for now.`] : []),
+        ...olderCopies(p),
       ],
     } satisfies DeskCrypto;
   });
