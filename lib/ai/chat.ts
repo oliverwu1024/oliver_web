@@ -7,12 +7,12 @@ import { getCandles } from "@/lib/market/candles";
 import { getDailyCandles } from "@/lib/market/daily";
 import { technicals } from "@/lib/market/technicals";
 import { isInterval, isMarket, normalizeSymbol } from "@/lib/market/types";
+import { assetsOf, getNews, headlinesForAi } from "@/lib/news/load";
 import { loadSnapshots } from "@/lib/portfolio/snapshots";
 import { loadBriefs } from "./briefs";
 import { callClaude, deadline, sourcesOf, textOf } from "./client";
 import { shapeContext } from "./context";
 import { loadJournalData } from "./load-context";
-import { getHeadlines } from "./news";
 
 /**
  * Question answering over the portfolio, shared by the Ask box and (Phase 4)
@@ -86,7 +86,7 @@ export const CHAT_TOOLS: BetaToolUnion[] = [
   },
   {
     name: "get_headlines",
-    description: "Recent general-market and crypto headlines. May be empty; use web search for anything specific.",
+    description: "Headlines from the last 3 days: stories about the investor's own and watched assets first, then crypto and markets in general. Use web search to go deeper on one.",
     input_schema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -138,7 +138,7 @@ export function makeToolRunner(maxAgeMs?: number) {
         return { amountUsd: amount, plan: planDeploy(amount, d.positions, targets, { useTilt: input.lean_to_dips !== false }) };
       }
       case "get_headlines":
-        return await getHeadlines();
+        return headlinesForAi(await getNews(assetsOf((await getInsights()).radar)));
       case "get_recent_briefs":
         return (await loadBriefs()).slice(0, 4).map((b) => ({ kind: b.kind, createdAt: b.createdAt, title: b.title, text: b.body.slice(0, 4000) }));
       default:

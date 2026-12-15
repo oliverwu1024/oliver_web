@@ -15,6 +15,7 @@ describe("worker schedule", () => {
     expect(at("2026-12-19T22:00:00Z")).toEqual(["weekend"]); // Sunday 9:00, UTC+11
     expect(at("2026-07-18T23:00:00Z")).toEqual(["weekend"]); // Sunday 9:00, UTC+10
     expect(at("2026-12-20T07:00:00Z")).toEqual(["weekly"]);
+    expect(at("2026-12-20T21:30:00Z")).toEqual(["preview"]); // Monday 8:30
     expect(at("2027-01-01T07:00:00Z")).toEqual(["monthly"]);
   });
 
@@ -28,7 +29,7 @@ describe("worker schedule", () => {
   it("runs each job the expected number of times over a full year", () => {
     const n: Record<string, number> = {};
     for (let t = Date.UTC(2026, 0, 1); t < Date.UTC(2027, 0, 1); t += 300_000) for (const j of dueJobs(new Date(t))) n[j] = (n[j] ?? 0) + 1;
-    expect(n).toEqual({ alerts: 8760, "us-close": 261, "us-pre": 261, asia: 261, weekend: 104, weekly: 52, monthly: 12 });
+    expect(n).toEqual({ alerts: 8760, "us-close": 261, "us-pre": 261, asia: 261, weekend: 104, weekly: 52, preview: 52, monthly: 12 });
   }, 30_000);
 
   it("only names jobs the site accepts", async () => {

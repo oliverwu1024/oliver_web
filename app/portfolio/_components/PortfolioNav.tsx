@@ -10,6 +10,7 @@ const TABS = [
   { href: "/portfolio/cash", label: "Cash" },
   { href: "/portfolio/markets", label: "Markets" },
   { href: "/portfolio/insights", label: "Insights" },
+  { href: "/portfolio/news", label: "News" },
   { href: "/portfolio/journal", label: "Journal" },
   { href: "/portfolio/briefs", label: "Briefs" },
   { href: "/portfolio/alerts", label: "Alerts" },

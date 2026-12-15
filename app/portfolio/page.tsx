@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { isOwner } from "@/lib/portfolio/access";
+import { loadInsights } from "@/lib/analysis/load";
+import { assetsOf, getNews } from "@/lib/news/load";
 import { getPortfolio } from "@/lib/portfolio";
 import { getCash } from "@/lib/portfolio/cash";
 import { convertHoldings, getDisplayFx } from "@/lib/portfolio/fx";
@@ -13,6 +16,7 @@ import NetWorthChart, { type NetWorthPoint } from "./_components/NetWorthChart";
 import { loadSnapshots, melbourneDate } from "@/lib/portfolio/snapshots";
 import Delta from "./_components/Delta";
 import { DemoNotice, FailedSources, UpdatedAt } from "./_components/Notices";
+import { NewsCard } from "./_components/NewsList";
 import Tile from "./_components/Tile";
 
 export const metadata: Metadata = { title: "Portfolio" };
@@ -39,6 +43,13 @@ function SectionCard({
       {children}
     </section>
   );
+}
+
+async function YourNews() {
+  const now = new Date().getTime();
+  const { radar } = await loadInsights();
+  const news = await getNews(assetsOf(radar));
+  return <NewsCard title="News on your assets" href="/portfolio/news" now={now} items={news.filter((n) => n.assets.length).slice(0, 5)} />;
 }
 
 export default async function OverviewPage() {
@@ -200,6 +211,10 @@ export default async function OverviewPage() {
           )}
         </SectionCard>
       </div>
+
+      <Suspense fallback={<p className="text-sm text-muted">Loading news…</p>}>
+        <YourNews />
+      </Suspense>
     </>
   );
 }

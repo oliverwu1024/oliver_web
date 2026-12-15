@@ -1,0 +1,64 @@
+import "server-only";
+import type { RadarRow } from "@/lib/analysis/load";
+import { mergeNews, parseRss, type NewsAsset, type NewsItem } from "./rss";
+
+/** Headlines from publishers' public RSS feeds. No keys, no cost; every link opens the original article. */
+
+const cnbc = (id: number) => `https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=${id}`;
+const FEEDS: [source: string, url: string, topic: NewsItem["topic"]][] = [
+  ["Decrypt", "https://decrypt.co/feed", "crypto"],
+  ["Cointelegraph", "https://cointelegraph.com/rss", "crypto"],
+  ["The Block", "https://www.theblock.co/rss.xml", "crypto"],
+  ["CNBC", cnbc(10000664), "markets"],
+  ["CNBC", cnbc(20910258), "markets"],
+  ["MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_bulletins", "markets"],
+  ["Federal Reserve", "https://www.federalreserve.gov/feeds/press_monetary.xml", "markets"],
+];
+/** Yahoo has real feeds for these coins; for smaller ones it returns unrelated stories. */
+const YAHOO_COINS = new Set(["BTC", "ETH", "SOL"]);
+const MAX_TICKER_FEEDS = 12;
+
+async function feed(source: string, url: string, topic: NewsItem["topic"], asset?: string): Promise<NewsItem[]> {
+  try {
+    const res = await fetch(url, {
+      headers: { "user-agent": "portfolio-dashboard", accept: "application/rss+xml, application/xml, text/xml" },
+      next: { revalidate: 900 },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) throw new Error(`responded ${res.status}`);
+    const items = parseRss(await res.text(), source, topic);
+    return asset ? items.map((n) => ({ ...n, assets: [asset] })) : items;
+  } catch (e) {
+    console.warn(`[news] ${source}${asset ? ` ${asset}` : ""}: ${e instanceof Error ? e.message : e}`);
+    return []; // one broken feed shouldn't hide the others
+  }
+}
+
+const tickerUrl = (a: NewsAsset) =>
+  `https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(a.market === "stock" ? a.symbol.replace(".", "-") : `${a.symbol}-USD`)}&region=US&lang=en-US`;
+
+export async function getNews(assets: NewsAsset[], maxAgeHours = 72, now = Date.now()): Promise<NewsItem[]> {
+  const tickers = assets.filter((a) => a.market === "stock" || YAHOO_COINS.has(a.symbol)).slice(0, MAX_TICKER_FEEDS);
+  const feeds = await Promise.all([
+    ...FEEDS.map(([s, u, t]) => feed(s, u, t)),
+    ...tickers.map((a) => feed("Yahoo Finance", tickerUrl(a), a.market === "stock" ? "markets" : "crypto", a.symbol)),
+  ]);
+  return mergeNews(feeds, assets, now, maxAgeHours);
+}
+
+export const assetsOf = (radar: Pick<RadarRow, "market" | "key" | "name">[]): NewsAsset[] =>
+  radar.map((r) => ({ market: r.market, symbol: r.key, name: r.name }));
+
+/** A compact mix for Claude: stories about the investor's assets first, then the general picture. */
+export function headlinesForAi(news: NewsItem[], mine = 14, general = 12) {
+  const about = news.filter((n) => n.assets.length).slice(0, mine);
+  const rest = news.filter((n) => !n.assets.length).slice(0, general);
+  return [...about, ...rest].map((n) => ({
+    headline: n.title,
+    source: n.source,
+    url: n.url,
+    time: new Date(n.time).toISOString(),
+    summary: n.summary,
+    ...(n.assets.length ? { yourAssets: n.assets } : {}),
+  }));
+}
