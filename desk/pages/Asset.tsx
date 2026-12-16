@@ -1,15 +1,13 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ComponentProps } from "react";
 import PriceChart, { type ChartLine, type ChartMarker } from "@/app/portfolio/_components/PriceChart";
-import TokenIcon from "@/app/portfolio/_components/TokenIcon";
-import type { DeskAsset, DeskRow } from "@/lib/desk/types";
-import { nameOf } from "@/lib/desk/names";
-import { CHART_RANGE_LABEL, CHART_RANGES, INTERVAL_LABEL, INTERVALS, isChartRange, isInterval, RANGE_INTERVAL, type ChartRange, type Interval, type Market } from "@/lib/market/types";
-import { fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
-import { go, href, refresh, send, useQuery, useSteady } from "../store";
+import type { DeskAsset } from "@/lib/desk/types";
+import { CHART_RANGE_LABEL, CHART_RANGES, INTERVAL_LABEL, INTERVALS, isInterval, RANGE_INTERVAL, type ChartRange, type Interval, type Market } from "@/lib/market/types";
+import { fmtPct, fmtPrice } from "@/lib/portfolio/format";
+import { href, refresh, send } from "../store";
 import { plainPrice } from "../order";
-import { Choice, Go, money, percent, Show, signed, tone } from "../ui";
+import { Choice, Go, percent, tone } from "../ui";
 
 const RANGE_OPTIONS = CHART_RANGES.map((r) => [r, CHART_RANGE_LABEL[r]] as const);
 const BAR_OPTIONS = INTERVALS.map((i) => [i, INTERVAL_LABEL[i]] as const);
@@ -35,13 +33,14 @@ export function ChartControls({ range, bars, changePct, onPick }: { range: Chart
 export const assetKey = (market: Market, symbol: string, range: ChartRange, bars: Interval) =>
   `asset?${new URLSearchParams({ market, symbol, range, ...(bars !== RANGE_INTERVAL[range] ? { bars } : {}) })}`;
 
-function Chart({ a, avgUsd }: { a: DeskAsset; avgUsd: number | null }) {
+/** Buying levels, what the owner paid on average, and when they bought. */
+export function Chart({ a, avgUsd, pick }: { a: DeskAsset; avgUsd: number | null; pick?: ComponentProps<typeof PriceChart>["pick"] }) {
   const lines = useMemo<ChartLine[]>(() => [
     ...(a.dip?.levels ?? []).map((l) => ({ price: l.priceUsd, label: "Buy", color: "level" as const })),
     ...(avgUsd ? [{ price: avgUsd, label: "Your average", color: "accent" as const, dashed: false }] : []),
   ], [a, avgUsd]);
   const markers = useMemo<ChartMarker[]>(() => (a.journal?.buys ?? []).map((t) => ({ t, label: "Bought" })), [a]);
-  return <PriceChart desk candles={a.candles} interval={a.interval} visibleFrom={a.from} lines={lines} markers={markers} />;
+  return <PriceChart desk candles={a.candles} interval={a.interval} visibleFrom={a.from} lines={lines} markers={markers} pick={pick} />;
 }
 
 function Watch({ a }: { a: DeskAsset }) {
@@ -58,7 +57,7 @@ function Watch({ a }: { a: DeskAsset }) {
   );
 }
 
-function Moment({ a }: { a: DeskAsset }) {
+export function Moment({ a }: { a: DeskAsset }) {
   const d = a.dip;
   return (
     <section>
@@ -83,60 +82,18 @@ function Moment({ a }: { a: DeskAsset }) {
           ))}
         </>
       )}
-      {a.market === "stock" && <Go className="dk-primary" to={href({ page: "buy", symbol: a.symbol })}>Buy {a.symbol}</Go>}
-      <Watch a={a} />
-      <Go className="dk-option" to={href({ page: "alerts", market: a.market, symbol: a.symbol, price: d?.levels[0] && plainPrice(d.levels[0].priceUsd) })}>{d?.levels[0] ? `Alert me at ${fmtPrice(d.levels[0].priceUsd)}` : "Set a price alert"}</Go>
-      <Go className="dk-option" to={href({ page: "journal", market: a.market, symbol: a.symbol })}>Log a buy</Go>
     </section>
   );
 }
 
-export default function AssetView({ market, symbol, row, currency, coming, news, children }: {
-  market: Market; symbol: string; row?: DeskRow; currency: string; coming: ReactNode; news: ReactNode; children?: ReactNode;
-}) {
-  const q = useQuery();
-  const asked = q.get("range");
-  const range = isChartRange(asked) ? asked : "3m";
-  const askedBars = q.get("bars");
-  const bars = isInterval(askedBars) ? askedBars : RANGE_INTERVAL[range];
-  const id = `${market}:${symbol}`;
-  const at = (r: string, b?: string) => go(href({ a: id, range: r, bars: b }), true);
-  const asset = useSteady<DeskAsset>(assetKey(market, symbol, range, bars));
-
-  const name = nameOf(market, symbol, row?.name ?? symbol);
-  // Schwab knows the real average; for crypto, the journal is the only record of what was paid.
-  const a = asset.data;
-  const avgUsd = row?.avgUsd ?? a?.journal?.avgUsd ?? null;
-  const logged = row?.avgUsd == null && a?.journal && a.journal.avgUsd > 0 ? (a.priceUsd / a.journal.avgUsd - 1) * 100 : null;
-
+/** Things to do with an asset, besides buying it here. */
+export function Actions({ a }: { a: DeskAsset }) {
+  const first = a.dip?.levels[0];
   return (
-    <>
-      <main className="dk-main">
-        <Go to="/desk" className="dk-back">Back to everything</Go>
-        <div>
-          <h1 className="dk-label dk-coin">{row?.iconUrl && <TokenIcon src={row.iconUrl} symbol={symbol} />}{name !== symbol ? `${name}, ${symbol}` : symbol}</h1>
-          <div className="dk-figure">{a ? fmtPrice(a.priceUsd) : " "}</div>
-          {a && <p className="dk-lead">{priceSentence(a, row?.movePct)}</p>}
-        </div>
-        <ChartControls range={range} bars={bars} changePct={a?.rangePct} onPick={at} />
-        <div className="dk-chart"><Show from={asset} what={`the ${symbol} chart`}>{(x) => <Chart a={x} avgUsd={avgUsd} />}</Show></div>
-        {a && <p className="dk-soft dk-small">Prices in US dollars from {a.source}. Gold lines are the suggested buying levels.</p>}
-        {row && (
-          <dl className="dk-held">
-            <div><dt>You hold</dt><dd>{row.qty == null ? "Several kinds" : fmtQty(row.qty)}</dd></div>
-            <div><dt>Worth</dt><dd>{money(row.value, currency)}</dd></div>
-            <div><dt>Average cost</dt><dd>{avgUsd == null ? "Not logged" : fmtPrice(avgUsd)}</dd></div>
-            <div>
-              <dt>Profit or loss</dt>
-              {row.gain != null ? <dd className={tone(row.gain)}>{signed(row.gain, currency)} <small>{percent(row.gainPct)}</small></dd>
-                : logged != null ? <dd className={tone(logged)}>{percent(logged)} <small>on logged buys</small></dd> : <dd>Not logged</dd>}
-            </div>
-          </dl>
-        )}
-        {children}
-        {news}
-      </main>
-      <aside className="dk-aside" aria-label="Buying">{a && <Moment a={a} />}{coming}</aside>
-    </>
+    <div className="dk-choice">
+      <Watch a={a} />
+      <Go className="dk-option" to={href({ page: "alerts", market: a.market, symbol: a.symbol, price: first && plainPrice(first.priceUsd) })}>{first ? `Alert me at ${fmtPrice(first.priceUsd)}` : "Set a price alert"}</Go>
+      <Go className="dk-option" to={href({ page: "journal", market: a.market, symbol: a.symbol })}>Log a buy</Go>
+    </div>
   );
 }

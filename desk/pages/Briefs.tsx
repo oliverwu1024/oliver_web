@@ -5,7 +5,7 @@ import Markdown from "@/app/portfolio/_components/Markdown";
 import { BRIEF_KINDS, BRIEF_META, type Brief, type BriefKind } from "@/lib/ai/briefs-shared";
 import type { DeskBriefs, DeskRadar } from "@/lib/desk/types";
 import { fmtPrice } from "@/lib/portfolio/format";
-import { href, refresh, send, useData, useQuery } from "../store";
+import { assetHref, href, refresh, send, useData, useQuery } from "../store";
 import { Go, Show, Sources, when } from "../ui";
 
 const meta = (b: { kind: BriefKind; createdAt: string }) => `${BRIEF_META[b.kind].label}, ${when(Date.parse(b.createdAt))}`;
@@ -24,7 +24,7 @@ function Levels({ brief }: { brief: Brief }) {
     <section>
       <h2>Buying levels now</h2>
       {found.map((s) => (
-        <div key={`${s.market}:${s.symbol}`} className="dk-level"><span><Go to={href({ a: `${s.market}:${s.symbol}` })}>{s.symbol}</Go></span><span className="dk-gold">{fmtPrice(s.levels[0].priceUsd)}</span><small className="dk-soft">{Math.abs(s.levels[0].awayPct).toFixed(1)}% below the price</small></div>
+        <div key={`${s.market}:${s.symbol}`} className="dk-level"><span><Go to={assetHref(`${s.market}:${s.symbol}`)}>{s.symbol}</Go></span><span className="dk-gold">{fmtPrice(s.levels[0].priceUsd)}</span><small className="dk-soft">{Math.abs(s.levels[0].awayPct).toFixed(1)}% below the price</small></div>
       ))}
     </section>
   );

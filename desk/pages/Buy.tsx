@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ConfirmState, ReviewState, StockInfo } from "@/app/portfolio/stocks/order-actions";
-import PriceChart, { type ChartLine } from "@/app/portfolio/_components/PriceChart";
 import type { DeskAsset, DeskStocks } from "@/lib/desk/types";
 import { buttons } from "@/lib/desk/stock-order";
 import { RANGE_INTERVAL, type ChartRange, type Interval } from "@/lib/market/types";
@@ -11,8 +10,9 @@ import { fmtMoney, fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { ORDER_TYPE_LABEL, parseSymbol, type OrderType } from "@/lib/schwab/order";
 import { estimate, orderSentence, type OrderForm } from "../order";
 import { go, href, refresh, send, useData, useQuery, useSteady } from "../store";
-import { assetKey, ChartControls } from "./Asset";
-import { Choice, Go, Show, tone, when } from "../ui";
+import Headlines from "../Headlines";
+import { Actions, assetKey, Chart, ChartControls, Moment } from "./Asset";
+import { Choice, Go, Show, signed, tone, when } from "../ui";
 
 const TZ = "Australia/Melbourne";
 const PRICES = [["MARKET", "Market price"], ["LIMIT", "My price or lower"], ["STOP", "Once it rises"], ["STOP_LIMIT", "Once it rises, with a cap"]] as const;
@@ -28,7 +28,7 @@ const spoken = (stamp: string) => zonedToUtc(stamp.slice(0, 16), TZ);
 type Ticket = Extract<ReviewState, { step: "review" }>;
 
 /** The last step. It shows what the server is holding, not what the form says. */
-function Confirm({ review, onBack, lock }: { review: Ticket; onBack: (done: boolean) => void; lock: (on: boolean) => void }) {
+function Confirm({ review, info, onBack, lock }: { review: Ticket; info: StockInfo | null; onBack: (done: boolean) => void; lock: (on: boolean) => void }) {
   const { draft: d, ...t } = review.ticket;
   const [left, setLeft] = useState(90);
   const [sending, setSending] = useState(false);
@@ -62,6 +62,7 @@ function Confirm({ review, onBack, lock }: { review: Ticket; onBack: (done: bool
     ...(d.maxPriceUsd != null ? [["Skipped above", fmtPrice(d.maxPriceUsd)] as [string, string]] : []),
     ...(later ? [["Sent", `${when(d.runAt!)}, Melbourne time`] as [string, string]] : []),
     ["Estimated cost", fmtMoney(t.amountUsd)],
+    ...(info?.symbol === d.symbol ? afterBuying(info, t.shares, t.amountUsd) : []),
   ];
   const confirm = async () => {
     setSending(true);
@@ -163,25 +164,33 @@ function Form({ s, f, set, price, onReview, lock }: { s: DeskStocks; f: OrderFor
   );
 }
 
-function After({ info, f, price }: { info: StockInfo; f: OrderForm; price: number }) {
-  const { shares, cost } = estimate(f, price);
-  const buying = shares > 0;
+/** What the order would change, from what was owned when it was reviewed. */
+export function afterBuying(info: StockInfo, shares: number, cost: number): [string, string][] {
   const had = info.held?.shares ?? 0;
   const avg = info.held?.avgUsd ?? null;
-  const newAvg = !buying ? avg : had > 0 && avg == null ? null : (had * (avg ?? 0) + cost) / (had + shares);
-  const share = (v: number) => (info.portfolioUsd > 0 ? `${((v / info.portfolioUsd) * 100).toFixed(1)}%` : "Unknown");
-  const value = (info.held?.valueUsd ?? 0) + (buying ? cost : 0);
+  const newAvg = had > 0 && avg == null ? null : (had * (avg ?? 0) + cost) / (had + shares);
+  const part = info.portfolioUsd > 0 ? (((info.held?.valueUsd ?? 0) + cost) / info.portfolioUsd) * 100 : null;
+  return [
+    ["Shares after", fmtQty(had + shares)],
+    ["Average cost after", newAvg == null ? "Unknown" : fmtPrice(newAvg)],
+    ["Share of portfolio after", `${part == null ? "Unknown" : `${part.toFixed(1)}%`}${info.targetPct == null ? "" : `, target ${info.targetPct}%`}`],
+  ];
+}
+
+function Owned({ info }: { info: StockInfo }) {
+  const h = info.held;
+  if (!h) return <p className="dk-soft">You don&apos;t own {info.symbol} yet.</p>;
+  const gain = h.avgUsd == null ? null : h.valueUsd - h.avgUsd * h.shares;
   return (
     <dl className="dk-held">
-      <div><dt>Dip score</dt><dd className="dk-gold">{info.dip ? info.dip.score : "Too new"}</dd></div>
-      <div><dt>{buying ? "Shares after" : "Shares you own"}</dt><dd>{fmtQty(had + (buying ? shares : 0))}</dd></div>
-      <div><dt>{buying ? "Average cost after" : "Average cost"}</dt><dd>{newAvg == null ? "None yet" : fmtPrice(newAvg)}</dd></div>
-      <div><dt>{buying ? "Share of portfolio after" : "Share of portfolio"}</dt><dd>{share(value)} <small className="dk-soft">{info.targetPct == null ? "no target" : `target ${info.targetPct}%`}</small></dd></div>
+      <div><dt>You hold</dt><dd>{fmtQty(h.shares)}</dd></div>
+      <div><dt>Worth</dt><dd>{fmtMoney(h.valueUsd)}</dd></div>
+      <div><dt>Average cost</dt><dd>{h.avgUsd == null ? "Unknown" : fmtPrice(h.avgUsd)}</dd></div>
+      <div><dt>Profit or loss</dt><dd className={tone(gain)}>{gain == null ? "Unknown" : signed(gain, "USD")}</dd></div>
+      <div><dt>Share of portfolio</dt><dd>{info.portfolioUsd > 0 ? `${((h.valueUsd / info.portfolioUsd) * 100).toFixed(1)}%` : "Unknown"} <small className="dk-soft">{info.targetPct == null ? "no target" : `target ${info.targetPct}%`}</small></dd></div>
     </dl>
   );
 }
-
-const NONE: ChartLine[] = [];
 
 export default function Buy() {
   const q = useQuery();
@@ -233,7 +242,6 @@ export default function Buy() {
     go(href({ page: "buy", symbol: t }), true);
   };
 
-  const lines = useMemo<ChartLine[]>(() => asset.data?.dip?.levels.map((l) => ({ price: l.priceUsd, label: "Buy", color: "level" as const })) ?? NONE, [asset.data]);
   const field = f.type === "STOP" ? "stop" : f.type === "MARKET" ? null : "limit";
   const shown = review && (locked || review.ticket.draft.symbol === symbol) ? review : null;
   const pick = field && !shown ? { price: Number(f[field]) || null, label: "Your price", onPick: (p: number) => set({ [field]: priceText(p) }) } : undefined;
@@ -258,18 +266,25 @@ export default function Buy() {
               {known?.changePct != null && <small className={tone(known.changePct)}>{fmtPct(known.changePct, true)} today</small>}
             </div>
             <ChartControls {...view} changePct={asset.data?.rangePct} onPick={(range, bars) => setView({ range, bars: bars ?? RANGE_INTERVAL[range] })} />
-            <div className="dk-chart"><Show from={asset} what={`the ${symbol} chart`}>{(a) => <PriceChart desk candles={a.candles} interval={a.interval} visibleFrom={a.from} lines={lines} pick={pick} />}</Show></div>
+            <div className="dk-chart"><Show from={asset} what={`the ${symbol} chart`}>{(a) => <Chart a={a} avgUsd={known?.held?.avgUsd ?? null} pick={pick} />}</Show></div>
             <p className="dk-soft">{pick ? "Click the chart to set your price. Gold lines are the suggested buying levels." : "Gold lines are the suggested buying levels."}</p>
             {field === "limit" && !shown && !!asset.data?.dip?.levels.length && (
               <div className="dk-choice">{asset.data.dip.levels.map((l) => <button key={l.priceUsd} type="button" className="dk-option" onClick={() => set({ limit: priceText(l.priceUsd) })}>Use {fmtPrice(l.priceUsd)} <span className="dk-soft">&nbsp;{fmtPct(l.awayPct, true)}</span></button>)}</div>
             )}
-            {info.data && "error" in info.data ? <p className="dk-note">{info.data.error}</p> : known && <After info={known} f={f} price={price} />}
-            {known?.dip && asset.data?.dip?.notes.map((n) => <p key={n} className="dk-warn">{n}</p>)}
+            {info.data && "error" in info.data ? <p className="dk-note">{info.data.error}</p> : known && <Owned info={known} />}
           </>
         )}
       </main>
+      {symbol && (
+        <div className="dk-main dk-later">
+          <div className="dk-split">
+            {asset.data && <div className="dk-stack"><Moment a={asset.data} /><Actions a={asset.data} /></div>}
+            <Headlines from={`news?market=stock&symbol=${encodeURIComponent(symbol)}`} title={`News on ${symbol}`} />
+          </div>
+        </div>
+      )}
       <aside className="dk-aside dk-order" aria-label="Your order">
-        {shown ? <Confirm key={shown.ticket.id} review={shown} lock={lock} onBack={(done) => { setReview(null); if (done) set({ size: "", reason: "" }); }} />
+        {shown ? <Confirm key={shown.ticket.id} review={shown} info={known} lock={lock} onBack={(done) => { setReview(null); if (done) set({ size: "", reason: "" }); }} />
           : s && <Form lock={lock} s={s} f={f} set={set} price={price} onReview={setReview} />}
       </aside>
     </div>

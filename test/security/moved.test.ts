@@ -17,8 +17,8 @@ it("sends every old address to the page that replaced it", () => {
   expect(to("/portfolio/insights")).toBe("/desk?page=radar");
   expect(to("/portfolio/stocks?connect=failed")).toBe("/desk?page=orders&connect=failed");
   expect(to("/portfolio/stocks/buy?symbol=VOO&amount=50.00")).toBe("/desk?page=buy&symbol=VOO&amount=50.00");
-  expect(to("/portfolio/markets/stock/BRK.B?range=1y")).toBe("/desk?a=stock%3ABRK.B&range=1y");
-  expect(to("/portfolio/markets/crypto/%E0")).toBe("/desk?a=crypto%3A%25E0");
+  expect(to("/portfolio/markets/stock/BRK.B?range=1y")).toBe("/desk?page=buy&symbol=BRK.B&range=1y");
+  expect(to("/portfolio/markets/crypto/%E0")).toBe("/desk?page=crypto&a=crypto%3A%25E0");
   expect(to("/portfolio/constructor?page=x&next=https://evil.test")).toBe("/desk");
 });
 

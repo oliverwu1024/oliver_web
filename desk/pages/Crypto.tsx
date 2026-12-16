@@ -6,9 +6,12 @@ import type { DeskCrypto } from "@/lib/desk/types";
 import { chainName, fmtPrice, fmtQty, KIND_LABEL } from "@/lib/portfolio/format";
 import { cryptoTotals } from "@/lib/portfolio/totals";
 import type { Holding, Range } from "@/lib/portfolio/types";
+import { chartSymbol } from "@/lib/market/symbols";
+import { BOT_SYMBOL } from "@/lib/portfolio/types";
 import Line from "../Line";
-import { useSteady } from "../store";
-import { Choice, money, percent, Show, signed, tone, when } from "../ui";
+import { assetHref, go, parseAsset, useQuery, useSteady } from "../store";
+import Coin from "./Coin";
+import { Choice, Go, money, percent, Show, signed, tone, when } from "../ui";
 
 const RANGES: [Range, string][] = [["1d", "Day"], ["1w", "Week"], ["1m", "Month"], ["3m", "Quarter"], ["1y", "Year"]];
 const VIEWS = { asset: (h: Holding) => h.symbol, chain: (h: Holding) => chainName(h.chain), wallet: (h: Holding) => h.walletLabel, type: (h: Holding) => KIND_LABEL[h.kind] ?? h.kind };
@@ -30,6 +33,26 @@ export function groupHoldings(holdings: Holding[], view: View): { name: string; 
   const rows = all.slice(0, MOST);
   if (all.length > MOST) rows.push(["Everything else", all.slice(MOST).reduce((a, [, v]) => a + v, 0)]);
   return rows.map(([name, value]) => ({ name, value, pct: (value / total) * 100 }));
+}
+
+/** The page of a holding's coin. Stablecoins don't have one: their chart is a flat line. */
+export function coinHref(symbol: string): string | null {
+  const s = symbol === BOT_SYMBOL ? null : chartSymbol(symbol);
+  return s && parseAsset(`crypto:${s}`) ? assetHref(`crypto:${s}`) : null;
+}
+
+function Finder() {
+  const [text, setText] = useState("");
+  return (
+    <form className="dk-inline" onSubmit={(e) => {
+      e.preventDefault();
+      const to = coinHref(text.trim());
+      if (to) go(to);
+    }}>
+      <label className="dk-soft" htmlFor="dk-coin-find">Look up a coin</label>
+      <input id="dk-coin-find" value={text} onChange={(e) => setText(e.target.value)} placeholder="Like LINK" autoComplete="off" maxLength={15} />
+    </form>
+  );
 }
 
 function Wallets({ d, range, setRange }: { d: DeskCrypto; range: Range; setRange: (r: Range) => void }) {
@@ -93,7 +116,7 @@ function Wallets({ d, range, setRange }: { d: DeskCrypto; range: Range; setRange
       </div>
       <div className="dk-beside-rest">
         <section>
-          <h2>Every holding</h2>
+          <div className="dk-between"><h2>Every holding</h2><Finder /></div>
           <div className="dk-controls">
             <label className="dk-inline">Wallet<select value={wallet} onChange={(e) => setWallet(e.target.value)}><option value="">All</option>{all((h) => h.walletLabel).map((w) => <option key={w}>{w}</option>)}</select></label>
             <label className="dk-inline">Network<select value={chain} onChange={(e) => setChain(e.target.value)}><option value="">All</option>{all((h) => h.chain).map((c) => <option key={c} value={c}>{chainName(c)}</option>)}</select></label>
@@ -102,7 +125,7 @@ function Wallets({ d, range, setRange }: { d: DeskCrypto; range: Range; setRange
           <div className="dk-scroll"><table className="dk-table dk-numbers">
             <thead><tr>{["Holding", "Place", "Amount", "Price", "Last day", "Value", "Share"].map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
             <tbody>{shown.map((h) => (
-              <tr key={h.id}><th scope="row"><span className="dk-coin"><TokenIcon src={h.iconUrl} symbol={h.symbol} chain={h.chain} /><span><b>{h.symbol}</b><small>{h.name}</small></span></span></th><td>{h.walletLabel}<small>{[h.protocol, chainName(h.chain)].filter(Boolean).join(", ")}</small></td><td>{fmtQty(h.quantity)}</td><td>{h.price == null ? "Unknown" : fmtPrice(h.price, d.currency)}</td><td className={tone(h.change24hPct)}>{percent(h.change24hPct)}</td><td className={h.value < 0 ? "dk-down" : undefined}>{cash(h.value)}</td><td>{h.value > 0 && t.assets > 0 ? `${((h.value / t.assets) * 100).toFixed(1)}%` : ""}</td></tr>
+              <tr key={h.id}><th scope="row"><span className="dk-coin"><TokenIcon src={h.iconUrl} symbol={h.symbol} chain={h.chain} /><span><b>{coinHref(h.symbol) ? <Go to={coinHref(h.symbol)!}>{h.symbol}</Go> : h.symbol}</b><small>{h.name}</small></span></span></th><td>{h.walletLabel}<small>{[h.protocol, chainName(h.chain)].filter(Boolean).join(", ")}</small></td><td>{fmtQty(h.quantity)}</td><td>{h.price == null ? "Unknown" : fmtPrice(h.price, d.currency)}</td><td className={tone(h.change24hPct)}>{percent(h.change24hPct)}</td><td className={h.value < 0 ? "dk-down" : undefined}>{cash(h.value)}</td><td>{h.value > 0 && t.assets > 0 ? `${((h.value / t.assets) * 100).toFixed(1)}%` : ""}</td></tr>
             ))}</tbody>
           </table></div>
           {(hidden > 0 || small) && <button type="button" className="dk-link dk-left" onClick={() => setSmall(!small)}>{small ? "Hide tiny holdings" : `Show ${hidden} more worth under 1 ${d.currency}`}</button>}
@@ -114,6 +137,11 @@ function Wallets({ d, range, setRange }: { d: DeskCrypto; range: Range; setRange
 }
 
 export default function Crypto() {
+  const coin = parseAsset(useQuery().get("a"));
+  return coin?.market === "crypto" ? <Coin key={coin.symbol} symbol={coin.symbol} /> : <All />;
+}
+
+function All() {
   const [range, setRange] = useState<Range>("1m");
   const crypto = useSteady<DeskCrypto>(`crypto?range=${range}`);
   return <div className="dk-body dk-one"><main className="dk-main"><Show from={crypto} what="your wallets">{(d) => <Wallets d={d} range={range} setRange={setRange} />}</Show></main></div>;
