@@ -17,6 +17,7 @@ use desk_server::news::{
 };
 use desk_server::overview;
 use desk_server::pages::{Bank, ideas_from, radar_page};
+use desk_server::records::{Taken, record};
 use desk_server::schedule::{Waiting, coming_up};
 use desk_server::schwab::{Brokerage, parse_accounts};
 use desk_server::text;
@@ -39,7 +40,7 @@ fn list(v: &Value) -> &Vec<Value> {
 
 fn snapshots(v: &Value) -> Vec<Snapshot> {
     let mut all: Vec<Snapshot> = parse(v);
-    all.sort_by(|a, b| a.date.cmp(&b.date));
+    all.sort_by_key(|s| s.t);
     all
 }
 
@@ -135,6 +136,18 @@ fn net_worth() {
                 brokerage,
             });
             same(&format!("{i} {currency}"), &s["want"][currency.to_lowercase()], &json!(got));
+        }
+    }
+}
+
+#[test]
+fn saving_every_six_hours() {
+    let mut saved = Vec::new();
+    for (i, step) in list(&golden()["records"]).iter().enumerate() {
+        let taken = record(&mut saved, parse(&step[0]));
+        assert_eq!(matches!(taken, Taken::Saved { .. }), step[1].is_array(), "{i}");
+        if step[1].is_array() {
+            same(&format!("record {i}"), &step[1], &json!(saved.iter().map(|s| s.t).collect::<Vec<_>>()));
         }
     }
 }

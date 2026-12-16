@@ -7,7 +7,8 @@ import { takeSnapshot } from "@/lib/portfolio/snapshots";
 export const maxDuration = 60;
 
 /**
- * Called once a day by Vercel Cron (see vercel.json), which sends
+ * The worker saves every 6 hours. This is a second chance once a day, in case
+ * it is down, called by Vercel Cron (see vercel.json), which sends
  * `Authorization: Bearer $CRON_SECRET`. Anything else gets a 404.
  * The response never contains amounts.
  */

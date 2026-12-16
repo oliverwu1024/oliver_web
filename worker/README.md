@@ -1,6 +1,6 @@
 # Portfolio worker
 
-A small relay with no dependencies. It runs the brief and alert schedule (`schedule.mjs`) and
+A small relay with no dependencies. It runs the schedule for briefs, alerts and saving net worth (`schedule.mjs`) and
 forwards Telegram messages to the site. All logic and data stay in the Next.js app.
 
 Railway: new service from this repo, root directory `/worker`, with these variables:

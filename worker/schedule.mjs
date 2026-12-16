@@ -13,6 +13,8 @@ export const SCHEDULE = [
   { job: "preview", tz: "Australia/Melbourne", at: "08:30", days: [1] },
   { job: "weekly", tz: "Australia/Melbourne", at: "18:00", days: [0] },
   { job: "backup", tz: "Australia/Melbourne", at: "17:30", days: [0] },
+  // Evenly apart all year, so in UTC: 1 and 7, am and pm, in Melbourne's summer.
+  ...["02:00", "08:00", "14:00", "20:00"].map((at) => ({ job: "snapshot", tz: "UTC", at })),
   { job: "monthly", tz: "Australia/Melbourne", at: "18:00", dayOfMonth: 1 },
 ];
 

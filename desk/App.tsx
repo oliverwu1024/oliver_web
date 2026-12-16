@@ -61,7 +61,7 @@ function Settings({ ccy, setCcy, signOut }: { ccy: string; setCcy: (c: string) =
           const r = await send("snapshot");
           setNote(r.message ?? "");
           if (r.ok) refresh("overview");
-        }}>Save today&apos;s net worth</button>
+        }}>Save net worth now</button>
         <button type="button" className="dk-option" onClick={() => {
           const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
           document.documentElement.setAttribute("data-theme", next);

@@ -1,4 +1,4 @@
-//! The day's net worth, and the backup, weekly or when the owner asks.
+//! Net worth, saved every 6 hours, and the backup, weekly or when the owner asks.
 
 use crate::ai::now_ms;
 use crate::context::iso;
@@ -14,10 +14,14 @@ use std::collections::HashMap;
 
 type Problem = Box<dyn std::error::Error + Send + Sync>;
 
-/// A wallet copied from longer ago than this makes the day incomplete.
+/// A wallet copied from longer ago than this makes the record incomplete.
 const OLD_COPY: i64 = 6 * 3_600_000;
-/// About 13 years.
-const MOST_DAYS: usize = 5_000;
+/// One is kept for each of these: the worker saves every 6 hours, which is how often DeFi is read.
+const SLOT: i64 = 6 * 3_600_000;
+/// After this, one a day is enough. It covers the Quarter view.
+const DETAIL: i64 = 92 * 24 * 3_600_000;
+/// About 12 years.
+const MOST: usize = 5_000;
 
 #[derive(Debug, PartialEq)]
 pub enum Taken {
@@ -25,7 +29,7 @@ pub enum Taken {
     Skipped(&'static str),
 }
 
-/// Today's net worth from what was just read.
+/// Net worth from what was just read.
 pub fn today(p: &Portfolio, cash: &Bank, stocks: &Brokerage, rates: HashMap<String, f64>, now: i64) -> Snapshot {
     let crypto: f64 = p.holdings.iter().map(|h| h.value).sum();
     let in_stocks = stocks.data.as_ref().map(|a| a.total_usd);
@@ -42,17 +46,29 @@ pub fn today(p: &Portfolio, cash: &Bank, stocks: &Brokerage, rates: HashMap<Stri
     }
 }
 
-/// Adds the day, or replaces it. A complete day is never replaced by an incomplete one.
-pub fn record(days: &mut Vec<Snapshot>, new: Snapshot) -> Taken {
-    let partial = new.partial;
-    match days.iter_mut().find(|d| d.date == new.date) {
+/// Adds it, or puts it in place of the one from the same 6 hours. A complete one is never
+/// replaced by an incomplete one. Days that are old keep only their last complete record.
+/// `addSnapshot` in `lib/portfolio/snapshot-shared.ts` does the same.
+pub fn record(saved: &mut Vec<Snapshot>, new: Snapshot) -> Taken {
+    let (now, partial) = (new.t, new.partial);
+    let slot = |s: &Snapshot| s.t.div_euclid(SLOT);
+    match saved.iter_mut().find(|s| slot(s) == slot(&new)) {
         Some(old) if partial && !old.partial => {
-            return Taken::Skipped("Today's complete snapshot kept (sources failing now)");
+            return Taken::Skipped("The complete record from a moment ago was kept (sources failing now)");
         }
         Some(old) => *old = new,
-        None => days.push(new),
+        None => saved.push(new),
     }
-    days.drain(..days.len().saturating_sub(MOST_DAYS));
+    saved.sort_by_key(|s| s.t);
+    let recent = |s: &Snapshot| now - s.t <= DETAIL;
+    let mut daily: HashMap<String, (i64, bool)> = HashMap::new();
+    for s in saved.iter().filter(|s| !recent(s)) {
+        if !s.partial || daily.get(&s.date).is_none_or(|(_, partial)| *partial) {
+            daily.insert(s.date.clone(), (s.t, s.partial));
+        }
+    }
+    saved.retain(|s| recent(s) || daily.get(&s.date).is_some_and(|(t, _)| *t == s.t));
+    saved.drain(..saved.len().saturating_sub(MOST));
     Taken::Saved { partial }
 }
 
@@ -70,7 +86,6 @@ pub async fn take_snapshot(app: &App) -> Result<Taken, Problem> {
     let new = today(&p, &cash, &stocks, rates, now_ms());
     // Unreadable isn't the same as empty: saving over it would lose the whole history.
     let mut days: Vec<Snapshot> = app.store.read("snapshots").await?.unwrap_or_default();
-    days.sort_by(|a, b| a.date.cmp(&b.date));
     let taken = record(&mut days, new);
     if matches!(taken, Taken::Saved { .. }) {
         app.store.write("snapshots", &days).await?;

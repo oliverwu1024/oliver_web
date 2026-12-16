@@ -4,14 +4,13 @@ import { getPortfolio } from ".";
 import { getCash } from "./cash";
 import { getUsdRates } from "./fx";
 import { readEncrypted, writeEncrypted } from "./secure-store";
-import type { Snapshot } from "./snapshot-shared";
+import { addSnapshot, type Snapshot } from "./snapshot-shared";
 import { cryptoTotals } from "./totals";
 
-/** Daily net-worth snapshots, stored encrypted like cash (secure-store.ts). */
+/** Net-worth snapshots, one every 6 hours, stored encrypted like cash (secure-store.ts). */
 
-/** A wallet copied from longer ago than this makes the day incomplete. */
+/** A wallet copied from longer ago than this makes the record incomplete. */
 const OLD_COPY_MS = 6 * 3_600_000;
-const MAX_SNAPSHOTS = 5000; // ~13 years of dailies
 
 export function melbourneDate(d = new Date()) {
   // en-CA formats as YYYY-MM-DD
@@ -20,7 +19,7 @@ export function melbourneDate(d = new Date()) {
 
 export async function loadSnapshots(): Promise<Snapshot[]> {
   const list = await readEncrypted<Snapshot[]>("snapshots");
-  return Array.isArray(list) ? list.sort((a, b) => a.date.localeCompare(b.date)) : [];
+  return Array.isArray(list) ? list.sort((a, b) => a.t - b.t) : [];
 }
 
 export type SnapshotResult =
@@ -51,17 +50,8 @@ export async function takeSnapshot(): Promise<SnapshotResult> {
     rates,
   };
 
-  const list = await loadSnapshots();
-  const i = list.findIndex((s) => s.date === snap.date);
-  if (i >= 0) {
-    // Never replace a complete snapshot with an incomplete one for the same day.
-    if (snap.partial && !list[i].partial) {
-      return { status: "skipped", reason: "Today's complete snapshot kept (sources failing now)" };
-    }
-    list[i] = snap;
-  } else {
-    list.push(snap);
-  }
-  await writeEncrypted("snapshots", list.slice(-MAX_SNAPSHOTS));
+  const list = addSnapshot(await loadSnapshots(), snap);
+  if (!list) return { status: "skipped", reason: "The complete record from a moment ago was kept (sources failing now)" };
+  await writeEncrypted("snapshots", list);
   return { status: "saved", date: snap.date, partial: snap.partial };
 }

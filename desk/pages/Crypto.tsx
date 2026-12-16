@@ -11,9 +11,9 @@ import { BOT_SYMBOL } from "@/lib/portfolio/types";
 import Line from "../Line";
 import { assetHref, go, parseAsset, useQuery, useSteady } from "../store";
 import Coin from "./Coin";
-import { Choice, Go, money, percent, recordedDay, Show, signed, tone } from "../ui";
+import { Choice, Go, money, percent, recorded, Show, signed, tone } from "../ui";
 
-/** Recorded once a day, so there is no Day view. */
+/** Recorded every 6 hours, which is too few for a Day view. */
 const RANGES: [Range, string][] = [["1w", "Week"], ["1m", "Month"], ["3m", "Quarter"], ["1y", "Year"]];
 const VIEWS = { asset: (h: Holding) => h.symbol, chain: (h: Holding) => chainName(h.chain), wallet: (h: Holding) => h.walletLabel, type: (h: Holding) => KIND_LABEL[h.kind] ?? h.kind };
 type View = keyof typeof VIEWS;
@@ -83,15 +83,15 @@ function Wallets({ d, range, setRange }: { d: DeskCrypto; range: Range; setRange
       <div className="dk-beside">
       <div className="dk-beside-first">
       <div>
-        <h1 className="dk-label">{here ? `Crypto on ${recordedDay(here.t)}` : "Crypto"}</h1>
+        <h1 className="dk-label">{here ? `Crypto on ${recorded(here.t)}` : "Crypto"}</h1>
         <div className="dk-figure">{cash(here ? here.v : t.net)}</div>
         <p className="dk-lead"><span className={tone(t.change24h)}>{signed(t.change24h, d.currency)}</span> in the last day{t.change24hPct != null && `, ${percent(t.change24hPct)}`}. {t.assets > 0 ? ((t.deployed / t.assets) * 100).toFixed(0) : 0}% is working in DeFi{t.debt < 0 && `, against ${cash(-t.debt)} of loans`}.</p>
       </div>
       <section aria-label="Value over time">
         <Choice label="Period" value={range} options={RANGES} onPick={(r) => { setRange(r); setAt(null); }} />
-        {d.history.length < 2 ? <p className="dk-soft">The line appears after a second day is saved. One is saved every day.</p> : (
+        {d.history.length < 2 ? <p className="dk-soft">The line appears after the second record. One is saved every 6 hours.</p> : (
           <Line points={d.history} base={d.history[0].v} currency={d.currency} onPoint={setAt} label="What all your crypto was worth over time">
-            <div className="dk-ends dk-soft"><span>{recordedDay(d.history[0].t)}</span>{change != null && <span className={tone(change)}>{signed(change, d.currency)}</span>}<span>Now</span></div>
+            <div className="dk-ends dk-soft"><span>{recorded(d.history[0].t)}</span>{change != null && <span className={tone(change)}>{signed(change, d.currency)}</span>}<span>Now</span></div>
             <p className="dk-soft dk-small">Wallets, DeFi and the bot, less loans. Includes money you moved in or out.</p>
           </Line>
         )}

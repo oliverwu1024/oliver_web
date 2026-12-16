@@ -97,7 +97,7 @@ export default async function OverviewPage() {
   const prevSnap = [...history].reverse().find((p) => p.date < today);
   const prevLabel = prevSnap?.date === yesterday ? "yesterday" : prevSnap?.date;
   // The day Schwab is first connected isn't a gain: compare without stocks.
-  const prevHadStocks = snapshots.find((s) => s.date === prevSnap?.date)?.stocks != null;
+  const prevHadStocks = snapshots.find((s) => s.t === prevSnap?.t)?.stocks != null;
   const vsSnap = prevSnap ? netWorth - (prevHadStocks ? 0 : (stocksValue ?? 0)) - prevSnap.total : null;
   const vsSnapPct = prevSnap && prevSnap.total !== 0 ? (vsSnap! / Math.abs(prevSnap.total)) * 100 : null;
 
