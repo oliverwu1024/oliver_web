@@ -245,7 +245,7 @@ export default function Buy() {
   const field = f.type === "STOP" ? "stop" : f.type === "MARKET" ? null : "limit";
   const shown = review && (locked || review.ticket.draft.symbol === symbol) ? review : null;
   const pick = field && !shown ? { price: Number(f[field]) || null, label: "Your price", onPick: (p: number) => set({ [field]: priceText(p) }) } : undefined;
-  const names = [...new Set([...(s ? buttons(s.positions, s.buying.watching, s.order, (x) => !!parseSymbol(x)) : []), ...(symbol ? [symbol] : [])])];
+  const names = [...new Set([...(s ? buttons(s.positions, s.order, (x) => !!parseSymbol(x)) : []), ...(symbol ? [symbol] : [])])];
 
   return (
     <div className="dk-body dk-two">

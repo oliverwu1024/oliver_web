@@ -45,12 +45,8 @@ export function arrange<R extends Row>(rows: R[], order: StockOrder): { companie
   return { companies, etfs: part(order.etfs, order.companies, true).filter((r) => !companies.includes(r)) };
 }
 
-/** The quick buttons on the buy page: ETFs, then companies, then anything else owned or watched. */
-export function buttons(rows: (Row & { chartable: boolean })[], watching: string[], order: StockOrder, canBuy: (s: string) => boolean): string[] {
+/** The quick buttons on the buy page: what is owned, as the Stocks page lists it, with ETFs first. */
+export function buttons(rows: (Row & { chartable: boolean })[], order: StockOrder, canBuy: (s: string) => boolean): string[] {
   const { companies, etfs } = arrange(rows, order);
-  const symbols = (list: string[], held: typeof rows) => {
-    const named = list.map((s) => held.find((r) => place([s], r) === 0)).map((r, i) => (r ? (r.chartable ? r.symbol : "") : list[i]));
-    return [...named, ...held.filter((r) => r.chartable).map((r) => r.symbol)];
-  };
-  return [...new Set([...symbols(order.etfs, etfs), ...symbols(order.companies, companies), ...watching])].filter(canBuy);
+  return [...etfs, ...companies].filter((r) => r.chartable && canBuy(r.symbol)).map((r) => r.symbol);
 }

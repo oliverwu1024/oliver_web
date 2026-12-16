@@ -19,6 +19,10 @@ it("lists each part in the owner's order, then the rest by value, losing nothing
   expect(names(arrange(rows, { companies: ["FFF"], etfs: ["AAA"] }))).toEqual([["FFF", "CCC", "BBB", "P1"], ["AAA", "GGG"]]);
 });
 
-it("puts ETFs first on the buy page, and only what can be bought", () => {
-  expect(buttons(rows, ["WWW", "AAA"], order, (s) => /^[A-Z]{1,5}$/.test(s))).toEqual(["GGG", "ZZZ", "FFF", "BBB", "AAA", "CCC", "WWW"]);
+it("puts ETFs first on the buy page, and only what is owned and can be bought", () => {
+  const can = (s: string) => /^[A-Z]{1,5}$/.test(s);
+  expect(buttons(rows, order, can)).toEqual(["GGG", "FFF", "BBB", "AAA", "CCC"]);
+  // Selling one takes its button away, though it is still on the list.
+  expect(buttons(rows.filter((r) => r.symbol !== "GGG"), order, can)).toEqual(["FFF", "BBB", "AAA", "CCC"]);
+  expect(buttons([], order, can)).toEqual([]);
 });

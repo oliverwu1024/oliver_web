@@ -2,6 +2,7 @@ import { CASH_KEY, drift } from "@/lib/analysis/allocation";
 import type { InsightsData } from "@/lib/analysis/load";
 import { FLAG_TEXT, LABEL_TEXT } from "@/lib/analysis/radar";
 import { buyCostUsd, costBasis, sinceBuyPct, assetId, type Buy } from "@/lib/journal/journal";
+import { coinOf } from "@/lib/market/symbols";
 import { isEtf } from "@/lib/news/weights";
 import type { BotSnapshot } from "@/lib/hyperliquid/load";
 import type { Snapshot } from "@/lib/portfolio/snapshot-shared";
@@ -43,6 +44,8 @@ export interface AiContext {
   };
   allocation: { asset: string; valueUsd: number; weightPct: number; targetPct: number | null; driftPts: number | null }[];
   stockPositions: { symbol: string; name: string; type: "ETF" | "company"; pctOfEtfs: number | null; changeTodayPct: number | null; shares: number; avgCostUsd: number | null; valueUsd: number; pnlPct: number | null }[];
+  /** One entry for each coin, whatever network it is on. */
+  stablecoins: { asset: string; valueUsd: number; priceUsd: number | null }[];
   /** An automated strategy on Hyperliquid; null when there is none or it is unused. */
   tradingBot: { accountUsd: number; pnl24hUsd: number; pnl7dUsd: number; pnl30dUsd: number; return30dPct: number | null; openPositions: string[] } | null;
   defiLoans: { protocol: string; debtUsd: number; collateralUsd: number; loanToCollateralPct: number | null }[];
@@ -127,6 +130,10 @@ export function shapeContext(
       valueUsd: r(p.valueUsd, 0)!,
       pnlPct: p.avgUsd && p.qty > 0 ? r((p.valueUsd / (p.avgUsd * p.qty) - 1) * 100, 1) : null,
     })),
+    stablecoins: [...new Set(d.stables.map((s) => coinOf(s.symbol)))].map((asset) => {
+      const same = d.stables.filter((s) => coinOf(s.symbol) === asset);
+      return { asset, valueUsd: r(same.reduce((a, s) => a + s.valueUsd, 0), 0)!, priceUsd: r(same.find((s) => s.price != null)?.price, 4) };
+    }),
     tradingBot: bot && bot.accountUsd > 0 ? {
       accountUsd: r(bot.accountUsd, 0)!,
       pnl24hUsd: r(bot.performance.day.pnlUsd, 0)!,
@@ -194,6 +201,7 @@ export function shapeContext(
         ? "Stock positions come from the Schwab account. Its cash is counted in cash and stablecoins."
         : "Stock holdings are not connected, so the portfolio is crypto + cash. Stocks in the radar are on the watchlist.",
       ...(bot && bot.accountUsd > 0 ? ["The trading bot (BOT in the allocation) runs its own strategy with leverage. Report how it is doing and any real danger; don't suggest trades for it or apply the long-only rules to it."] : []),
+      ...(d.stables.length ? ["Stablecoins are holdings too. Give them a line in the crypto part only when one has slipped from its dollar or there is real news about it, its issuer or stablecoin rules."] : []),
       "The journal holds only the buys the investor logged, so it may not cover everything they own.",
       ...d.radarErrors.map((e) => `No radar for ${e.key}: ${e.message}`),
     ],
