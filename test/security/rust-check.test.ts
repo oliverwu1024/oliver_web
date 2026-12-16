@@ -52,7 +52,8 @@ it("passes on wallet and price settings only, and no other key", async () => {
   vi.stubEnv("EVM_WALLETS", " Main:0xabc ");
   await shareSettings();
   expect(docs.get("server-settings")).toEqual({ EVM_WALLETS: "Main:0xabc" });
-  expect(SHARED.join()).not.toMatch(/SCHWAB|TOKEN|ANTHROPIC|AUTH|ENCRYPTION|JOBS|DESK/);
+  // The one AUTH setting that is public: it is in the address of GitHub's own sign-in page.
+  expect(SHARED.filter((n) => n !== "AUTH_GITHUB_ID").join()).not.toMatch(/SECRET|SCHWAB|TOKEN|ANTHROPIC|AUTH|ENCRYPTION|JOBS|DESK/);
 });
 
 it("one stuck question doesn't hold up the others", async () => {

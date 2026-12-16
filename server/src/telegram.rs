@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::sync::LazyLock;
 use std::time::Duration;
 
-const SITE: &str = "https://oliverwu1024.dev";
+pub const SITE: &str = "https://oliverwu1024.dev";
 /// Telegram allows 4096. The formatting added later needs some of that.
 const MOST: usize = 3_500;
 

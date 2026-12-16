@@ -23,6 +23,7 @@ pub mod indicators;
 pub mod insights;
 pub mod jobs;
 pub mod journal;
+pub mod login;
 pub mod market;
 pub mod names;
 pub mod net;

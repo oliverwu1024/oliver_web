@@ -1,5 +1,7 @@
 import "server-only";
+import { cookies } from "next/headers";
 import { auth } from "@/auth";
+import { SESSION_COOKIE, sessionIsOwners } from "@/lib/desk/session";
 
 /**
  * Data-access gate. Call this before reading or rendering any portfolio data.
@@ -17,6 +19,7 @@ export async function isOwner(): Promise<boolean> {
   }
   const allowed = process.env.ALLOWED_GITHUB_ID;
   if (!allowed) return false;
+  if (await sessionIsOwners((await cookies()).get(SESSION_COOKIE)?.value)) return true;
   const session = await auth();
   return session?.user?.githubId === allowed;
 }

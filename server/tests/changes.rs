@@ -31,6 +31,9 @@ fn app(name: &str) -> (App, PathBuf) {
         wallets: Default::default(),
         telegram_token: None,
         telegram_host: None,
+        github_secret: None,
+        github_host: None,
+        signing_in: Default::default(),
         told: Default::default(),
         secret: "x".into(),
     };
@@ -153,7 +156,8 @@ async fn talking_to_the_bot() {
     app.claude = Some(pretend);
     app.telegram_token = Some("t".into());
     app.telegram_host = Some(serve(Router::new().fallback(post(telegram)).with_state(sent.clone())).await);
-    *app.told.write().expect("lock") = Told { telegram_owner: Some("42".into()), budget_usd: Some(0.05) };
+    *app.told.write().expect("lock") =
+        Told { telegram_owner: Some("42".into()), budget_usd: Some(0.05), ..Default::default() };
     app.store
         .write("briefs", &json!([{ "kind": "asia", "createdAt": "x", "title": "T", "body": "B", "telegram": "short" }]))
         .await

@@ -4,6 +4,7 @@ use crate::ai::Claude;
 use crate::asset::{AssetError, Query, asset};
 use crate::candles::{Market, Prices, clean_symbol};
 use crate::holdings;
+use crate::login::{self, Finish, Finished, GitHub};
 use crate::net::Net;
 use crate::store::Store;
 use crate::telegram::Telegram;
@@ -34,7 +35,13 @@ pub struct App {
     pub telegram_host: Option<String>,
     /// Filled by `load_settings`.
     pub told: RwLock<Told>,
-    /// What a caller must present. Signing in with GitHub moves here in a later step.
+    /// None until GitHub's client secret is set here.
+    pub github_secret: Option<String>,
+    /// A pretend GitHub, for trying things out.
+    pub github_host: Option<String>,
+    /// Held while the list of sessions changes.
+    pub signing_in: tokio::sync::Mutex<()>,
+    /// What the website must present.
     pub secret: String,
 }
 
@@ -58,6 +65,17 @@ impl App {
         Some(telegram)
     }
 
+    /// None until the client secret, the client id and the owner's number are all known.
+    fn github(&self) -> Option<GitHub> {
+        let told = self.told.read().unwrap_or_else(PoisonError::into_inner);
+        Some(GitHub {
+            client: told.github_client.clone()?,
+            secret: self.github_secret.clone()?,
+            owner: told.github_owner.clone()?,
+            test_host: self.github_host.clone(),
+        })
+    }
+
     /// The most Claude may cost in a month.
     pub fn budget_usd(&self) -> f64 {
         let told = self.told.read().unwrap_or_else(PoisonError::into_inner).budget_usd;
@@ -76,6 +94,8 @@ impl App {
         *self.told.write().unwrap_or_else(PoisonError::into_inner) = Told {
             telegram_owner: get("ALLOWED_TELEGRAM_USER_ID"),
             budget_usd: get("AI_MONTHLY_BUDGET_USD").and_then(|v| v.parse().ok()),
+            github_client: get("AUTH_GITHUB_ID"),
+            github_owner: get("ALLOWED_GITHUB_ID"),
         };
         self.prices.set_twelve_data_key(get("TWELVEDATA_API_KEY"));
         *self.wallets.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(holdings::Settings::read(get));
@@ -88,6 +108,9 @@ pub struct Told {
     /// The only Telegram account it writes to.
     pub telegram_owner: Option<String>,
     pub budget_usd: Option<f64>,
+    pub github_client: Option<String>,
+    /// The only GitHub account that may sign in.
+    pub github_owner: Option<String>,
 }
 
 type Shared = Arc<App>;
@@ -296,6 +319,59 @@ async fn telegram(State(app): State<Shared>, Json(update): Json<serde_json::Valu
     }
 }
 
+/// Everything signing in needs, or None, and then the website signs people in itself.
+async fn ready_to_sign_in(app: &App) -> Option<GitHub> {
+    if app.github().is_none() {
+        app.load_settings().await; // the website may have shared the ids just now
+    }
+    let saves = app.store.writable() || app.store.check_writable().await;
+    let github = app.github().filter(|_| saves);
+    if github.is_none() {
+        eprintln!("[login] not ready: it needs AUTH_GITHUB_SECRET, the website's settings and a token that can save");
+    }
+    github
+}
+
+fn login_problem(e: changes::Problem) -> Response {
+    eprintln!("[login] {e}");
+    (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "status": "error" }))).into_response()
+}
+
+async fn login_start(State(app): State<Shared>) -> Response {
+    let Some(github) = ready_to_sign_in(&app).await else { return not_ready() };
+    login::start(&app, &github).map_or_else(login_problem, |s| Json(s).into_response())
+}
+
+async fn login_finish(State(app): State<Shared>, Json(x): Json<Finish>) -> Response {
+    let Some(github) = ready_to_sign_in(&app).await else { return not_ready() };
+    match login::finish(&app, &github, &x).await {
+        Ok(Finished::In(session)) => {
+            println!("[login] the owner signed in");
+            Json(json!({ "session": session, "seconds": login::SESSION_SECONDS })).into_response()
+        }
+        Ok(Finished::Refused(why)) => {
+            println!("[login] refused: {why}");
+            Json(json!({ "refused": why })).into_response()
+        }
+        Err(e) => login_problem(e),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct Leaving {
+    session: String,
+}
+
+async fn login_end(State(app): State<Shared>, Json(x): Json<Leaving>) -> Response {
+    match login::end(&app, &x.session).await {
+        Ok(()) => {
+            println!("[login] signed out");
+            Json(json!({ "status": "ok" })).into_response()
+        }
+        Err(e) => login_problem(e),
+    }
+}
+
 /// Replies with a status only, never with portfolio data.
 async fn job(State(app): State<Shared>, Path(name): Path<String>) -> Response {
     let reply = |code: StatusCode, body: serde_json::Value| (code, Json(body)).into_response();
@@ -361,6 +437,9 @@ pub fn router(app: App) -> Router {
         .route("/api/desk/act/{name}", axum::routing::post(act))
         .route("/api/telegram/handle", axum::routing::post(telegram))
         .route("/api/jobs/{name}", axum::routing::post(job))
+        .route("/api/login/start", axum::routing::post(login_start))
+        .route("/api/login/finish", axum::routing::post(login_finish))
+        .route("/api/login/end", axum::routing::post(login_end))
         .fallback(|| async { not_found() })
         .layer(from_fn_with_state(app.clone(), owner_only))
         .route("/health", get(|| async { "ok" }))

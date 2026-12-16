@@ -55,6 +55,16 @@ impl Store {
         serde_json::from_str(&plain).map(Some).map_err(|_| StoreError::Shape)
     }
 
+    /// Locks something for the browser to hold on to, which only `unlock` can read.
+    pub fn lock<T: Serialize>(&self, value: &T) -> Result<String, StoreError> {
+        let plain = serde_json::to_string(value).map_err(|_| StoreError::Shape)?;
+        Ok(self.key.seal(&plain)?)
+    }
+
+    pub fn unlock<T: DeserializeOwned>(&self, sealed: &str) -> Result<T, StoreError> {
+        serde_json::from_str(&self.key.open(sealed)?).map_err(|_| StoreError::Shape)
+    }
+
     /// Finds out whether saving works, by saving something harmless that disappears again.
     pub async fn check_writable(&self) -> bool {
         let works = match &self.place {
