@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CURRENCIES } from "@/lib/portfolio/cash-shared";
 import Alerts from "./pages/Alerts";
 import Bot from "./pages/Bot";
@@ -17,12 +17,12 @@ import Radar from "./pages/Radar";
 import { assetHref, go, href, refresh, send, useQuery } from "./store";
 import { Go } from "./ui";
 
-/** In menu order. Phones show the ones with a tab at the bottom and the rest under More. */
+/** In menu order. Phones list them behind the menu button. */
 const PAGES = [
-  { name: "Overview", tab: true, show: Overview },
-  { name: "Buy", page: "buy", tab: true, show: Buy },
-  { name: "Radar", page: "radar", tab: true, show: Radar },
-  { name: "Briefs", page: "briefs", tab: true, show: Briefs },
+  { name: "Overview", show: Overview },
+  { name: "Buy", page: "buy", show: Buy },
+  { name: "Radar", page: "radar", show: Radar },
+  { name: "Briefs", page: "briefs", show: Briefs },
   { name: "Stocks", page: "orders", show: Orders }, // the address stays: Telegram messages link to it
   { name: "Crypto", page: "crypto", show: Crypto },
   { name: "Cash", page: "cash", show: Cash },
@@ -31,7 +31,7 @@ const PAGES = [
   { name: "News", page: "news", show: News },
   { name: "Journal", page: "journal", show: Journal },
   { name: "Alerts", page: "alerts", show: Alerts },
-] as { name: string; page?: string; tab?: boolean; show: () => ReactNode }[];
+] as { name: string; page?: string; show: () => ReactNode }[];
 
 function setCurrency(v: string) {
   const secure = location.protocol === "https:" ? "; secure" : "";
@@ -75,7 +75,7 @@ function Settings({ ccy, setCcy, signOut }: { ccy: string; setCcy: (c: string) =
 }
 
 export default function App({ currency, signOut }: { currency: string; signOut: () => Promise<void> }) {
-  const [ccy, setCcy] = useState(currency); // here, so it outlives the menu and the More page
+  const [ccy, setCcy] = useState(currency); // here, so it outlives the menu
   const q = useQuery();
   const page = q.get("page") ?? undefined;
   // Assets used to open inside the overview. Old bookmarks go to where they live now.
@@ -83,29 +83,48 @@ export default function App({ currency, signOut }: { currency: string; signOut: 
   useEffect(() => {
     if (old) go(assetHref(old), true);
   }, [old]);
+  const top = useRef<HTMLElement>(null);
+  // Open menus close after picking a page, tapping elsewhere or pressing Escape.
+  useEffect(() => {
+    const open = () => [...(top.current?.querySelectorAll<HTMLDetailsElement>("details[open]") ?? [])];
+    const click = (e: MouseEvent) => {
+      const at = e.target as Element;
+      for (const d of open()) if (!d.contains(at) || at.closest("a")) d.open = false;
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      for (const d of open()) {
+        d.open = false;
+        d.querySelector("summary")?.focus();
+      }
+    };
+    document.addEventListener("click", click);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("click", click);
+      document.removeEventListener("keydown", key);
+    };
+  }, []);
   const link = (p: (typeof PAGES)[number]) => <Go key={p.name} to={href({ page: p.page })} current={p.page === page}>{p.name}</Go>;
-  const { show: Page } = PAGES.find((p) => p.page === page) ?? PAGES[0];
+  const { name, show: Page } = PAGES.find((p) => p.page === page) ?? PAGES[0];
   return (
     <div className="desk" data-desk>
-      <header className="dk-top">
-        <nav aria-label="Portfolio">{PAGES.map(link)}</nav>
+      <header className="dk-top" ref={top}>
+        {/* Phones: the pages are behind this button. Wider screens list them in a row. */}
+        <details className="dk-menu dk-phone">
+          <summary aria-label="Menu">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M3 6h18M3 12h18M3 18h18" /></svg>
+          </summary>
+          <nav aria-label="Portfolio" className="dk-menu-body">{PAGES.map(link)}</nav>
+        </details>
+        <span className="dk-here dk-phone">{name}</span>
+        <nav aria-label="Portfolio" className="dk-pages">{PAGES.map(link)}</nav>
         <details className="dk-menu">
           <summary>Settings</summary>
           <div className="dk-menu-body"><Settings ccy={ccy} setCcy={setCcy} signOut={signOut} /></div>
         </details>
       </header>
-      {page === "more" ? (
-        <main className="dk-main">
-          <h1 className="dk-label">More</h1>
-          <nav aria-label="More pages" className="dk-links">{PAGES.filter((p) => !p.tab).map(link)}</nav>
-          <Settings ccy={ccy} setCcy={setCcy} signOut={signOut} />
-        </main>
-      ) : <Page />}
-      {/* Phones: the main pages sit under the thumb. */}
-      <nav aria-label="Portfolio" className="dk-tabs">
-        {PAGES.filter((p) => p.tab).map(link)}
-        <Go to={href({ page: "more" })} current={page === "more" || PAGES.some((p) => p.page && p.page === page && !p.tab)}>More</Go>
-      </nav>
+      <Page />
     </div>
   );
 }
