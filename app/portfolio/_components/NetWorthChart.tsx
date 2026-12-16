@@ -93,11 +93,11 @@ export default function NetWorthChart({
             {data.length >= 2 ? (
               <>
                 <Delta abs={change} pct={changePct} currency={currency} />
-                <span className="text-muted"> over {data.length} days</span>
+                <span className="text-muted"> over {data.length} records</span>
               </>
             ) : (
               <span className="text-muted">
-                {points.length} snapshot{points.length === 1 ? "" : "s"} so far · one is saved daily
+                {points.length} snapshot{points.length === 1 ? "" : "s"} so far · one is saved every 6 hours
               </span>
             )}
           </div>
@@ -134,8 +134,8 @@ export default function NetWorthChart({
 
       {data.length < 2 ? (
         <p className="h-56 flex items-center justify-center text-center text-sm text-muted px-6">
-          The chart appears once there are at least two daily snapshots. A new one is saved automatically
-          every morning — or save today&apos;s now.
+          The chart appears once there are at least two snapshots. A new one is saved automatically
+          every 6 hours — or save one now.
         </p>
       ) : (
         <div className="h-64 sm:h-80">

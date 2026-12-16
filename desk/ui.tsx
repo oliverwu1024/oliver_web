@@ -46,8 +46,8 @@ export const when = speaker();
 export const whenInNewYork = speaker(ORDER_TZ);
 const date: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: "numeric" };
 export const day = (t: number) => clock(undefined, date).format(t);
-/** Net worth is recorded once for each day in Melbourne, so those days keep their name everywhere. */
-export const recordedDay = (t: number) => clock("Australia/Melbourne", date).format(t);
+/** When net worth was recorded. After about three months only one a day is kept, so then the day says enough, in Melbourne where it is counted. */
+export const recorded = (t: number, now = Date.now()) => (now - t > 90 * 864e5 ? clock("Australia/Melbourne", date).format(t) : when(t, now));
 
 export function ago(t: number, now = Date.now()) {
   const m = Math.round((now - t) / 60_000);

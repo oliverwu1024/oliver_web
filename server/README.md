@@ -34,7 +34,7 @@ Upstash token and `TELEGRAM_BOT_TOKEN`. The owner's Telegram id comes from the s
 | 2d | Everything that combines them: overview, radar, ideas, news | Done, matches the site side by side |
 | 3a | Saving, the hourly alerts and the trading bot warnings | Running here |
 | 3b | Briefs | Running here |
-| 3c | Telegram questions, changes made on the pages, the daily snapshot and the backup | Running here |
+| 3c | Telegram questions, changes made on the pages, the net worth snapshot and the backup | Running here |
 | 4a | The desk's pages read from here (`pages`), and the site loads them itself if Rust can't | Running here |
 | 4b | Sign-in with GitHub and the list of sessions (`login`). The site checks visitors against that list, and signs people in itself if Rust can't | Running here |
 | 5a | The Schwab sign-in, the Stocks page and `/orders` (`stocks`) | Built, switched off |

@@ -86,7 +86,7 @@ export default async function InsightsPage() {
         >
           <span className={d.debtUsd < 0 ? "text-loss" : ""}>{fmtMoney(d.debtUsd * perUsd, currency)}</span>
         </Tile>
-        <Tile label="Net worth vs record" sub={<span className="text-muted">From daily snapshots, incl. deposits</span>}>
+        <Tile label="Net worth vs record" sub={<span className="text-muted">From saved snapshots, incl. deposits</span>}>
           <span className={(d.netWorthVsPeakPct ?? 0) < 0 ? "text-loss" : ""}>{pct(d.netWorthVsPeakPct, true)}</span>
         </Tile>
         <Tile label="Top 3 assets" sub={<span className="text-muted">Share of the portfolio</span>}>

@@ -33,7 +33,7 @@ fn counts(value: f64, stock: bool) -> bool {
 /// Always scored, however little of them is held.
 const CORE: [&str; 5] = ["BTC", "ETH", "SOL", "AVAX", "HYPE"];
 
-/// One day's saved net worth, in US dollars.
+/// Net worth as it was saved, every 6 hours, in US dollars.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
     /// In Melbourne, like 2026-12-16.
@@ -53,7 +53,7 @@ pub struct Snapshot {
 
 pub async fn snapshots(app: &App) -> Vec<Snapshot> {
     let mut all: Vec<Snapshot> = app.store.read("snapshots").await.ok().flatten().unwrap_or_default();
-    all.sort_by(|a, b| a.date.cmp(&b.date));
+    all.sort_by_key(|s| s.t);
     all
 }
 

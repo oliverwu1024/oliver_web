@@ -260,14 +260,14 @@ fn rate_then(s: &Snapshot, currency: &str, now: f64) -> f64 {
 }
 
 /// What all crypto was worth: wallets, DeFi and the trading bot, less loans.
-/// It comes from the daily records, because the wallet source's own history leaves
+/// It comes from our own records, because the wallet source's own history leaves
 /// DeFi out, so taking money out of DeFi looked like a gain. The last point is now.
 pub fn crypto_history(p: &Portfolio, days: &[Snapshot], currency: &str, per_usd: f64) -> Vec<Point> {
     if p.demo {
         return p.history.iter().map(|h| Point { t: h.t, v: h.v * per_usd }).collect();
     }
     let first = p.updated_at - p.range.days() * 86_400_000;
-    // Days with a missing source would look like a crash, so they're left out.
+    // Records with a missing source would look like a crash, so they're left out.
     let whole = days.iter().filter(|s| !s.partial && s.t >= first && s.t < p.updated_at);
     let mut line: Vec<Point> =
         whole.map(|s| Point { t: s.t as f64, v: s.crypto * rate_then(s, currency, per_usd) }).collect();

@@ -131,7 +131,7 @@ export function buildOverview(x: OverviewInput): DeskOverview {
   });
   const prev = [...history].reverse().find((p) => p.date < x.today);
   // The day Schwab is first connected isn't a gain, so compare without stocks.
-  const prevHadStocks = prev && x.snapshots.find((s) => s.date === prev.date)?.stocks != null;
+  const prevHadStocks = prev && x.snapshots.find((s) => s.t === prev.t)?.stocks != null;
   const change = prev ? (netUsd - (prevHadStocks ? 0 : stocksUsd)) * perUsd - prev.total : 0;
 
   const notices: string[] = [];

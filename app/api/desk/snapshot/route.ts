@@ -4,7 +4,7 @@ import { takeSnapshot } from "@/lib/portfolio/snapshots";
 
 export const maxDuration = 60;
 
-/** Save (or update) today's point on the net worth chart. */
+/** Save a point now, or update the one from the last few hours, on the net worth chart. */
 export const POST = (req: Request) =>
   respondToPost(req, async () => {
     const done = await changeInRust("snapshot", null);

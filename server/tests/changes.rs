@@ -205,7 +205,7 @@ async fn talking_to_the_bot() {
 }
 
 #[test]
-fn a_complete_day_is_never_replaced_by_an_incomplete_one() {
+fn a_complete_record_is_never_replaced_by_an_incomplete_one() {
     use desk_server::holdings::{Range, demo};
     use desk_server::pages::Bank;
     use desk_server::schwab::{Brokerage, Status};

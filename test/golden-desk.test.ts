@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
 import type { Candle } from "@/lib/market/types";
 import type { CashSummary } from "@/lib/portfolio/cash";
-import type { Snapshot } from "@/lib/portfolio/snapshot-shared";
+import { addSnapshot, type Snapshot } from "@/lib/portfolio/snapshot-shared";
 import type { Holding, Portfolio } from "@/lib/portfolio/types";
 import type { BrokerageState } from "@/lib/schwab/brokerage";
 
@@ -110,7 +110,7 @@ const SCENARIOS: Scenario[] = [
     ]),
     cash: bank([["Bank", "Saver", "AUD", 750, 480], ["Other", "", "TWD", 9000, 280]]),
     targets: { ETH: 40, VOO: 30.004, NVDA: 20, CASH: 10 },
-    snapshots: [snap("2026-12-14", 7000), snap("2026-12-01", 9000), snap("2026-12-10", 99_000, { partial: true }), snap("2026-12-15", 7100)],
+    snapshots: [snap("2026-12-14", 7000), snap("2026-12-14", 6900, { t: Date.parse("2026-12-14T02:00:00Z"), stocks: null }), snap("2026-12-01", 9000), snap("2026-12-10", 99_000, { partial: true }), snap("2026-12-15", 7100)],
     watchlist: [{ market: "stock", symbol: "VOO", addedAt: 1 }, { market: "stock", symbol: "NVDA", addedAt: 1 }, { market: "stock", symbol: "SOL", addedAt: 1 }, { market: "crypto", symbol: "LINK", addedAt: 1 }],
     brokerage: schwab(0),
     prices: { "crypto:ETH": "falling", "crypto:BTC": "crash", "crypto:SOL": "sideways", "crypto:COIN": "young", "crypto:HYPE": "newborn", "crypto:LINK": "hardly", "crypto:AVAX": "flat", "stock:VOO": "rising", "stock:COIN": "sideways", "stock:NVDA": "falling", "stock:SOL": "tiny", "stock:BRK.B": "rising" },
@@ -213,6 +213,20 @@ const MIXES = [
 const MONEY = [0, 0.5, 0.125, 0.005, 1, 1.005, 2.675, 999.995, 1234.5, 1234567.891, 60_000, 12, 1.115, 8.345, -5.5, -0.001];
 const PRICES = [...MONEY.filter((v) => v >= 0), 0.99999, 0.0031, 0.000012345, 0.123456, 0.12345, 0.9, 0.00010005];
 
+/** Two weeks of saving four times a day, some of it failing, and then a save much later. */
+function savings() {
+  let list: Snapshot[] = [];
+  const start = Date.parse("2026-08-31T20:00:00Z");
+  const at = (t: number, partial: boolean) => snap(new Date(t + 10 * HOUR).toISOString().slice(0, 10), 1000, { t, partial });
+  const all = Array.from({ length: 56 }, (_, i) => at(start + i * 6 * HOUR, i % 5 === 0 || (i > 20 && i < 26)));
+  const last = start + 55 * 6 * HOUR;
+  return [...all, at(last + HOUR, true), at(last + 2 * HOUR, false), at(last + 99 * 24 * HOUR, false), at(last + 90 * 24 * HOUR, false)].map((s) => {
+    const next = addSnapshot(list, s);
+    if (next) list = next;
+    return [s, next && next.map((x) => x.t)];
+  });
+}
+
 async function record() {
   const scenarios = [];
   for (const s of SCENARIOS) {
@@ -265,6 +279,7 @@ async function record() {
       news: [newsLines(fairShare(news, 10), false), newsLines(news.slice(0, 3).map((n) => ({ ...n, title: "[x] y", url: "https://x.test/(a)" })), true), newsLines([], true)],
       technicals: (["1h", "1d", "1w"] as const).flatMap((i) => Object.entries(golden.candles).map(([k, c]) => [k, i, technicals(c, i)])),
     },
+    records: savings(),
     orders: ORDERS.map((draft) => ({ draft })),
     accounts: ACCOUNTS.map((body) => ({ body, parsed: parsed(body) })),
     news: { feeds: FEEDS, followed: FOLLOWED, merged: news, page: buildNews(news, FOLLOWED), shared: fairShare(news, 12) },

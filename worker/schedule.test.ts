@@ -29,7 +29,7 @@ describe("worker schedule", () => {
   it("runs each job the expected number of times over a full year", () => {
     const n: Record<string, number> = {};
     for (let t = Date.UTC(2026, 0, 1); t < Date.UTC(2027, 0, 1); t += 300_000) for (const j of dueJobs(new Date(t))) n[j] = (n[j] ?? 0) + 1;
-    expect(n).toEqual({ alerts: 8760, "us-close": 261, "us-pre": 261, asia: 261, weekend: 104, weekly: 52, preview: 52, backup: 52, monthly: 12 });
+    expect(n).toEqual({ alerts: 8760, "us-close": 261, "us-pre": 261, asia: 261, weekend: 104, weekly: 52, preview: 52, backup: 52, monthly: 12, snapshot: 4 * 365 });
   }, 30_000);
 
   it("checks scheduled orders through US trading hours only, in both seasons", () => {
@@ -41,6 +41,6 @@ describe("worker schedule", () => {
 
   it("only names jobs the site accepts", async () => {
     const { isBriefKind } = await import("@/lib/ai/briefs-shared");
-    expect(SCHEDULE.every((s) => s.job === "backup" || isBriefKind(s.job))).toBe(true);
+    expect(SCHEDULE.every((s) => ["backup", "snapshot"].includes(s.job) || isBriefKind(s.job))).toBe(true);
   });
 });
