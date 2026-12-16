@@ -104,24 +104,36 @@ pub struct Journal {
     today: String,
 }
 
-pub async fn journal(app: &App, currency: &str) -> Result<Journal, StoreError> {
-    let (Display { currency, per_usd }, buys) = tokio::join!(display(&app.net, currency), list(app, "journal"));
-    let buys = buys?;
-    let parsed: Vec<Buy> =
-        buys.iter().map(|b| Buy::deserialize(b).map_err(|_| StoreError::Shape)).collect::<Result<_, _>>()?;
+/// The latest price of everything in the journal.
+async fn latest_prices(app: &App, buys: &[Buy]) -> HashMap<String, f64> {
     let mut assets: Vec<(Market, String)> = Vec::new();
-    for b in &parsed {
+    for b in buys {
         let market = if b.market == "stock" { Market::Stock } else { Market::Crypto };
         if !assets.iter().any(|(m, s)| *m == market && *s == b.symbol) {
             assets.push((market, b.symbol.clone()));
         }
     }
     let found = daily_all(app, &assets).await;
-    let prices = assets
+    assets
         .iter()
         .zip(found)
         .filter_map(|((m, s), h)| Some((format!("{}:{s}", m.word()), h.ok()?.candles.last().map(|c| c.c)?)))
-        .collect();
+        .collect()
+}
+
+/// The buys and the latest prices, or nothing if they can't be read.
+pub async fn journal_prices(app: &App) -> (Vec<Buy>, HashMap<String, f64>) {
+    let buys: Vec<Buy> = app.store.read("journal").await.ok().flatten().unwrap_or_default();
+    let prices = latest_prices(app, &buys).await;
+    (buys, prices)
+}
+
+pub async fn journal(app: &App, currency: &str) -> Result<Journal, StoreError> {
+    let (Display { currency, per_usd }, buys) = tokio::join!(display(&app.net, currency), list(app, "journal"));
+    let buys = buys?;
+    let parsed: Vec<Buy> =
+        buys.iter().map(|b| Buy::deserialize(b).map_err(|_| StoreError::Shape)).collect::<Result<_, _>>()?;
+    let prices = latest_prices(app, &parsed).await;
     let costs = cost_basis(&parsed, &prices);
     Ok(Journal { currency, per_usd, buys, costs, prices, today: melbourne_date(now_ms()) })
 }
@@ -153,9 +165,9 @@ pub async fn briefs(app: &App) -> Result<Briefs, StoreError> {
             .map(|b| json!({ "id": b["id"], "kind": b["kind"], "createdAt": b["createdAt"], "title": b["title"] }))
             .collect(),
         latest: briefs.into_iter().next(),
-        spend: json!({ "usd": used["usd"], "budget": app.about.budget_usd, "calls": used["calls"] }),
+        spend: json!({ "usd": used["usd"], "budget": app.budget_usd(), "calls": used["calls"] }),
         next: next_briefs(now, 3),
-        ai: app.about.ai,
+        ai: app.claude.is_some(),
     })
 }
 
@@ -435,7 +447,7 @@ pub fn radar_page(d: Insights, shown: Display, ai: bool) -> Radar {
 
 pub async fn radar_scores(app: &App, currency: &str) -> Radar {
     let (d, shown) = tokio::join!(insights::load(app, 0), display(&app.net, currency));
-    radar_page(d, shown, app.about.ai)
+    radar_page(d, shown, app.claude.is_some())
 }
 
 #[derive(Serialize)]

@@ -10,7 +10,7 @@ vi.mock("@/lib/telegram/api", () => ({ telegramConfigured: () => true }));
 vi.mock("@/lib/schwab/orders", () => ({ syncOrders: async () => void ran.push("follow up orders") }));
 vi.mock("@/lib/schwab/brokerage", () => ({ getBrokerage: async () => void ran.push("renew Schwab") }));
 vi.mock("@/lib/portfolio/maintenance", () => ({ rotateKeys: async () => ({}), sendBackup: async () => "sent" }));
-vi.mock("@/lib/portfolio/secure-store", () => ({ keyFingerprintMatches: () => false }));
+vi.mock("@/lib/portfolio/secure-store", () => ({ keyFingerprintMatches: () => false, readEncrypted: async () => null, writeEncrypted: async () => {} }));
 const { POST } = await import("@/app/api/jobs/[job]/route");
 const rust = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 const run = async (job: string, secret = "jobs-secret") =>
@@ -57,4 +57,24 @@ it("orders never move this way, and strangers start nothing", async () => {
   ran.length = 0;
   await run("alerts", "wrong");
   expect(ran).toEqual([]);
+});
+
+it("briefs move together, and the site only writes one if Rust never started", async () => {
+  vi.stubEnv("RUST_JOBS", "briefs");
+  expect(await run("asia")).toMatchObject({ by: "rust" });
+  await run("alerts");
+  expect(ran).toEqual(["renew Schwab", "rust asia", "site alerts"]);
+
+  ran.length = 0;
+  rust.mockImplementation(async () => Response.json({ status: "not-ready" }, { status: 503 }));
+  await run("weekly");
+  expect(ran).toEqual(["renew Schwab", "site brief"]);
+
+  // It may still be writing, or Telegram refused it. The worker asks again, and nobody pays twice.
+  for (const broken of [async () => Promise.reject(new Error("timeout")), async () => Response.json({ status: "error" }, { status: 500 })]) {
+    ran.length = 0;
+    rust.mockImplementation(broken);
+    expect(await run("us-close")).toEqual({ status: "error" });
+    expect(ran).toEqual(["renew Schwab"]);
+  }
 });

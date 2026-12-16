@@ -1,3 +1,4 @@
+import { BRIEF_META, BRIEF_SYSTEM, stockShareFor, TELEGRAM_MARK, type BriefKind } from "@/lib/ai/briefs-shared";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { planDeploy, type AllocationPosition, type Targets } from "@/lib/analysis/allocation";
@@ -127,6 +128,14 @@ it("gives Rust the same names for things", () => {
   const names = "server/data/names.json";
   if (process.env.UPDATE_GOLDEN) writeFileSync(names, `${JSON.stringify(all, null, 1)}\n`);
   expect(JSON.parse(readFileSync(names, "utf8"))).toEqual(all);
+});
+
+it("gives Rust the same brief prompts", () => {
+  const kinds = Object.fromEntries(Object.entries(BRIEF_META).map(([k, m]) => [k, { ...m, stockShare: stockShareFor(k as BriefKind) }]));
+  const all = { system: BRIEF_SYSTEM, mark: TELEGRAM_MARK, kinds };
+  const prompts = "server/data/briefs.json";
+  if (process.env.UPDATE_GOLDEN) writeFileSync(prompts, `${JSON.stringify(all, null, 1)}\n`);
+  expect(JSON.parse(readFileSync(prompts, "utf8"))).toEqual(all);
 });
 
 it("opens a box locked by Rust", () => {

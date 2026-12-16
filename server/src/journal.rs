@@ -13,6 +13,12 @@ pub struct Buy {
     pub fees: f64,
     /// US dollars for one unit of the buy's currency, on the day.
     pub usd_rate: f64,
+    /// Like 2026-12-16.
+    #[serde(default)]
+    pub date: String,
+    /// Why it was bought, in the owner's words.
+    #[serde(default)]
+    pub thesis: String,
 }
 
 impl Buy {

@@ -1,12 +1,13 @@
 //! The addresses, and who may use them.
 
+use crate::ai::Claude;
 use crate::asset::{AssetError, Query, asset};
 use crate::candles::{Market, Prices, clean_symbol};
 use crate::holdings;
 use crate::net::Net;
 use crate::store::Store;
 use crate::telegram::Telegram;
-use crate::{fx, jobs, pages};
+use crate::{briefs, fx, jobs, pages};
 use axum::extract::{Path, Request, State, rejection::QueryRejection};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state, map_response};
@@ -22,12 +23,15 @@ pub struct App {
     pub prices: Prices,
     pub store: Store,
     pub net: Net,
-    pub about: About,
+    /// None until Claude's key is set here.
+    pub claude: Option<Claude>,
+    /// Held while a brief is being written, so asking twice doesn't pay twice.
+    pub writing: tokio::sync::Mutex<()>,
     /// Filled by `load_settings`.
     pub wallets: RwLock<Arc<holdings::Settings>>,
     pub telegram_token: Option<String>,
-    /// The only Telegram account it writes to. Filled by `load_settings`.
-    pub telegram_owner: RwLock<Option<String>>,
+    /// Filled by `load_settings`.
+    pub told: RwLock<Told>,
     /// What a caller must present. Signing in with GitHub moves here in a later step.
     pub secret: String,
 }
@@ -44,13 +48,19 @@ impl App {
 
     /// None until both the bot's token and the owner's id are known.
     pub fn telegram(&self) -> Option<Telegram> {
-        let owner = self.telegram_owner.read().unwrap_or_else(PoisonError::into_inner).clone();
+        let owner = self.told.read().unwrap_or_else(PoisonError::into_inner).telegram_owner.clone();
         let mut telegram = Telegram::new(self.net.http.clone(), self.telegram_token.clone()?, owner?)?;
         // For trying things out: a pretend Telegram, on this computer and nowhere else.
         if let Some(host) = setting("TELEGRAM_TEST_HOST").filter(|h| h.starts_with("http://127.0.0.1:")) {
             telegram.host = host;
         }
         Some(telegram)
+    }
+
+    /// The most Claude may cost in a month.
+    pub fn budget_usd(&self) -> f64 {
+        let told = self.told.read().unwrap_or_else(PoisonError::into_inner).budget_usd;
+        told.filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(60.0)
     }
 
     /// Wallets and price sources: from the environment, or else as the website
@@ -62,18 +72,21 @@ impl App {
         });
         let shared = shared.unwrap_or_default();
         let get = |name: &str| setting(name).or_else(|| shared.get(name).cloned());
-        *self.telegram_owner.write().unwrap_or_else(PoisonError::into_inner) = get("ALLOWED_TELEGRAM_USER_ID");
+        *self.told.write().unwrap_or_else(PoisonError::into_inner) = Told {
+            telegram_owner: get("ALLOWED_TELEGRAM_USER_ID"),
+            budget_usd: get("AI_MONTHLY_BUDGET_USD").and_then(|v| v.parse().ok()),
+        };
         self.prices.set_twelve_data_key(get("TWELVEDATA_API_KEY"));
         *self.wallets.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(holdings::Settings::read(get));
     }
 }
 
-/// What else is connected, for the pages that mention it.
+/// What the website or the environment says about the owner's choices.
 #[derive(Default)]
-pub struct About {
-    pub ai: bool,
-    /// The most Claude may cost in a month.
-    pub budget_usd: f64,
+pub struct Told {
+    /// The only Telegram account it writes to.
+    pub telegram_owner: Option<String>,
+    pub budget_usd: Option<f64>,
 }
 
 type Shared = Arc<App>;
@@ -223,7 +236,8 @@ async fn would_alert(State(app): State<Shared>) -> Response {
 /// Replies with a status only, never with portfolio data.
 async fn job(State(app): State<Shared>, Path(name): Path<String>) -> Response {
     let reply = |code: StatusCode, body: serde_json::Value| (code, Json(body)).into_response();
-    if !["alerts", "bot"].contains(&name.as_str()) {
+    let brief = briefs::kind(&name);
+    if brief.is_none() && !["alerts", "bot"].contains(&name.as_str()) {
         return not_found();
     }
     // A job that can't save what it sent would send it again next time, so it doesn't start.
@@ -237,8 +251,16 @@ async fn job(State(app): State<Shared>, Path(name): Path<String>) -> Response {
         eprintln!("[job:{name}] not ready: {why}");
         return reply(StatusCode::SERVICE_UNAVAILABLE, json!({ "status": "not-ready" }));
     }
+    if brief.is_some() && app.claude.is_none() {
+        eprintln!("[job:{name}] not ready: ANTHROPIC_API_KEY is not set");
+        return reply(StatusCode::SERVICE_UNAVAILABLE, json!({ "status": "not-ready" }));
+    }
+    if name != "bot" {
+        app.load_settings().await; // the site shares them again before it asks
+    }
     let now = jiff::Timestamp::now().as_millisecond();
     let done = match name.as_str() {
+        _ if let Some(kind) = brief => briefs::run(&app, &name, kind).await.map(|s| json!({ "status": s })),
         "alerts" => jobs::run_alerts(&app, now).await.map(|n| json!({ "status": "ok", "alerts": n })),
         _ => jobs::run_bot(&app, now).await.map(|n| json!({ "status": if n > 0 { "sent" } else { "idle" } })),
     };

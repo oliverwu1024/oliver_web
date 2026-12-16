@@ -6,7 +6,7 @@ use desk_server::boxes::Key;
 use desk_server::candles::Prices;
 use desk_server::net::Net;
 use desk_server::store::{Place, Store};
-use desk_server::web::{About, App, router};
+use desk_server::web::{App, router};
 use tower::ServiceExt;
 
 const SECRET: &str = "a-made-up-secret-for-these-tests-only";
@@ -17,10 +17,11 @@ fn app() -> App {
         prices: Prices::new().expect("client"),
         store: Store::new(Place::Folder("/nonexistent".into()), key).expect("client"),
         net: Net::new().expect("client"),
-        about: About::default(),
+        claude: None,
+        writing: Default::default(),
         wallets: Default::default(),
         telegram_token: None,
-        telegram_owner: Default::default(),
+        told: Default::default(),
         secret: SECRET.into(),
     }
 }

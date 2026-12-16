@@ -43,7 +43,7 @@ fn rows(v: &Value) -> &[Value] {
 
 type Line = Vec<(i64, f64)>;
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Performance {
     pub value: Line,
@@ -55,7 +55,7 @@ pub struct Performance {
     pub max_drawdown_pct: Option<f64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Periods {
     pub day: Performance,
@@ -397,6 +397,8 @@ async fn account(net: &Net, w: &Wallet) -> Result<String, BotError> {
     Ok(real.unwrap_or(&w.address).to_owned())
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub account_usd: f64,
     pub performance: Periods,

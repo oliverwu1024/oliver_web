@@ -3,13 +3,14 @@
 The portfolio's back end in Rust. It takes over from the TypeScript in `lib/` one piece at a time, behind the same
 addresses (`lib/desk/types.ts`), so the pages in `desk/` don't change.
 
-**Nothing is served from here yet.** The site still runs on TypeScript.
+**No page is served from here yet.** The site still runs on TypeScript, except for the jobs listed in `RUST_JOBS`.
 
 ## Moving a job over
 
-The worker keeps calling the site. `RUST_JOBS` on Vercel lists the jobs the site hands to Rust, like `bot` or
-`bot,alerts`. Take a name out, redeploy, and the site does that job again. Both sides keep what was sent in the same
+The worker keeps calling the site. `RUST_JOBS` on Vercel lists the jobs the site hands to Rust: `bot`,
+`alerts` and `briefs` (all seven), separated by commas. Take a name out, redeploy, and the site does that job again. Both sides keep what was sent in the same
 place, so neither repeats the other, and if Rust fails the site steps in (`lib/desk/rust-jobs.ts`).
+For a brief it only steps in when Rust never started, because a second brief costs money.
 
 Rust refuses a job unless it can save, because it would send the same alert every hour otherwise. It needs the full
 Upstash token and `TELEGRAM_BOT_TOKEN`. The owner's Telegram id comes from the site, like the wallets.
@@ -21,8 +22,9 @@ Upstash token and `TELEGRAM_BOT_TOKEN`. The owner's Telegram id comes from the s
 | 2b | Cash, journal, alerts, briefs and markets | Done, matches the site side by side |
 | 2c | Wallets and the trading bot: crypto, bot | Done, matches the site side by side |
 | 2d | Everything that combines them: overview, radar, ideas, news | Done, matches the site side by side |
-| 3a | Saving, the hourly alerts and the trading bot warnings | Built, switched off |
-| 3b | Briefs, Telegram questions, changes made on the pages | Next |
+| 3a | Saving, the hourly alerts and the trading bot warnings | Bot warnings run here, alerts are built |
+| 3b | Briefs | Built, switched off |
+| 3c | Telegram questions, changes made on the pages | Next |
 | 4 | Sign-in and sessions | |
 | 5 | The Schwab orders page and placing orders | Last. Loading that page also saves fills to the journal |
 
@@ -35,6 +37,8 @@ The `test/golden*.test.ts` files record answers from the TypeScript code in `fix
 UPDATE_GOLDEN=1 npx vitest run test/golden         # record the new answers
 cargo test                                           # then make Rust agree
 ```
+
+`data/names.json` and `data/briefs.json` (the prompts) are written by the same command, so both sides always use the same ones.
 
 The keys in the fixtures were made up for these tests and protect nothing.
 
@@ -49,11 +53,12 @@ A second service from this repo with root directory `/server`. `Dockerfile` and 
 | `UPSTASH_REDIS_REST_URL` | from the Upstash console |
 | `UPSTASH_REDIS_REST_TOKEN` | the **read-only** token from the Upstash console, or the full one once a job moves here |
 | `TELEGRAM_BOT_TOKEN` | same as the worker's, once a job moves here |
+| `ANTHROPIC_API_KEY` | a key of its own from the Claude Console, once the briefs move here |
 
 Wallets and price sources (`lib/desk/server-settings.ts` has the list) don't have to be copied: opening the check page
 makes the site share them through the encrypted storage. A variable set here wins over a shared one.
 
-It isn't given the Schwab, Claude or GitHub keys, because this part doesn't use them. Vercel needs
+It isn't given the Schwab or GitHub keys, because this part doesn't use them. Vercel needs
 `DESK_SERVER_URL` and `DESK_SERVER_SECRET`. Then `/api/desk/check`, opened while signed in, compares the two on the
 real holdings and says only where they differ.
 
