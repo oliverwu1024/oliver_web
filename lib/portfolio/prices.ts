@@ -1,9 +1,7 @@
 import "server-only";
 import { cachedFor } from "@/lib/market/cache";
 import { REVALIDATE_SECONDS } from "./config";
-import type { Range, SeriesPoint } from "./types";
-
-const DAYS: Record<Range, number> = { "1d": 1, "1w": 7, "1m": 30, "3m": 90, "1y": 365 };
+import { RANGE_DAYS, type Range, type SeriesPoint } from "./types";
 
 function cgHeaders(key?: string): Record<string, string> {
   return key
@@ -30,7 +28,7 @@ export async function getBtcPriceHistory(
   key?: string,
 ): Promise<SeriesPoint[]> {
   const res = await fetch(
-    `https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=${DAYS[range]}`,
+    `https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=${RANGE_DAYS[range]}`,
     cachedFor(REVALIDATE_SECONDS, cgHeaders(key)),
   );
   if (!res.ok) throw new Error(`CoinGecko responded ${res.status}`);

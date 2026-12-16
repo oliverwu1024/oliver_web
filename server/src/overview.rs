@@ -1,7 +1,7 @@
 //! The first page: net worth, what it is made of, and what moved.
 
 use crate::candles::Market;
-use crate::holdings::{BOT, Holding, Kind, Portfolio, older_copies};
+use crate::holdings::{BOT, Holding, Kind, Point, Portfolio, older_copies};
 use crate::insights::Snapshot;
 use crate::names::{coin_of, is_etf, is_stablecoin};
 use crate::pages::Bank;
@@ -249,6 +249,32 @@ pub struct Overview {
     coming: Vec<Event>,
 }
 
+/// Everything held, less loans.
+fn net(held: &[Holding]) -> f64 {
+    held.iter().fold(0.0, |a, h| a + h.value.max(0.0)) + held.iter().fold(0.0, |a, h| a + h.value.min(0.0))
+}
+
+/// That day's own rate, so a currency's later moves don't change the past.
+fn rate_then(s: &Snapshot, currency: &str, now: f64) -> f64 {
+    s.rates.get(currency).filter(|r| **r != 0.0).map_or(now, |r| 1.0 / r)
+}
+
+/// What all crypto was worth: wallets, DeFi and the trading bot, less loans.
+/// It comes from the daily records, because the wallet source's own history leaves
+/// DeFi out, so taking money out of DeFi looked like a gain. The last point is now.
+pub fn crypto_history(p: &Portfolio, days: &[Snapshot], currency: &str, per_usd: f64) -> Vec<Point> {
+    if p.demo {
+        return p.history.iter().map(|h| Point { t: h.t, v: h.v * per_usd }).collect();
+    }
+    let first = p.updated_at - p.range.days() * 86_400_000;
+    // Days with a missing source would look like a crash, so they're left out.
+    let whole = days.iter().filter(|s| !s.partial && s.t >= first && s.t < p.updated_at);
+    let mut line: Vec<Point> =
+        whole.map(|s| Point { t: s.t as f64, v: s.crypto * rate_then(s, currency, per_usd) }).collect();
+    line.push(Point { t: p.updated_at as f64, v: net(&p.holdings) * per_usd });
+    line
+}
+
 pub fn build(x: Inputs) -> Overview {
     let k = x.per_usd;
     let account = x.brokerage.data.as_ref();
@@ -284,8 +310,7 @@ pub fn build(x: Inputs) -> Overview {
     }
 
     let held = &x.crypto.holdings;
-    let in_wallets =
-        held.iter().fold(0.0, |a, h| a + h.value.max(0.0)) + held.iter().fold(0.0, |a, h| a + h.value.min(0.0));
+    let in_wallets = net(held);
     let stocks_usd = account.map_or(0.0, |a| a.total_usd);
     let net_usd = in_wallets + x.bank.total_usd + stocks_usd;
     let moved_usd = held.iter().fold(0.0, |a, h| a + h.change24h_abs.unwrap_or(0.0))
@@ -301,8 +326,7 @@ pub fn build(x: Inputs) -> Overview {
     let owned = split.iter().fold(0.0, |a, (_, _, v)| a + v.max(0.0));
 
     let day = |s: &Snapshot| {
-        // That day's own rate, so a currency's later moves don't change the past.
-        let k = s.rates.get(&x.currency).filter(|r| **r != 0.0).map_or(k, |r| 1.0 / r);
+        let k = rate_then(s, &x.currency, k);
         let stocks = s.stocks.unwrap_or(0.0) * k;
         Day {
             t: s.t,

@@ -54,6 +54,7 @@ const { toDip } = await import("@/lib/desk/dip");
 const { buildIdeas } = await import("@/lib/desk/ideas");
 const { nameOf } = await import("@/lib/desk/names");
 const { buildNews } = await import("@/lib/desk/news");
+const { cryptoHistory } = await import("@/lib/desk/crypto-history");
 const { buildOverview } = await import("@/lib/desk/overview");
 const { comingUp } = await import("@/lib/desk/coming");
 const { getNews } = await import("@/lib/news/load");
@@ -242,6 +243,7 @@ async function record() {
         ideas: buildIdeas(d.radar),
         usd: await overview("USD", 1),
         aud: await overview("AUD", 1.5),
+        cryptoHistory: await loadSnapshots().then((days) => (["1d", "1w", "1m"] as const).map((range) => [range, cryptoHistory({ ...s.crypto, range, history: [{ t: 1, v: 2 }] }, days, "AUD", 1.5)])),
       },
     });
   }

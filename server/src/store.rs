@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -91,7 +91,15 @@ impl Store {
         let sealed = self.key.seal(&plain)?;
         match &self.place {
             Place::Folder(dir) => {
-                tokio::fs::write(dir.join(format!("{name}.json")), sealed).await.map_err(|_| StoreError::Unreachable)
+                // Written beside it and then swapped in, so a reader never finds half a file.
+                static SAVES: AtomicU64 = AtomicU64::new(0);
+                let count = SAVES.fetch_add(1, Ordering::Relaxed);
+                let draft = dir.join(format!("{name}.{}-{count}.tmp", std::process::id()));
+                let saved = async {
+                    tokio::fs::write(&draft, sealed).await?;
+                    tokio::fs::rename(&draft, dir.join(format!("{name}.json"))).await
+                };
+                saved.await.map_err(|_| StoreError::Unreachable)
             }
             Place::Upstash { .. } => {
                 self.command(&json!(["SET", format!("portfolio:{name}:v1"), sealed])).await.map(|_| ())
@@ -223,6 +231,33 @@ mod tests {
             (store.claim_once("a", 9).await.ok(), store.claim_once("a", 9).await.ok()),
             (Some(true), Some(false))
         );
+        std::fs::remove_dir_all(dir).expect("cleaned up");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_reader_never_sees_a_half_saved_file() {
+        let dir = std::env::temp_dir().join(format!("desk-server-half-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("folder");
+        let store = Store::new(Place::Folder(dir.clone()), Key::parse(KEY).expect("key")).expect("store");
+        let store = std::sync::Arc::new(store);
+        store.write("numbers", &vec![0; 5_000]).await.expect("saved");
+        let readers: Vec<_> = (0..3)
+            .map(|_| {
+                let store = store.clone();
+                tokio::spawn(async move {
+                    for _ in 0..300 {
+                        assert!(store.read::<Vec<u32>>("numbers").await.expect("whole").is_some());
+                    }
+                })
+            })
+            .collect();
+        while readers.iter().any(|r| !r.is_finished()) {
+            store.write("numbers", &vec![1; 5_000]).await.expect("saved");
+        }
+        for r in readers {
+            r.await.expect("every read was whole");
+        }
+        assert_eq!(std::fs::read_dir(&dir).expect("folder").count(), 1, "nothing left behind");
         std::fs::remove_dir_all(dir).expect("cleaned up");
     }
 }
