@@ -17,6 +17,7 @@ export async function schwabCandles(symbol: string, interval: Interval): Promise
       frequencyType: "daily",
       frequency: "1",
       needExtendedHoursData: "false",
+      endDate: String(Date.now()), // without it, Schwab stops at the business day before
     });
     const daily = parseHistory(await schwabGet(`/marketdata/v1/pricehistory?${q}`));
     return interval === "1d" ? daily : aggregate(daily, 7 * 86400, WEEK_OFFSET);
