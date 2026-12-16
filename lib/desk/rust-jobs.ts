@@ -2,7 +2,7 @@ import "server-only";
 import { isBriefKind, type BriefKind } from "@/lib/ai/briefs-shared";
 import { getBrokerage } from "@/lib/schwab/brokerage";
 import { syncOrders } from "@/lib/schwab/orders";
-import { inRust, rustServer } from "./rust-server";
+import { inRust, rustOnly, rustServer } from "./rust-server";
 import { shareSettings } from "./server-settings";
 
 /**
@@ -19,6 +19,13 @@ export const rustDoes = (job: string): job is Job => isJob(job) && inRust(isBrie
 /** Rust was asked and may have done it, or part of it. Doing it here too could do it twice. */
 export class Unclear extends Error {}
 
+/** Rust didn't do it. Null lets the site do it instead, unless it isn't allowed to. */
+function notDone(why: string): null {
+  console.error(`[rust] ${why}`);
+  if (rustOnly()) throw new Unclear(why);
+  return null;
+}
+
 /** Replies that mean Rust never started: it isn't set up for this, or it isn't running. */
 const NOT_STARTED = [404, 502, 503];
 
@@ -28,21 +35,18 @@ async function post(path: string, body: unknown, ms: number): Promise<unknown> {
   try {
     server = rustServer();
   } catch (e) {
-    console.error(`[rust] ${path}:`, e instanceof Error ? e.message : e);
-    return null;
+    return notDone(`${path}: ${e instanceof Error ? e.message : e}`);
   }
   try {
     const res = await fetch(`${server.url}${path}`, {
       method: "POST", headers: { authorization: `Bearer ${server.secret}`, "content-type": "application/json" }, body: JSON.stringify(body ?? {}),
       cache: "no-store", redirect: "error", signal: AbortSignal.timeout(ms),
     });
-    if (NOT_STARTED.includes(res.status)) {
-      console.error(`[rust] ${path} responded ${res.status}, so the site does it instead`);
-      return null;
-    }
+    if (NOT_STARTED.includes(res.status)) return notDone(`${path} responded ${res.status}`);
     if (!res.ok) throw new Error(`responded ${res.status}`);
     return await res.json();
   } catch (e) {
+    if (e instanceof Unclear) throw e;
     throw new Unclear(`Rust ${path}: ${e instanceof Error ? e.message : e}`);
   }
 }
@@ -68,7 +72,7 @@ export async function askRust(job: Job): Promise<object | null> {
     const { status, alerts, partial } = done;
     return { status, ...(alerts === undefined ? {} : { alerts }), ...(partial === undefined ? {} : { partial }), by: "rust" };
   } catch (e) {
-    if (isBriefKind(job)) throw e;
+    if (isBriefKind(job) || rustOnly()) throw e;
     console.error(`[rust:${job}] the site does it instead:`, e instanceof Error ? e.message : e);
     return null;
   }
@@ -91,6 +95,7 @@ export async function changeInRust(name: string, body: unknown): Promise<unknown
 
 /** Null means the site should answer. It answers /orders until "stocks" moves, because that asks Schwab how they are going. */
 export async function telegramInRust(update: unknown, text: string | null): Promise<unknown> {
+  if (rustOnly() && !text) return { status: "ignored" };
   if (!inRust("telegram") || !text || (!inRust("stocks") && /^\/orders\b/i.test(text))) return null;
   await renewSchwab();
   return post("/api/telegram/handle", update, 285_000);

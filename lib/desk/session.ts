@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
 import { SITE_URL } from "@/lib/telegram/api";
-import { inRust, rustServer } from "./rust-server";
+import { inRust, rustOnly, rustServer } from "./rust-server";
 import { shareSettings } from "./server-settings";
 
 /**
@@ -60,13 +60,20 @@ const to = (address: string, req: NextRequest) => {
   return res;
 };
 
+/** Null lets the site's own sign-in take over, unless it isn't allowed to. */
+function notDone(e: unknown, instead: NextResponse | null): NextResponse | null {
+  console.error("[login]", e instanceof Error ? e.message : e);
+  if (!rustOnly()) return instead;
+  return new NextResponse("Signing in isn't working right now. Try again in a minute.", { status: 503, headers: { "cache-control": "no-store" } });
+}
+
 /** Answers /api/auth/signin and GitHub's way back. Null means the site's own sign-in should. */
 export async function signInWithRust(req: NextRequest): Promise<NextResponse | null> {
   const { origin, pathname, searchParams: q } = req.nextUrl;
   // GitHub only sends people back to the real address, so a preview can't finish what it starts.
   if (!inRust("login") || (secure && origin !== SITE_URL)) return null;
 
-  if (pathname === "/api/auth/signin" && !q.has("own")) {
+  if (pathname === "/api/auth/signin" && (rustOnly() || !q.has("own"))) {
     try {
       await shareSettings().catch((e) => console.warn("[settings]", e)); // Rust has to know who the owner is
       const { url, started } = await rust<{ url: string; started: string }>("start");
@@ -74,8 +81,7 @@ export async function signInWithRust(req: NextRequest): Promise<NextResponse | n
       res.cookies.set(STARTED_COOKIE, started, { ...cookie, maxAge: 600 });
       return res;
     } catch (e) {
-      console.error("[login] the site does it instead:", e instanceof Error ? e.message : e);
-      return null;
+      return notDone(e, null);
     }
   }
 
@@ -91,8 +97,7 @@ export async function signInWithRust(req: NextRequest): Promise<NextResponse | n
       res.cookies.set(SESSION_COOKIE, done.session, { ...cookie, maxAge: done.seconds });
       return res;
     } catch (e) {
-      console.error("[login] the site does it instead:", e instanceof Error ? e.message : e);
-      return to("/api/auth/signin?own=1&callbackUrl=/desk", req);
+      return notDone(e, to("/api/auth/signin?own=1&callbackUrl=/desk", req))!;
     }
   };
   const res = await finish();

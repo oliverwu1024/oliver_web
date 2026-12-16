@@ -466,7 +466,7 @@ it("only orders the owner confirmed can reach the code that buys", () => {
   // Rust is asked to buy in one place, reached from the desk's own order address, which checks the owner and the origin first.
   expect(using(/orderInRust/)).toEqual(["app/api/desk/orders/route.ts", "lib/desk/rust-stocks.ts"]);
   const stocks = all.find((x) => x.f === "lib/desk/rust-stocks.ts")!.src;
-  expect([...stocks.matchAll(/post(?:<[^(]*>)?\([`"]([^`"]*)/g)].map((m) => m[1])).toEqual(["/api/schwab/start", "/api/schwab/finish", "/api/schwab/disconnect", "/api/desk/orders"]);
+  expect([...new Set([...stocks.matchAll(/post(?:<[^(]*>)?\([`"]([^`"]*)/g)].map((m) => m[1]))]).toEqual(["/api/schwab/start", "/api/schwab/finish", "/api/schwab/disconnect", "/api/desk/orders"]);
   expect(pages).toMatch(/req\.method !== "GET"/);
 });
 

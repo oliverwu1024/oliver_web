@@ -4,6 +4,7 @@ import { runAlerts } from "@/lib/alerts/run";
 import { runBotAlerts } from "@/lib/alerts/run-bot";
 import { bearerMatches } from "@/lib/bearer";
 import { askRust, rustDoes } from "@/lib/desk/rust-jobs";
+import { rustOnly } from "@/lib/desk/rust-server";
 import { rotateKeys, sendBackup } from "@/lib/portfolio/maintenance";
 import { keyFingerprintMatches } from "@/lib/portfolio/secure-store";
 import { telegramConfigured } from "@/lib/telegram/api";
@@ -31,7 +32,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ job: string }>
     const body = (await req.json().catch(() => null)) as { fingerprint?: unknown } | null;
     return reply({ status: keyFingerprintMatches(body?.fingerprint) ? "same" : "different" });
   }
-  if (!telegramConfigured()) return reply({ status: "telegram-not-configured" }, 503);
+  if (!rustOnly() && !telegramConfigured()) return reply({ status: "telegram-not-configured" }, 503);
   try {
     const done = rustDoes(job) ? await askRust(job) : null;
     if (done) return reply(done);

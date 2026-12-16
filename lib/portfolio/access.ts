@@ -1,6 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { auth } from "@/auth";
+import { rustOnly } from "@/lib/desk/rust-server";
 import { SESSION_COOKIE, sessionIsOwners } from "@/lib/desk/session";
 
 /**
@@ -20,6 +21,7 @@ export async function isOwner(): Promise<boolean> {
   const allowed = process.env.ALLOWED_GITHUB_ID;
   if (!allowed) return false;
   if (await sessionIsOwners((await cookies()).get(SESSION_COOKIE)?.value)) return true;
+  if (rustOnly()) return false; // only Rust's sign-in counts
   const session = await auth();
   return session?.user?.githubId === allowed;
 }

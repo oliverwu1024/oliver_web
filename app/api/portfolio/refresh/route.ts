@@ -27,6 +27,6 @@ export async function POST(req: Request) {
     );
   }
   revalidateTag(MARKET_DATA_TAG, { expire: 0 });
-  await refreshRust();
+  if (!(await refreshRust())) return Response.json({ ok: false, message: "The server isn't answering. Try again in a minute." }, { headers: { "cache-control": "no-store" } });
   return Response.json({ ok: true, message: "Refreshed" }, { headers: { "cache-control": "no-store" } });
 }
