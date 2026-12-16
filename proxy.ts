@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/auth";
 import { THEME_SCRIPT } from "@/app/theme-script";
+import { SESSION_COOKIE, sessionIsOwners } from "@/lib/desk/session";
 import { newAddress, OLD_SITE_COOKIE } from "@/lib/desk/moved";
 
 /**
@@ -59,8 +60,8 @@ function moved(req: NextRequest): NextResponse | null {
   return res;
 }
 
-export const proxy = auth((req) => {
-  if (devBypass || req.auth?.user?.githubId) {
+export const proxy = auth(async (req) => {
+  if (devBypass || req.auth?.user?.githubId || (await sessionIsOwners(req.cookies.get(SESSION_COOKIE)?.value))) {
     const elsewhere = moved(req);
     if (elsewhere) return elsewhere;
     const nonce = Buffer.from(crypto.randomUUID()).toString("base64");

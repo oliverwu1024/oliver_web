@@ -22,6 +22,9 @@ fn app() -> App {
         wallets: Default::default(),
         telegram_token: None,
         telegram_host: None,
+        github_secret: None,
+        github_host: None,
+        signing_in: Default::default(),
         told: Default::default(),
         secret: SECRET.into(),
     }
@@ -61,6 +64,9 @@ async fn strangers_cannot_tell_real_addresses_from_made_up_ones() {
             "/api/jobs/alerts",
             "/api/desk/act/journal",
             "/api/telegram/handle",
+            "/api/login/start",
+            "/api/login/finish",
+            "/api/login/end",
             "/nothing",
         ] {
             assert_eq!(ask(path, auth).await, (StatusCode::NOT_FOUND, "Not Found".into(), true), "{path} {auth:?}");

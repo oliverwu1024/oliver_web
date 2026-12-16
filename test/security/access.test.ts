@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const auth = vi.fn();
+const jar = new Map<string, string>();
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: (k: string) => (jar.has(k) ? { value: jar.get(k) } : undefined), set: (k: string, v: string) => void jar.set(k, v) }) }));
 vi.mock("@/auth", () => ({ auth: () => auth() }));
 
 const { isOwner } = await import("@/lib/portfolio/access");

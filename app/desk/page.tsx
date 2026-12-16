@@ -3,6 +3,7 @@ import { Instrument_Sans } from "next/font/google";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { signOut } from "@/auth";
+import { endSession } from "@/lib/desk/session";
 import App from "@/desk/App";
 import { isOwner } from "@/lib/portfolio/access";
 import { readDisplayCurrency } from "@/lib/portfolio/fx";
@@ -23,6 +24,7 @@ export default async function DeskPage() {
         currency={currency}
         signOut={async () => {
           "use server";
+          await endSession();
           await signOut({ redirectTo: "/" });
         }}
       />

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { signOut } from "@/auth";
+import { endSession } from "@/lib/desk/session";
 import { isOwner } from "@/lib/portfolio/access";
 import PortfolioNav from "./_components/PortfolioNav";
 import RefreshButton from "./_components/RefreshButton";
@@ -35,6 +36,7 @@ export default async function PortfolioLayout({ children }: { children: React.Re
             <form
               action={async () => {
                 "use server";
+                await endSession();
                 await signOut({ redirectTo: "/" });
               }}
             >

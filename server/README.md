@@ -30,7 +30,7 @@ Upstash token and `TELEGRAM_BOT_TOKEN`. The owner's Telegram id comes from the s
 | 3b | Briefs | Running here |
 | 3c | Telegram questions, changes made on the pages, the daily snapshot and the backup | Running here |
 | 4a | The desk's pages read from here (`pages`), and the site loads them itself if Rust can't | Built, switched off |
-| 4b | Sign-in and sessions | Next |
+| 4b | Sign-in with GitHub and the list of sessions (`login`). The site checks visitors against that list, and signs people in itself if Rust can't | Built, switched off |
 | 5 | The Schwab orders page and placing orders | Last. Loading that page also saves fills to the journal |
 
 ## How it's kept honest
@@ -59,6 +59,7 @@ A second service from this repo with root directory `/server`. `Dockerfile` and 
 | `UPSTASH_REDIS_REST_TOKEN` | the **read-only** token from the Upstash console, or the full one once a job moves here |
 | `TELEGRAM_BOT_TOKEN` | same as the worker's, once a job moves here |
 | `ANTHROPIC_API_KEY` | a key of its own from the Claude Console, once the briefs, Telegram or changes move here |
+| `AUTH_GITHUB_SECRET` | a client secret of its own from the same GitHub OAuth app, once sign-in moves here |
 
 Wallets and price sources (`lib/desk/server-settings.ts` has the list) don't have to be copied: opening the check page
 makes the site share them through the encrypted storage. A variable set here wins over a shared one.
