@@ -23,4 +23,4 @@ export const GET = (req: Request) =>
       next: nextBriefs(Date.now()),
       ai: aiConfigured(),
     } satisfies DeskBriefs;
-  });
+  }, req);

@@ -2,19 +2,14 @@ import "server-only";
 import { isBriefKind, type BriefKind } from "@/lib/ai/briefs-shared";
 import { getBrokerage } from "@/lib/schwab/brokerage";
 import { syncOrders } from "@/lib/schwab/orders";
-import { rustServer } from "./rust-server";
+import { inRust, rustServer } from "./rust-server";
 import { shareSettings } from "./server-settings";
 
 /**
- * What the Rust server does instead of this site. RUST_JOBS is a list like
- * "bot,alerts,briefs", and empty means nothing. Everything still arrives at the
- * site, and each request is answered by one of the two, so nothing happens
- * twice. Orders and the Schwab sign-in aren't on the list and can't move this way.
+ * Hands work to the Rust server. Everything still arrives at the site, and each
+ * request is answered by one of the two, so nothing happens twice. Orders and the Schwab sign-in aren't on the list and can't move this way.
  */
-type Part = "bot" | "alerts" | "briefs" | "telegram" | "changes" | "snapshot" | "backup";
 type Job = "alerts" | "bot" | "snapshot" | "backup" | BriefKind;
-
-export const inRust = (part: Part) => (process.env.RUST_JOBS ?? "").split(",").some((p) => p.trim() === part);
 
 const isJob = (job: string): job is Job => ["alerts", "bot", "snapshot", "backup"].includes(job) || isBriefKind(job);
 export const rustDoes = (job: string): job is Job => isJob(job) && inRust(isBriefKind(job) ? "briefs" : job);

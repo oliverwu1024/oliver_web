@@ -26,4 +26,4 @@ export const GET = (req: Request) =>
         ...olderCopies(p),
       ],
     } satisfies DeskCrypto;
-  });
+  }, req);

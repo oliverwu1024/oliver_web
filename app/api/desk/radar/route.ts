@@ -9,7 +9,7 @@ import { BOT_SYMBOL } from "@/lib/portfolio/types";
 
 export const maxDuration = 60;
 
-export const GET = () =>
+export const GET = (req: Request) =>
   respond(async () => {
     const [d, fx] = await Promise.all([loadInsights(), getDisplayFx()]);
     return {
@@ -31,4 +31,4 @@ export const GET = () =>
       ],
       ai: aiConfigured(),
     } satisfies DeskRadar;
-  });
+  }, req);
