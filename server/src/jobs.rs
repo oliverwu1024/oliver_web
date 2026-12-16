@@ -65,7 +65,7 @@ async fn check(app: &App, settings: &Settings, before: &State, now: i64) -> (Out
         stable_prices,
         level_prices,
         spent_usd: used["usd"].as_f64().filter(|_| used["month"] == month.as_str()).unwrap_or(0.0),
-        budget_usd: app.about.budget_usd,
+        budget_usd: app.budget_usd(),
         month,
         loans: d.loans,
         failing: d.failing,

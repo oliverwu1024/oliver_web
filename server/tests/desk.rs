@@ -4,11 +4,17 @@
 mod common;
 
 use common::same;
+use desk_server::ai::{cost_usd, sources_of, text_of};
+use desk_server::briefs;
 use desk_server::candles::History;
+use desk_server::context::shape;
 use desk_server::fx::Display;
 use desk_server::holdings::Portfolio;
+use desk_server::hyperliquid;
 use desk_server::insights::{self, Plan, Snapshot, Watched, parse_targets};
-use desk_server::news::{Followed, Story, Topic, fair_share, merge, page, parse_google, parse_rss};
+use desk_server::news::{
+    Followed, Story, Topic, fair_share, headlines_for_ai, merge, page, parse_google, parse_rss, split_stocks,
+};
 use desk_server::overview;
 use desk_server::pages::{Bank, ideas_from, radar_page};
 use desk_server::schedule::{Waiting, coming_up};
@@ -59,6 +65,21 @@ fn radar_ideas_and_risk() {
             })
             .collect();
         let d = plan.finish(found, g["now"].as_i64().expect("time"));
+        let b = &g["briefs"];
+        let buys = if i == 0 { parse(&b["buys"]) } else { Vec::new() };
+        let bot: Option<hyperliquid::Snapshot> = parse(&b["bots"][i]);
+        let now = g["now"].as_i64().expect("time") + i as i64 * 7 * 3_600_000;
+        let context = shape(&d, &snapshots(&s["snapshots"]), now, &buys, &parse(&b["paid"]), bot.as_ref());
+        same(&format!("{i} context"), &s["brief"]["context"], &json!(context));
+        let asia = briefs::kind("asia").expect("a brief");
+        let plain = briefs::plain(&asia.label, &context);
+        for (field, got) in [("title", plain.title), ("body", plain.body), ("telegram", plain.telegram)] {
+            assert_eq!(s["brief"]["plain"][field], got, "{i} {field}");
+        }
+        let asked = briefs::prompt(asia, &context, &[json!({ "headline": "h" })]).expect("text");
+        let (start, rest) = asked.split_once("_json>").expect("the numbers");
+        let (_, end) = rest.split_once("</port").expect("their end");
+        assert_eq!(s["brief"]["asked"], format!("{start}_json>…</port{end}"));
         same(&format!("{i} failing"), &s["want"]["failing"], &json!(d.failing));
         same(&format!("{i} ideas"), &s["want"]["ideas"], &json!(ideas_from(&d)));
         let got = json!(radar_page(d, Display { currency: "USD".into(), per_usd: 1.0 }, true));
@@ -146,4 +167,37 @@ fn numbers_as_text() {
     check("money", &text::money);
     check("prices", &text::price);
     check("fixed", &|v| text::fixed(v, 1));
+}
+
+#[test]
+fn what_claude_wrote_and_read() {
+    let g = golden();
+    let b = &g["briefs"];
+    for r in list(&b["replies"]) {
+        let got = briefs::split(r[0].as_str().expect("text"), "Usual");
+        same("reply", &r[1], &json!({ "title": got.title, "body": got.body, "telegram": got.telegram }));
+    }
+    let blocks = list(&b["content"]["blocks"]);
+    assert_eq!(b["content"]["text"], text_of(blocks));
+    same("sources", &b["content"]["sources"], &json!(sources_of(blocks)));
+    for s in list(&b["spent"]) {
+        same("spent", &s[1], &json!(cost_usd(&s[0])));
+    }
+    for (i, m) in list(&b["mixes"]).iter().enumerate() {
+        let text = |v: &Value| v.as_str().expect("text").to_owned();
+        let held: Vec<(String, f64, bool)> =
+            list(&m["held"]).iter().map(|h| (text(&h["symbol"]), parse(&h["valueUsd"]), parse(&h["etf"]))).collect();
+        let held: Vec<(&str, f64, bool)> = held.iter().map(|(s, v, e)| (s.as_str(), *v, *e)).collect();
+        let followed: Vec<(&str, &str)> = list(&m["followed"])
+            .iter()
+            .map(|f| (f["symbol"].as_str().expect("text"), f["name"].as_str().expect("text")))
+            .collect();
+        let split = split_stocks(&held, &followed);
+        same(&format!("{i} split"), &m["split"], &json!({ "companies": split.companies, "etfs": split.etfs }));
+        let stories: Vec<Story> = parse(&m["stories"]);
+        let got = headlines_for_ai(&stories, parse(&m["share"]), &split);
+        same(&format!("{i} headlines"), &m["want"], &json!(got));
+        let hidden: Vec<&str> = stories.iter().filter(|s| s.display_only).map(|s| s.url.as_str()).collect();
+        assert!(got.iter().all(|h| !hidden.contains(&h["url"].as_str().expect("link"))));
+    }
 }

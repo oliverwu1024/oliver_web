@@ -3,12 +3,15 @@
 //! Every calculation is checked against answers recorded from that version
 //! (`fixtures/golden.json`), so switching over can't quietly change a number.
 
+pub mod ai;
 pub mod alerts;
 pub mod allocation;
 pub mod asset;
 pub mod bitcoin;
 pub mod boxes;
+pub mod briefs;
 pub mod candles;
+pub mod context;
 pub mod daily;
 pub mod fx;
 pub mod holdings;

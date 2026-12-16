@@ -60,3 +60,23 @@ pub fn percent(v: f64) -> String {
 pub fn signed_percent(v: f64) -> String {
     format!("{}{}%", if v >= 0.0 { "+" } else { "−" }, fixed(v.abs(), 2))
 }
+
+/// Like JavaScript's `toLocaleString`: commas, and up to this many decimals. For numbers from zero up.
+pub fn grouped(v: f64, most: usize) -> String {
+    let digits = round(&v.to_string(), most);
+    let (whole, part) = digits.split_once('.').unwrap_or((&digits, ""));
+    let mut out = String::new();
+    for (i, c) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    let part = part.trim_end_matches('0');
+    if part.is_empty() { out } else { format!("{out}.{part}") }
+}
+
+/// A number as short as it can be written.
+pub fn count(v: f64) -> String {
+    if v == 0.0 { "0".to_owned() } else { v.to_string() }
+}

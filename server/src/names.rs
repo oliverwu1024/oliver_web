@@ -3,6 +3,7 @@
 //! the website's tests from its own lists, so the two can't drift apart.
 
 use crate::candles::Market;
+use regex::Regex;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -60,4 +61,14 @@ pub fn chart_symbol(symbol: &str) -> Option<String> {
 /// What headlines call a coin instead of its ticker.
 pub fn in_news(symbol: &str) -> Option<&'static [String]> {
     NAMES.in_news.get(symbol).map(Vec::as_slice)
+}
+
+/// Schwab usually says what is a fund. Watched stocks only have a ticker and a name.
+pub fn is_etf(symbol: &str, name: &str, asset_type: &str) -> bool {
+    static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bETFs?\b").expect("a fixed pattern is valid"));
+    let listed = NAMES.stock.iter().filter(|g| g.group == "Index ETFs").flat_map(|g| &g.items);
+    ["ETF", "COLLECTIVE_INVESTMENT"].contains(&asset_type)
+        || ["IBIT", "ETHA"].contains(&symbol)
+        || listed.into_iter().any(|i| i.symbol == symbol)
+        || WORD.is_match(name)
 }

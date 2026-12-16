@@ -143,8 +143,8 @@ pub struct Row {
 
 #[derive(Serialize)]
 pub struct Unscored {
-    key: String,
-    message: String,
+    pub key: String,
+    pub message: String,
 }
 
 pub struct Insights {
@@ -164,6 +164,8 @@ pub struct Insights {
     /// Each stablecoin worth holding count of, with the price the wallet source gave.
     pub stables: Vec<(String, Option<f64>)>,
     pub sign_in_expires: Option<i64>,
+    /// None when no brokerage is connected.
+    pub stocks: Option<Vec<crate::schwab::Position>>,
 }
 
 /// Holdings sorted out, and what to fetch prices for.
@@ -365,6 +367,7 @@ impl Plan {
             loans: loans(&self.inputs.crypto.holdings),
             stables: self.stables.into_iter().filter(|(_, v, _)| *v >= MIN_USD).map(|(s, _, p)| (s, p)).collect(),
             sign_in_expires: self.inputs.brokerage.sign_in_expires,
+            stocks: self.inputs.brokerage.data.map(|a| a.positions),
             targets: self.inputs.targets.into_iter().collect(),
             cash_usd: self.cash_usd,
             debt_usd: self.debt_usd,

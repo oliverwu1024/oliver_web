@@ -2,11 +2,14 @@
 //! it only ever becomes plain text, and links must be ordinary web addresses.
 
 use crate::candles::Market;
-use crate::names::in_news;
+use crate::context::iso;
+use crate::names::{in_news, is_etf};
 use crate::net::Net;
 use futures_util::stream::{self, StreamExt};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{HashMap, VecDeque};
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -215,18 +218,10 @@ pub fn merge(feeds: Vec<Vec<Story>>, assets: &[Followed], now: i64, max_hours: i
     out
 }
 
-/// Which stories to take so that everything gets a turn: the newest about each
-/// thing, then the second about each, and so on. Expects newest first.
-pub fn fair_share(stories: &[Story], limit: usize) -> Vec<&Story> {
-    let mut queues: Vec<(&str, std::collections::VecDeque<usize>)> = Vec::new();
-    for (i, s) in stories.iter().enumerate() {
-        for a in &s.assets {
-            match queues.iter_mut().find(|(k, _)| k == a) {
-                Some((_, q)) => q.push_back(i),
-                None => queues.push((a, [i].into())),
-            }
-        }
-    }
+/// Takes turns: the first entry about each thing, then the second about each, and so on.
+/// Gives places in the list. Expects the newest first.
+fn turns(about: &[Vec<&str>], limit: usize) -> Vec<usize> {
+    let mut queues = queues(about);
     let mut picked: Vec<usize> = Vec::new();
     while picked.len() < limit {
         let before = picked.len();
@@ -234,7 +229,9 @@ pub fn fair_share(stories: &[Story], limit: usize) -> Vec<&Story> {
             while q.front().is_some_and(|i| picked.contains(i)) {
                 q.pop_front();
             }
-            if let Some(i) = q.pop_front().filter(|_| picked.len() < limit) {
+            if picked.len() < limit
+                && let Some(i) = q.pop_front()
+            {
                 picked.push(i);
             }
         }
@@ -242,7 +239,138 @@ pub fn fair_share(stories: &[Story], limit: usize) -> Vec<&Story> {
             break;
         }
     }
-    picked.into_iter().map(|i| &stories[i]).collect()
+    picked
+}
+
+type Queue<'a> = (&'a str, VecDeque<usize>);
+
+/// For each thing, the entries about it, in the order things were first mentioned.
+fn queues<'a>(about: &[Vec<&'a str>]) -> Vec<Queue<'a>> {
+    let mut out: Vec<Queue> = Vec::new();
+    for (i, names) in about.iter().enumerate() {
+        for a in names {
+            match out.iter_mut().find(|(k, _)| k == a) {
+                Some((_, q)) => q.push_back(i),
+                None => out.push((a, [i].into())),
+            }
+        }
+    }
+    out
+}
+
+/// Like `turns`, but after everyone's first the room is split by weight. Something without a
+/// weight gets that one, then only what is left over.
+fn weighted(about: &[Vec<&str>], limit: usize, weights: &[(&str, f64)]) -> Vec<usize> {
+    let weight = |a: &str| weights.iter().find(|(k, _)| *k == a).map_or(0.0, |(_, w)| *w);
+    let mut queues = queues(about);
+    let mut got: HashMap<&str, f64> = HashMap::new();
+    let mut picked: Vec<usize> = Vec::new();
+    while picked.len() < limit {
+        for (_, q) in &mut queues {
+            while q.front().is_some_and(|i| picked.contains(i)) {
+                q.pop_front();
+            }
+        }
+        queues.retain(|(_, q)| !q.is_empty());
+        // How full its share is. Nobody has anything at first, so everyone starts with one.
+        let full = |a: &str| match got.get(a) {
+            None => 0.0,
+            Some(n) if weight(a) > 0.0 => n / weight(a),
+            Some(_) => f64::MAX,
+        };
+        let next = queues
+            .iter_mut()
+            .min_by(|(a, _), (b, _)| full(a).total_cmp(&full(b)).then(weight(b).total_cmp(&weight(a))));
+        let Some(i) = next.and_then(|(_, q)| q.pop_front()) else { break };
+        picked.push(i);
+        for a in &about[i] {
+            *got.entry(a).or_default() += 1.0; // a shared story counts for each
+        }
+    }
+    picked
+}
+
+/// Which stories to take so that everything gets a turn. Expects newest first.
+pub fn fair_share(stories: &[Story], limit: usize) -> Vec<&Story> {
+    let about: Vec<Vec<&str>> = stories.iter().map(|s| s.assets.iter().map(String::as_str).collect()).collect();
+    turns(&about, limit).into_iter().map(|i| &stories[i]).collect()
+}
+
+/// The stocks followed, as companies and ETFs. Each ETF has its part of the money held in ETFs, 0 to 1.
+#[derive(Debug, PartialEq)]
+pub struct Split<'a> {
+    pub companies: Vec<&'a str>,
+    pub etfs: Vec<(&'a str, f64)>,
+}
+
+/// `held` is symbol, value and whether it is an ETF. `followed` is symbol and name.
+/// With no ETF held, they all count the same.
+pub fn split_stocks<'a>(held: &[(&str, f64, bool)], followed: &[(&'a str, &'a str)]) -> Split<'a> {
+    let known = |s: &str| held.iter().rfind(|(k, ..)| *k == s);
+    let value = |s: &str| known(s).map_or(0.0, |(_, v, _)| v.max(0.0));
+    let mut companies = Vec::new();
+    let mut etfs = Vec::new();
+    for (symbol, name) in followed {
+        if known(symbol).map_or_else(|| is_etf(symbol, name, ""), |(.., etf)| *etf) {
+            etfs.push(*symbol);
+        } else {
+            companies.push(*symbol);
+        }
+    }
+    let total: f64 = etfs.iter().map(|s| value(s)).sum();
+    let part = |s: &'a str| (s, if total > 0.0 { value(s) / total } else { 1.0 });
+    Split { companies, etfs: etfs.into_iter().map(part).collect() }
+}
+
+/// A short mix for Claude: stories about the owner's assets, then the general picture.
+/// `stock_share` splits both between stocks and crypto, because crypto sites publish far more.
+/// The stock side is split again: half for companies in equal turns, half for ETFs by their part.
+/// A side with too few stories gives its room to the other.
+pub fn headlines_for_ai(all: &[Story], stock_share: f64, split: &Split) -> Vec<Value> {
+    let company = |a: &str| split.companies.contains(&a);
+    let stock = |a: &String| company(a) || split.etfs.iter().any(|(e, _)| e == a);
+    // A general site's story about a coin alone is crypto news.
+    let topic = |s: &Story| {
+        if s.assets.is_empty() || s.assets.iter().any(stock) { s.topic } else { Topic::Crypto }
+    };
+    // Some publishers only allow showing their stories, so those never get this far.
+    let allowed: Vec<&Story> = all.iter().filter(|s| !s.display_only).collect();
+    let choose = |about_something: bool, total: usize| -> Vec<&Story> {
+        let of = |t: Topic| -> Vec<&Story> {
+            allowed.iter().copied().filter(|s| s.assets.is_empty() != about_something && topic(s) == t).collect()
+        };
+        let (markets, crypto) = (of(Topic::Markets), of(Topic::Crypto));
+        let wanted = (total as f64 * stock_share + 0.5).floor() as usize;
+        let room = markets.len().min(wanted.max(total.saturating_sub(crypto.len())));
+        if !about_something {
+            return markets.iter().take(room).chain(crypto.iter().take(total - room)).copied().collect();
+        }
+        // A story about a company and an ETF is company news.
+        let (companies, funds): (Vec<&Story>, Vec<&Story>) =
+            markets.into_iter().partition(|s| s.assets.iter().any(|a| company(a)));
+        let for_funds = funds.len().min((room / 2).max(room.saturating_sub(companies.len())));
+        let in_turns: Vec<Vec<&str>> = companies.iter().map(|s| about(s).filter(|a| company(a)).collect()).collect();
+        let by_part: Vec<Vec<&str>> = funds.iter().map(|s| about(s).collect()).collect();
+        let coins: Vec<Vec<&str>> = crypto.iter().map(|s| about(s).collect()).collect();
+        let mut out: Vec<&Story> = turns(&in_turns, room - for_funds).into_iter().map(|i| companies[i]).collect();
+        out.extend(weighted(&by_part, for_funds, &split.etfs).into_iter().map(|i| funds[i]));
+        out.extend(turns(&coins, total - room).into_iter().map(|i| crypto[i]));
+        out
+    };
+    let say = |s: &Story| {
+        let mut one = json!({
+            "headline": s.title, "source": s.source, "url": s.url, "time": iso(s.time), "summary": s.summary,
+        });
+        if !s.assets.is_empty() {
+            one["yourAssets"] = json!(s.assets);
+        }
+        one
+    };
+    choose(true, 24).into_iter().chain(choose(false, 10)).map(say).collect()
+}
+
+fn about(s: &Story) -> impl Iterator<Item = &str> {
+    s.assets.iter().map(String::as_str)
 }
 
 struct Feed {

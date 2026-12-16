@@ -29,7 +29,7 @@ async function saveBrief(brief: Brief): Promise<void> {
   await writeEncrypted(DOC, [brief, ...all].slice(0, KEEP));
 }
 
-function userPrompt(kind: BriefKind, ctx: AiContext, news: Headlines): string {
+export function userPrompt(kind: BriefKind, ctx: AiContext, news: Headlines): string {
   return [
     `Write the "${BRIEF_META[kind].label}" brief. ${BRIEF_META[kind].focus}`,
     `Current time: ${ctx.melbourneTime} (Melbourne).`,

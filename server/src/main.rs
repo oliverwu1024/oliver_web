@@ -1,8 +1,9 @@
+use desk_server::ai::Claude;
 use desk_server::boxes::Key;
 use desk_server::candles::Prices;
 use desk_server::net::Net;
 use desk_server::store::{Place, Store};
-use desk_server::web::{About, App, router, setting};
+use desk_server::web::{App, router, setting};
 use std::error::Error;
 use std::net::{Ipv4Addr, SocketAddr};
 
@@ -25,16 +26,18 @@ async fn main() -> Result<(), Box<dyn Error>> {
         prices: Prices::new()?,
         store: Store::new(place, Key::parse(&need("DATA_ENCRYPTION_KEY")?)?)?,
         net: Net::new()?,
-        about: About {
-            ai: setting("ANTHROPIC_API_KEY").is_some(),
-            budget_usd: setting("AI_MONTHLY_BUDGET_USD")
-                .and_then(|v| v.parse().ok())
-                .filter(|v: &f64| v.is_finite() && *v >= 0.0)
-                .unwrap_or(60.0),
-        },
+        claude: setting("ANTHROPIC_API_KEY").map(|key| {
+            let mut claude = Claude::new(key);
+            // For trying things out: a pretend Claude, on this computer and nowhere else.
+            if let Some(host) = setting("CLAUDE_TEST_HOST").filter(|h| h.starts_with("http://127.0.0.1:")) {
+                claude.host = host;
+            }
+            claude
+        }),
+        writing: Default::default(),
         wallets: Default::default(),
         telegram_token: setting("TELEGRAM_BOT_TOKEN"),
-        telegram_owner: Default::default(),
+        told: Default::default(),
         secret,
     };
     app.load_settings().await;

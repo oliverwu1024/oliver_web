@@ -53,6 +53,13 @@ const { buildOverview } = await import("@/lib/desk/overview");
 const { comingUp } = await import("@/lib/desk/coming");
 const { getNews } = await import("@/lib/news/load");
 const { fairShare } = await import("@/lib/news/rss");
+const { userPrompt } = await import("@/lib/ai/briefs");
+const { splitBriefText, templateBrief } = await import("@/lib/ai/briefs-shared");
+const { sourcesOf, textOf } = await import("@/lib/ai/client");
+const { shapeContext } = await import("@/lib/ai/context");
+const { costUsd } = await import("@/lib/ai/pricing");
+const { headlinesForAi } = await import("@/lib/news/load");
+const { splitStocks } = await import("@/lib/news/weights");
 const { fmtMoney, fmtPrice } = await import("@/lib/portfolio/format");
 const { loadSnapshots } = await import("@/lib/portfolio/snapshots");
 const { parseAccounts } = await import("@/lib/schwab/parse");
@@ -137,6 +144,45 @@ const FEEDS: [string, string][] = [
 ];
 const FOLLOWED = [{ market: "crypto", symbol: "BTC", name: "Bitcoin" }, { market: "stock", symbol: "NVDA", name: "NVDA" }, { market: "crypto", symbol: "OP", name: "Optimism" }, { market: "stock", symbol: "BRK.B", name: "x" }, { market: "crypto", symbol: "SOL", name: "Solana" }, { market: "crypto", symbol: "ETH", name: "x" }, { market: "crypto", symbol: "HYPE", name: "Hyperliquid" }, { market: "crypto", symbol: "ODD", name: "a+b)" }] as const;
 
+// --- Briefs ---
+const bought = (market: "crypto" | "stock", symbol: string, date: string, qty: number, price: number, usdRate: number, thesis: string) => ({ id: date, date, market, symbol, qty, price, fees: 1.5, currency: "AUD", usdRate, thesis, createdAt: 1 });
+const BUYS = [bought("stock", "VOO", "2026-12-01", 1.5, 930, 0.65, "why 🎈".repeat(80)), bought("crypto", "DOGE", "2026-11-20", 1000, 0.1234567, 1, ""), ...Array.from({ length: 16 }, (_, i) => bought("crypto", "BTC", `2026-10-${10 + i}`, 0.01, 60_000 + i, 1, `n${i}`))];
+const PAID = { "stock:VOO": 641.02, "crypto:BTC": 44_655.555 };
+const dayOf = (pnlUsd: number, returnPct: number | null) => ({ value: [], pnl: [], pnlUsd, volumeUsd: 0, returnPct, maxDrawdownPct: null });
+const botAt = (side: "long" | "short", coin: string, leverage: number, valueUsd: number) => ({ coin, side, size: 1, entryUsd: 1, markUsd: 1, valueUsd, pnlUsd: 0, roePct: 0, leverage, liquidationUsd: null, fundingUsd: 0 });
+const BOTS = [
+  { label: "tradebot", accountUsd: 812.345, performance: { day: dayOf(-12.5, -1.5), week: dayOf(30.49, 4), month: dayOf(-0.4, -0.05), allTime: dayOf(0, null) }, positions: [botAt("long", "ETH", 3, 552.1), botAt("short", "BTC", 2.5, 899.5)] },
+  { label: "tradebot", accountUsd: 0, performance: { day: dayOf(0, null), week: dayOf(0, null), month: dayOf(0, null), allTime: dayOf(0, null) }, positions: [] },
+  null,
+];
+const MARK = "=== TELEGRAM ===";
+const REPLIES = [
+  `Let me look.\n# BTC near support\n## Markets\n- up\n${MARK}\n📈 short`, "## Markets\n- **up** `now` #1\n* _x_", `#  ${"Long 🎈".repeat(40)}  \n\nbody ${"y".repeat(1000)}`, `# T\n${MARK}\n${"🎈".repeat(2000)}`, "#\nodd", `#nothing\n${MARK}`, "",
+];
+const cite = (url: string, title: string | null, type = "web_search_result_location") => ({ type, url, title, cited_text: "", encrypted_index: "" });
+const CONTENT = [
+  { type: "thinking", thinking: "", signature: "s" }, { type: "text", text: "# A", citations: [cite("https://a.test/x", "A"), cite("https://a.test/x", "Again"), cite("javascript:1", "Bad"), cite("http://b.test/y?z=1", null)] },
+  { type: "server_tool_use", id: "1", name: "web_search", input: {} }, { type: "text", text: "\nB", citations: null }, { type: "text", text: "C", citations: [cite("https://c.test", "C", "char_location"), ...Array.from({ length: 14 }, (_, i) => cite(`https://d.test/${i}`, `${i}`))] },
+];
+const SPENT = [null, {}, { input_tokens: 12_345, output_tokens: 6_789, cache_creation_input_tokens: 2_000, cache_read_input_tokens: 90_000, server_tool_use: { web_search_requests: 3 } }, { input_tokens: 5, server_tool_use: null }];
+
+/** A day's worth of made-up stories, about a mix of things. */
+const rand = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function stories(seed: number, count: number, names: string[]) {
+  const r = rand(seed);
+  return Array.from({ length: count }, (_, i) => ({
+    title: `Story ${i}`, url: `https://s.test/${i}`, source: "S", time: NOW - i * 61_001, summary: i % 3 ? "" : "More", topic: r() > 0.5 ? "markets" as const : "crypto" as const,
+    assets: r() > 0.3 ? [...new Set(Array.from({ length: 1 + Math.floor(r() * 2.5) }, () => names[Math.floor(r() ** 2 * names.length)]))] : [], ...(r() > 0.9 ? { displayOnly: true } : {}),
+  }));
+}
+const MIXES = [
+  { stories: stories(1, 160, ["NVDA", "VOO", "BTC", "KO", "QQQ", "ETH", "SOL", "SCHD"]), share: 2 / 3, held: [{ symbol: "NVDA", valueUsd: 900, etf: false }, { symbol: "VOO", valueUsd: 700, etf: true }, { symbol: "QQQ", valueUsd: 250, etf: true }], followed: ["NVDA", "VOO", "KO", "QQQ", "SCHD"] },
+  { stories: stories(2, 60, ["BTC", "ETH", "AMD", "VOO"]), share: 0.15, held: [], followed: ["AMD", "VOO", "QQQ"] },
+  { stories: stories(3, 40, ["VOO", "QQQ", "BTC"]), share: 2 / 3, held: [{ symbol: "VOO", valueUsd: -5, etf: true }], followed: ["VOO", "QQQ"] },
+  { stories: stories(4, 12, ["BTC"]), share: 2 / 3, held: [], followed: [] },
+  { stories: [], share: 0.5, held: [], followed: ["KO"] },
+].map((m) => ({ ...m, followed: m.followed.map((symbol) => ({ symbol, name: symbol === "AMD" ? "Some ETF thing" : symbol })) }));
+
 const MONEY = [0, 0.5, 0.125, 0.005, 1, 1.005, 2.675, 999.995, 1234.5, 1234567.891, 60_000, 12, 1.115, 8.345, -5.5, -0.001];
 const PRICES = [...MONEY.filter((v) => v >= 0), 0.99999, 0.0031, 0.000012345, 0.123456, 0.12345, 0.9, 0.00010005];
 
@@ -149,8 +195,11 @@ async function record() {
       ...s, snapshots, currency, perUsd, today: "2026-12-15", yesterday: "2026-12-14",
       coming: comingUp({ now: NOW, orders: ORDERS.map((o) => ({ t: o.runAt, text: `Buy ${describeDraft(o)}` })), signInExpires: s.brokerage.signInExpires }),
     }));
+    const context = shapeContext(d, await loadSnapshots(), new Date(NOW + scenarios.length * 7 * HOUR), { buys: scenarios.length ? [] : BUYS, prices: PAID }, BOTS[scenarios.length] as Parameters<typeof shapeContext>[4]);
+    const asked = userPrompt("asia", context, [{ headline: "h" }] as unknown as Parameters<typeof userPrompt>[2]).replace(/_json>[^]*<\/port/, "_json>…</port");
     scenarios.push({
       ...s,
+      brief: { context, asked, plain: templateBrief("asia", context, "why") },
       targets: JSON.stringify(s.targets),
       want: {
         insights: {
@@ -169,6 +218,13 @@ async function record() {
   return {
     now: NOW,
     scenarios,
+    briefs: {
+      buys: BUYS, paid: PAID, bots: BOTS,
+      replies: REPLIES.map((text) => [text, splitBriefText(text, "Usual")]),
+      content: { blocks: CONTENT, text: textOf(CONTENT as unknown as Parameters<typeof textOf>[0]), sources: sourcesOf(CONTENT as unknown as Parameters<typeof sourcesOf>[0]) },
+      spent: SPENT.map((u) => [u, costUsd(u)]),
+      mixes: MIXES.map((m) => { const split = splitStocks(m.held, m.followed); return { ...m, split: { companies: [...split.companies], etfs: [...split.etfs] }, want: headlinesForAi(m.stories, m.share, split) }; }),
+    },
     orders: ORDERS.map((draft) => ({ draft })),
     accounts: ACCOUNTS.map((body) => ({ body, parsed: parsed(body) })),
     news: { feeds: FEEDS, followed: FOLLOWED, merged: news, page: buildNews(news, FOLLOWED.map((f) => ({ market: f.market, key: f.symbol }))), shared: fairShare(news, 12) },
