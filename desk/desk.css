@@ -84,8 +84,11 @@ body:has([data-desk]) { background: var(--background) !important; } /* !importan
 .dk-holdings :is(td, th):last-child { padding-right: 24px; padding-left: 14px; }
 .dk-holdings td { text-align: right; white-space: nowrap; }
 .dk-holdings tbody th :is(a, span) { display: flex; align-items: center; min-height: 46px; padding-left: 24px; color: var(--foreground); text-decoration: none; overflow-wrap: anywhere; }
-.dk-holdings tbody tr:first-child span { font-weight: 600; }
-.dk-holdings tbody tr:not(:first-child):hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
+.dk-holdings tbody :is(a, span) { min-height: 38px !important; }
+.dk-holdings abbr { text-decoration: none; }
+.dk-holdings .dk-part > * { font-weight: 600; padding-top: 14px; }
+.dk-holdings tbody:not(:nth-of-type(1)) .dk-part > * { border-top: 1px solid var(--dk-line); }
+.dk-holdings tbody tr:has(a):hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
 .dk-sort { background: none; border: 0; padding: 4px 0; color: var(--muted) !important; }
 th[aria-sort="descending"] .dk-sort { color: var(--foreground) !important; text-decoration: underline; text-underline-offset: 4px; }
 

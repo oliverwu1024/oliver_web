@@ -28,7 +28,7 @@ const input = (over: Partial<OverviewInput> = {}): OverviewInput => ({
     history: [], range: "1d", sources: [{ label: "Main", ok: true }], demo: false, updatedAt: 5,
   },
   cash: { accounts: [{ id: "a", bank: "Bank", name: "Saver", type: "Savings", currency: "AUD", amount: 750, note: "", updatedAt: 0, valueUsd: 500 }], totalUsd: 500, storage: "redis" },
-  brokerage: schwab(), snapshots: [], currency: "USD", perUsd: 1, today: "2026-12-15", yesterday: "2026-12-14", coming: [],
+  brokerage: schwab(), snapshots: [], currency: "USD", perUsd: 1, today: "2026-12-15", yesterday: "2026-12-14", coming: [], order: { companies: [], etfs: [] },
   ...over,
 });
 
@@ -58,8 +58,8 @@ describe("desk overview", () => {
 
   it("keeps small holdings, stablecoins, the bot and loans on lines of their own", () => {
     const rows = buildOverview(input()).rows;
-    expect(rows.map((r) => r.id)).toEqual(["crypto:ETH", "stock:VOO", "small", "cash", "stables", "bot", "debt"]);
-    expect(rows.find((r) => r.id === "stables")?.move).toBeNull();
+    expect(rows.map((r) => r.id)).toEqual(["crypto:ETH", "stock:VOO", "small", "cash", "crypto:USDC", "bot", "debt"]);
+    expect(rows.find((r) => r.id === "crypto:USDC")).toMatchObject({ kind: "stables", symbol: "USDC" });
     expect(rows.find((r) => r.id === "debt")?.value).toBe(-150);
   });
 

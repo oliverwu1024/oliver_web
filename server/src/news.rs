@@ -3,7 +3,7 @@
 
 use crate::candles::Market;
 use crate::context::iso;
-use crate::names::{in_news, is_etf};
+use crate::names::{in_news, is_etf, is_stablecoin};
 use crate::net::Net;
 use futures_util::stream::{self, StreamExt};
 use regex::Regex;
@@ -409,7 +409,11 @@ fn feeds(assets: &[Followed]) -> Vec<Feed> {
     // Coins the sites above rarely cover.
     let searches = [("AVAX", "Avalanche%20AVAX%20crypto"), ("HYPE", "Hyperliquid%20HYPE")];
     for a in assets.iter().filter(|a| a.market == Market::Crypto) {
-        let Some((_, words)) = searches.iter().find(|(s, _)| *s == a.symbol) else { continue };
+        let words = match searches.iter().find(|(s, _)| *s == a.symbol) {
+            Some((_, words)) => (*words).to_owned(),
+            None if is_stablecoin(&a.symbol) => format!("{}%20stablecoin", a.symbol),
+            None => continue,
+        };
         let url = format!("https://news.google.com/rss/search?q={words}%20when%3A3d&hl=en-US&gl=US&ceid=US:en");
         out.push(Feed {
             source: "Google News",

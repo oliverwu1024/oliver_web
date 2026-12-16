@@ -283,7 +283,7 @@ async fn headlines(app: &App, words: &[&str]) -> String {
         let Some((market, symbol)) = found else { return format!("I couldn't find {}.", typed.to_uppercase()) };
         (vec![Followed { market, symbol, name: String::new() }], 24 * 7)
     } else {
-        (insights::followed(&insights::load(app, HOUR).await.rows), 72)
+        (insights::followed(&insights::load(app, HOUR).await), 72)
     };
     news_text(&fair_share(&news(&app.net, &assets, hours).await, 10), !words.is_empty())
 }

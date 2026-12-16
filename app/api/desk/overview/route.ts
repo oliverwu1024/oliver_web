@@ -1,5 +1,7 @@
 import { comingUp } from "@/lib/desk/coming";
 import { buildOverview } from "@/lib/desk/overview";
+import { NO_ORDER, type StockOrder } from "@/lib/desk/stock-order";
+import { readEncrypted } from "@/lib/portfolio/secure-store";
 import { respond } from "@/lib/desk/respond";
 import { getPortfolio } from "@/lib/portfolio";
 import { getCash } from "@/lib/portfolio/cash";
@@ -12,17 +14,18 @@ export const maxDuration = 60;
 
 export const GET = (req: Request) =>
   respond(async () => {
-    const [crypto, cash, fx, snapshots, brokerage, scheduled] = await Promise.all([
+    const [crypto, cash, fx, snapshots, brokerage, scheduled, order] = await Promise.all([
       getPortfolio("1d", { history: false }),
       getCash(),
       getDisplayFx(),
       loadSnapshots().catch(() => []),
       getBrokerage(),
       loadScheduled().catch(() => []),
+      readEncrypted<StockOrder>("stock-order").catch(() => null),
     ]);
     const now = Date.now();
     return buildOverview({
-      crypto, cash, brokerage, snapshots,
+      crypto, cash, brokerage, snapshots, order: order ?? NO_ORDER,
       currency: fx.currency,
       perUsd: fx.perUsd,
       today: melbourneDate(new Date(now)),

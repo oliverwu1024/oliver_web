@@ -139,7 +139,7 @@ export function makeToolRunner(maxAgeMs?: number) {
         return { amountUsd: amount, plan: planDeploy(amount, d.positions, targets, { useTilt: input.lean_to_dips !== false }) };
       }
       case "get_headlines":
-        return headlinesForAi(await getNews(assetsOf((await getInsights()).radar)));
+        return headlinesForAi(await getNews(assetsOf(await getInsights())));
       case "get_recent_briefs":
         return (await loadBriefs()).slice(0, 4).map((b) => ({ kind: b.kind, createdAt: b.createdAt, title: b.title, text: b.body.slice(0, 4000) }));
       default:

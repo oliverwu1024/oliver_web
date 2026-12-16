@@ -2,14 +2,13 @@
 
 import { useState } from "react";
 import type { DeskIdea, DeskOverview, DeskRow } from "@/lib/desk/types";
+import { arrange } from "@/lib/desk/stock-order";
 import Headlines from "../Headlines";
 import NetWorth from "../NetWorth";
 import { assetHref, go, href, useData } from "../store";
 import { Go, money, percent, Show, tone, when, whole } from "../ui";
 
 const FIVE_MINUTES = 5 * 60_000;
-type Sort = "value" | "today";
-
 /** Each line opens where that thing lives. */
 export function homeOf(r: DeskRow): string {
   switch (r.kind) {
@@ -17,28 +16,69 @@ export function homeOf(r: DeskRow): string {
     case "bot": return href({ page: "bot" });
     // Schwab holds a few things without a chart or a buy page, like bonds.
     case "asset": return r.market === "stock" && !r.chartable ? href({ page: "orders" }) : assetHref(r.id);
-    case "small": return href({ page: r.parts?.every((p) => p.wallet === "Schwab") ? "orders" : "crypto" });
-    default: return href({ page: "crypto" }); // stablecoins and loans
+    case "stables": return assetHref(r.id);
+    default: return href({ page: "crypto" }); // small coins and loans
   }
 }
 
+interface Part {
+  title: string;
+  rows: DeskRow[];
+}
+
+/** Everything owned, in the owner's order: ETFs, stocks, coins, stablecoins, cash. What is empty is left out. */
+export function inParts(o: Pick<DeskOverview, "rows" | "order">): Part[] {
+  const of = (...kinds: DeskRow["kind"][]) => o.rows.filter((r) => kinds.includes(r.kind));
+  const stocks = of("asset").filter((r) => r.market === "stock").map((r) => ({ ...r, symbol: r.symbol!, etf: !!r.etf }));
+  const { companies, etfs } = arrange(stocks, o.order);
+  return [
+    { title: "ETFs", rows: etfs },
+    { title: "Stocks", rows: companies },
+    { title: "Crypto", rows: [...of("asset").filter((r) => r.market === "crypto"), ...of("small")] },
+    { title: "Stablecoins", rows: of("stables") },
+    { title: "Cash", rows: of("cash") },
+    { title: "Trading bot", rows: of("bot") },
+    { title: "Loans", rows: of("debt") },
+  ].filter((p) => p.rows.length > 0);
+}
+
+/** A part's value and move. Parts with nothing that moves, like cash, have no move. */
+export function total(rows: DeskRow[]): { value: number; movePct: number | null } {
+  const value = rows.reduce((n, r) => n + r.value, 0);
+  const moved = rows.filter((r) => r.move != null);
+  const move = moved.reduce((n, r) => n + r.move!, 0);
+  const before = value - move;
+  return { value, movePct: moved.length && before !== 0 ? (move / Math.abs(before)) * 100 : null };
+}
+
+type Sort = "mine" | "value" | "today";
+
 function Holdings({ o }: { o: DeskOverview }) {
-  const [sort, setSort] = useState<Sort>("value");
-  const rows = sort === "value" ? o.rows : [...o.rows].sort((a, b) => Math.abs(b.movePct ?? 0) - Math.abs(a.movePct ?? 0));
-  const line = (key: string, name: string, value: number, move: number | null, to?: string) => (
-    <tr key={key}>
-      <th scope="row">{to ? <Go to={to}>{name}</Go> : <span>{name}</span>}</th>
-      <td>{whole(value, o.currency)}</td>
-      <td className={tone(move)}>{percent(move)}</td>
-    </tr>
-  );
+  const [sort, setSort] = useState<Sort>("mine");
+  const by = { mine: null, value: (r: DeskRow) => r.value, today: (r: DeskRow) => Math.abs(r.movePct ?? 0) }[sort];
+  const sorted = (rows: DeskRow[]) => (by ? [...rows].sort((a, b) => by(b) - by(a)) : rows);
+  const numbers = (value: number, move: number | null) => <><td>{whole(value, o.currency)}</td><td className={tone(move)}>{percent(move)}</td></>;
+  // A second click goes back to the owner's order.
   const head = (k: Sort, text: string) => (
-    <th scope="col" aria-sort={sort === k ? "descending" : "none"}><button type="button" className="dk-sort" onClick={() => setSort(k)}>{text}</button></th>
+    <th scope="col" aria-sort={sort === k ? "descending" : "none"}><button type="button" className="dk-sort" onClick={() => setSort(sort === k ? "mine" : k)}>{text}</button></th>
   );
   return (
     <table className="dk-holdings">
       <thead><tr><th scope="col">What you own</th>{head("value", "Value")}{head("today", "Today")}</tr></thead>
-      <tbody>{line("all", "Everything", o.net, o.movePct)}{rows.map((r) => line(r.id, r.name, r.value, r.movePct, homeOf(r)))}</tbody>
+      <tbody><tr className="dk-part"><th scope="row"><span>Everything</span></th>{numbers(o.net, o.movePct)}</tr></tbody>
+      {inParts(o).map(({ title, rows }) => {
+        const t = total(rows);
+        // Cash, the bot and loans are one line each, so the heading is the line.
+        const alone = rows.length === 1 && rows[0].name === title ? rows[0] : null;
+        return (
+          <tbody key={title}>
+            <tr className="dk-part"><th scope="row">{alone ? <Go to={homeOf(alone)}>{title}</Go> : <span>{title}</span>}</th>{numbers(t.value, t.movePct)}</tr>
+            {!alone && sorted(rows).map((r) => (
+              <tr key={r.id}><th scope="row"><Go to={homeOf(r)}>{r.market === "stock" ? <abbr title={r.name}>{r.symbol}</abbr> : r.name}</Go></th>{numbers(r.value, r.movePct)}</tr>
+            ))}
+          </tbody>
+        );
+      })}
     </table>
   );
 }

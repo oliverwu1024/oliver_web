@@ -6,7 +6,7 @@ import type { DeskCrypto } from "@/lib/desk/types";
 import { chainName, fmtPrice, fmtQty, KIND_LABEL } from "@/lib/portfolio/format";
 import { cryptoTotals } from "@/lib/portfolio/totals";
 import type { Holding, Range } from "@/lib/portfolio/types";
-import { chartSymbol } from "@/lib/market/symbols";
+import { coinOf } from "@/lib/market/symbols";
 import { BOT_SYMBOL } from "@/lib/portfolio/types";
 import Line from "../Line";
 import { assetHref, go, parseAsset, useQuery, useSteady } from "../store";
@@ -35,9 +35,9 @@ export function groupHoldings(holdings: Holding[], view: View): { name: string; 
   return rows.map(([name, value]) => ({ name, value, pct: (value / total) * 100 }));
 }
 
-/** The page of a holding's coin. Stablecoins don't have one: their chart is a flat line. */
+/** The page of a holding's coin. The trading bot has its own. */
 export function coinHref(symbol: string): string | null {
-  const s = symbol === BOT_SYMBOL ? null : chartSymbol(symbol);
+  const s = symbol === BOT_SYMBOL ? null : coinOf(symbol);
   return s && parseAsset(`crypto:${s}`) ? assetHref(`crypto:${s}`) : null;
 }
 

@@ -3,15 +3,16 @@
 use crate::candles::Market;
 use crate::holdings::{BOT, Holding, Kind, Portfolio, older_copies};
 use crate::insights::Snapshot;
-use crate::names::{chart_symbol, is_stablecoin};
+use crate::names::{coin_of, is_etf, is_stablecoin};
 use crate::pages::Bank;
 use crate::schedule::Event;
 use crate::schwab::{Brokerage, Status};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-/// Holdings worth less than this share one line.
+/// Coins worth less than this share one line. Stocks never do: the owner keeps small amounts of many, in an order of their own.
 const SMALL_USD: f64 = 10.0;
+const DUST_USD: f64 = 1.0;
 
 pub struct Inputs {
     pub crypto: Portfolio,
@@ -24,6 +25,8 @@ pub struct Inputs {
     pub today: String,
     pub yesterday: String,
     pub coming: Vec<Event>,
+    /// How the owner wants stocks listed.
+    pub order: Value,
 }
 
 #[derive(Clone, Serialize)]
@@ -70,6 +73,8 @@ pub struct Row {
     icon_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     chartable: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    etf: Option<bool>,
     /// Unknown when wrapped and staked versions are mixed, since one count would mislead.
     #[serde(skip_serializing_if = "Option::is_none")]
     qty: Option<Option<f64>>,
@@ -97,6 +102,7 @@ impl Row {
             symbol: None,
             icon_url: None,
             chartable: None,
+            etf: None,
             qty: None,
             avg_usd: None,
             gain: None,
@@ -143,10 +149,10 @@ fn crypto_rows(p: &Portfolio) -> Vec<Row> {
             line(&mut rows, "debt", Line::Debt, "Loans").include(h);
         } else if h.symbol == BOT {
             line(&mut rows, "bot", Line::Bot, "Trading bot").include(h);
-        } else if is_stablecoin(&h.symbol) {
-            line(&mut rows, "stables", Line::Stables, "Stablecoins").include(h);
-        } else if let Some(symbol) = chart_symbol(&h.symbol) {
-            let row = line(&mut rows, &format!("crypto:{symbol}"), Line::Asset, &symbol);
+        } else {
+            let symbol = coin_of(&h.symbol);
+            let kind = if is_stablecoin(&symbol) { Line::Stables } else { Line::Asset };
+            let row = line(&mut rows, &format!("crypto:{symbol}"), kind, &symbol);
             row.include(h);
             (row.market, row.chartable) = (Some(Market::Crypto), Some(true));
             // The coin itself names the line. A wrapped version only does if it's all there is.
@@ -157,7 +163,7 @@ fn crypto_rows(p: &Portfolio) -> Vec<Row> {
             row.symbol = Some(symbol);
         }
     }
-    for r in rows.iter_mut().filter(|r| r.kind == Line::Asset) {
+    for r in rows.iter_mut().filter(|r| matches!(r.kind, Line::Asset | Line::Stables)) {
         let parts = r.parts.as_deref().unwrap_or_default();
         let same = parts.windows(2).all(|w| w[0].symbol.to_uppercase() == w[1].symbol.to_uppercase());
         r.qty = Some(same.then(|| parts.iter().map(|p| p.qty).sum()));
@@ -173,6 +179,7 @@ fn stock_rows(b: &Brokerage) -> impl Iterator<Item = Row> {
             market: Some(Market::Stock),
             symbol: Some(p.symbol.clone()),
             chartable: Some(p.chartable),
+            etf: Some(is_etf(&p.symbol, &p.name, &p.asset_type)),
             value: p.value_usd,
             moved: p.day_change_usd,
             qty: Some(Some(p.qty)),
@@ -239,6 +246,7 @@ pub struct Overview {
     since: Option<Since>,
     classes: Vec<Class>,
     rows: Vec<Row>,
+    order: Value,
     history: Vec<Day>,
     cash: Vec<Value>,
     notices: Vec<String>,
@@ -256,42 +264,39 @@ pub fn build(x: Inputs) -> Overview {
     let of = |kind: Line| sum(&|r: &Row| r.kind == kind);
     let market = |m: Market| sum(&|r: &Row| r.kind == Line::Asset && r.market == Some(m));
 
-    // Coins and stocks by size, then one line for the small ones, then everything else.
-    let (mut lines, small): (Vec<Row>, Vec<Row>) =
-        drafts.iter().filter(|r| r.kind == Line::Asset).cloned().partition(|r| r.value.abs() >= SMALL_USD);
-    lines.sort_by(|a, b| b.value.total_cmp(&a.value));
+    // Coins and stocks by size, then one line for the small coins, then everything else.
+    let is_small = |r: &Row| {
+        let least = match (r.kind, r.market) {
+            (Line::Stables, _) => DUST_USD,
+            (_, Some(Market::Crypto)) => SMALL_USD,
+            _ => 0.0,
+        };
+        r.value.abs() < least
+    };
+    let owned = drafts.iter().filter(|r| matches!(r.kind, Line::Asset | Line::Stables)).cloned();
+    let (small, mut shown): (Vec<Row>, Vec<Row>) = owned.partition(is_small);
+    shown.sort_by(|a, b| b.value.total_cmp(&a.value));
+    let (mut lines, stables): (Vec<Row>, Vec<Row>) = shown.into_iter().partition(|r| r.kind == Line::Asset);
     if !small.is_empty() {
         let moves: Vec<f64> = small.iter().filter_map(|r| r.moved).collect();
-        let parts = small.iter().flat_map(|r| {
-            r.parts.clone().unwrap_or_else(|| {
-                vec![Part {
-                    symbol: r.symbol.clone().unwrap_or_default(),
-                    wallet: "Schwab".into(),
-                    chain: String::new(),
-                    kind: Kind::Wallet,
-                    protocol: None,
-                    qty: r.qty.flatten().unwrap_or(0.0),
-                    value: r.value,
-                }]
-            })
-        });
+        let parts = small.iter().flat_map(|r| r.parts.clone().unwrap_or_default());
         lines.push(Row {
             value: small.iter().fold(0.0, |a, r| a + r.value),
             moved: (!moves.is_empty()).then(|| moves.iter().sum()),
             parts: Some(parts.collect()),
-            ..Row::new("small", Line::Small, "Small holdings")
+            ..Row::new("small", Line::Small, "Small coins")
         });
     }
     if !x.bank.accounts.is_empty() || account_cash != 0.0 {
         lines.push(Row { value: cash_usd, ..Row::new("cash", Line::Cash, "Cash") });
     }
-    for kind in [Line::Stables, Line::Bot, Line::Debt] {
+    lines.extend(stables);
+    for kind in [Line::Bot, Line::Debt] {
         lines.extend(drafts.iter().filter(|r| r.kind == kind).cloned());
     }
     for r in &mut lines {
-        let moved = r.moved.filter(|_| r.kind != Line::Stables);
-        r.move_pct = moved.and_then(|m| pct_of(m, r.value));
-        r.moved = moved.map(|m| m * k);
+        r.move_pct = r.moved.and_then(|m| pct_of(m, r.value));
+        r.moved = r.moved.map(|m| m * k);
         r.value *= k;
         r.gain = r.gain.map(|g| g.map(|g| g * k));
         if let Some(parts) = &mut r.parts {
@@ -394,6 +399,7 @@ pub fn build(x: Inputs) -> Overview {
             .collect(),
         history: x.snapshots.iter().map(day).collect(),
         rows: lines,
+        order: x.order,
         cash,
         notices,
         schwab: x.brokerage.status,

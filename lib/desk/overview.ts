@@ -1,15 +1,19 @@
 import type { CashSummary } from "@/lib/portfolio/cash";
 import type { BrokerageState } from "@/lib/schwab/brokerage";
 import type { Snapshot } from "@/lib/portfolio/snapshot-shared";
-import { chartSymbol, isStablecoin } from "@/lib/market/symbols";
+import { coinOf, isStablecoin } from "@/lib/market/symbols";
 import { cryptoTotals, olderCopies } from "@/lib/portfolio/totals";
 import { BOT_SYMBOL, type Portfolio } from "@/lib/portfolio/types";
+import { isEtf } from "@/lib/news/weights";
+import type { StockOrder } from "./stock-order";
 import type { DeskClass, DeskEvent, DeskOverview, DeskRow } from "./types";
 
 /** Builds the desk's overview from loaded data. Pure, so the Rust version can be checked against the same tests. */
 
-/** Holdings worth less than this share one line. */
+/** Coins worth less than this share one line. Stocks never do: the owner keeps small amounts of many, in an order of their own. */
 export const SMALL_USD = 10;
+const DUST_USD = 1;
+const isSmall = (d: Draft) => Math.abs(d.valueUsd) < (d.kind === "stables" ? DUST_USD : d.market === "crypto" ? SMALL_USD : 0);
 
 export interface OverviewInput {
   crypto: Portfolio;
@@ -22,6 +26,7 @@ export interface OverviewInput {
   today: string;
   yesterday: string;
   coming: DeskEvent[];
+  order: StockOrder;
 }
 
 const pctOf = (move: number, now: number) => {
@@ -44,10 +49,9 @@ function cryptoRows(p: Portfolio): Draft[] {
   for (const h of p.holdings) {
     if (h.kind === "loan" || h.value < 0) add("debt", { kind: "debt", name: "Loans" }, h);
     else if (h.symbol === BOT_SYMBOL) add("bot", { kind: "bot", name: "Trading bot" }, h);
-    else if (isStablecoin(h.symbol)) add("stables", { kind: "stables", name: "Stablecoins" }, h);
     else {
-      const symbol = chartSymbol(h.symbol)!;
-      const g = add(`crypto:${symbol}`, { kind: "asset", market: "crypto", symbol, chartable: true, name: symbol }, h);
+      const symbol = coinOf(h.symbol);
+      const g = add(`crypto:${symbol}`, { kind: isStablecoin(symbol) ? "stables" : "asset", market: "crypto", symbol, chartable: true, name: symbol }, h);
       // The coin itself names the line; a wrapped version only does if it's all there is.
       if (h.symbol.toUpperCase() === symbol || g.name === symbol) {
         g.name = h.name || symbol;
@@ -56,7 +60,7 @@ function cryptoRows(p: Portfolio): Draft[] {
     }
   }
   for (const g of groups.values()) {
-    if (g.kind !== "asset") continue;
+    if (g.kind !== "asset" && g.kind !== "stables") continue;
     const same = new Set(g.parts!.map((x) => x.symbol.toUpperCase())).size === 1;
     g.qty = same ? g.parts!.reduce((a, x) => a + x.qty, 0) : null;
   }
@@ -67,7 +71,7 @@ function stockRows(b: BrokerageState): Draft[] {
   return (b.data?.positions ?? []).map((p) => {
     const cost = p.avgUsd == null ? null : p.avgUsd * p.qty;
     return {
-      id: `stock:${p.symbol}`, kind: "asset", market: "stock", symbol: p.symbol, name: p.name || p.symbol, chartable: p.chartable,
+      id: `stock:${p.symbol}`, kind: "asset", market: "stock", symbol: p.symbol, name: p.name || p.symbol, chartable: p.chartable, etf: isEtf(p),
       value: 0, move: null, valueUsd: p.valueUsd, moveUsd: p.dayChangeUsd, qty: p.qty, avgUsd: p.avgUsd,
       gain: cost == null ? null : p.valueUsd - cost,
       gainPct: cost && cost > 0 ? (p.valueUsd / cost - 1) * 100 : null,
@@ -89,20 +93,21 @@ export function buildOverview(x: OverviewInput): DeskOverview {
   const { crypto, cash, brokerage, perUsd } = x;
   const drafts = [...stockRows(brokerage), ...cryptoRows(crypto)];
 
-  const small = drafts.filter((d) => d.kind === "asset" && Math.abs(d.valueUsd) < SMALL_USD);
-  const big = drafts.filter((d) => d.kind === "asset" && Math.abs(d.valueUsd) >= SMALL_USD).sort((a, b) => b.valueUsd - a.valueUsd);
-  const rest = ["stables", "bot", "debt"].flatMap((k) => drafts.filter((d) => d.kind === k));
+  const mine = drafts.filter((d) => d.kind === "asset" || d.kind === "stables");
+  const small = mine.filter(isSmall);
+  const shown = (kind: DeskRow["kind"]) => mine.filter((d) => d.kind === kind && !isSmall(d)).sort((a, b) => b.valueUsd - a.valueUsd);
+  const rest = [...shown("stables"), ...["bot", "debt"].flatMap((k) => drafts.filter((d) => d.kind === k))];
 
   const brokerageCash = brokerage.data?.cashUsd ?? 0;
   const cashUsd = cash.totalUsd + brokerageCash;
-  const lines: Draft[] = [...big];
+  const lines: Draft[] = [...shown("asset")];
   if (small.length) {
     const moves = small.flatMap((d) => (d.moveUsd == null ? [] : [d.moveUsd]));
     lines.push({
-      id: "small", kind: "small", name: "Small holdings", value: 0, move: null,
+      id: "small", kind: "small", name: "Small coins", value: 0, move: null,
       valueUsd: small.reduce((a, d) => a + d.valueUsd, 0),
       moveUsd: moves.length ? moves.reduce((a, b) => a + b, 0) : null,
-      parts: small.flatMap((d) => d.parts ?? [{ symbol: d.symbol!, wallet: "Schwab", chain: "", kind: "wallet", qty: d.qty ?? 0, value: d.valueUsd }]),
+      parts: small.flatMap((d) => d.parts ?? []),
     });
   }
   if (cash.accounts.length || brokerageCash) {
@@ -113,8 +118,8 @@ export function buildOverview(x: OverviewInput): DeskOverview {
   const rows: DeskRow[] = lines.map(({ valueUsd, moveUsd, ...d }) => ({
     ...d,
     value: valueUsd * perUsd,
-    move: moveUsd == null || d.kind === "stables" ? null : moveUsd * perUsd,
-    movePct: moveUsd == null || d.kind === "stables" ? null : pctOf(moveUsd, valueUsd),
+    move: moveUsd == null ? null : moveUsd * perUsd,
+    movePct: moveUsd == null ? null : pctOf(moveUsd, valueUsd),
     ...(d.gain == null ? {} : { gain: d.gain * perUsd }),
     ...(d.parts ? { parts: d.parts.map((p) => ({ ...p, value: p.value * perUsd })).sort((a, b) => Math.abs(b.value) - Math.abs(a.value)) } : {}),
   }));
@@ -167,6 +172,7 @@ export function buildOverview(x: OverviewInput): DeskOverview {
       : null,
     classes: split.filter(([, , v]) => v > 0).map(([key, label, v]) => ({ key, label, value: v * perUsd, pct: (v / owned) * 100 })),
     rows,
+    order: x.order,
     history,
     cash: [
       ...cash.accounts.map((a) => ({ id: a.id, name: [a.bank, a.name].filter(Boolean).join(", "), currency: a.currency, amount: a.amount, value: a.valueUsd == null ? null : a.valueUsd * perUsd })),

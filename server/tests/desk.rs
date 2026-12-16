@@ -129,6 +129,7 @@ fn net_worth() {
                 per_usd,
                 today: "2026-12-15".into(),
                 yesterday: "2026-12-14".into(),
+                order: json!({ "companies": ["KO"], "etfs": ["VOO"] }),
                 coming: coming_up(now, &parse::<Vec<Waiting>>(&g["orders"]), brokerage.sign_in_expires),
                 brokerage,
             });
@@ -165,10 +166,13 @@ fn news_stories() {
         parse_rss(xml("theblock.co"), "The Block", Topic::Crypto),
         parse_rss(xml("id=10000664"), "CNBC", Topic::Markets),
         parse_rss(xml("dowjones"), "MarketWatch", Topic::Markets),
+        parse_rss(xml("federalreserve"), "Federal Reserve", Topic::Markets),
         about("BTC", Topic::Crypto),
         about("NVDA", Topic::Markets),
         about("BRK.B", Topic::Markets),
         parse_google(xml("news.google.com"), "HYPE"),
+        parse_google(xml("news.google.com"), "USDC"),
+        parse_google(xml("news.google.com"), "USDT"),
     ];
     let merged = merge(feeds, &followed, g["now"].as_i64().expect("time"), 72);
     same("merged", &n["merged"], &json!(merged));

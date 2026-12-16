@@ -91,6 +91,11 @@ pub fn position_rows(account: Option<&Account>, quotes: &HashMap<String, Quote>)
     account.into_iter().flat_map(|a| &a.positions).map(row).collect()
 }
 
+/// The owner's own order for their stocks, or an empty one.
+pub fn listed(saved: Result<Option<Value>, crate::store::StoreError>) -> Value {
+    saved.ok().flatten().filter(Value::is_object).unwrap_or_else(|| json!({ "companies": [], "etfs": [] }))
+}
+
 /// The Schwab account: positions, orders, and what the Buy page needs to know.
 pub async fn page(app: &App, currency: &str, now: i64) -> Value {
     let (shown, b, orders, scheduled, watched, listed) = tokio::join!(
@@ -141,7 +146,7 @@ pub async fn page(app: &App, currency: &str, now: i64) -> Value {
         "pasteToFinish": !app.schwab_callback().ends_with("/api/schwab/callback"),
         "account": b.data.as_ref().map(|a| json!({ "totalUsd": a.total_usd, "cashUsd": a.cash_usd })),
         "positions": position_rows(b.data.as_ref(), &quotes),
-        "order": listed.ok().flatten().filter(Value::is_object).unwrap_or_else(|| json!({ "companies": [], "etfs": [] })),
+        "order": self::listed(listed),
         "orders": &orders[..orders.len().min(30)],
         "scheduled": scheduled,
         "buying": {

@@ -108,7 +108,7 @@ async function newsText(args: string[]): Promise<string> {
     const symbol = found && cleanSymbol(found.market, found.rest[0] ?? "");
     if (!symbol) return `I couldn't find ${args[0].toUpperCase()}.`;
     assets = [{ market: found.market, symbol }];
-  } else assets = assetsOf((await loadInsights({ maxAgeMs: MAX_AGE })).radar);
+  } else assets = assetsOf(await loadInsights({ maxAgeMs: MAX_AGE }));
   const items = fairShare(await getNews(assets, args.length ? 24 * 7 : 72), 10);
   return newsLines(items, args.length > 0);
 }

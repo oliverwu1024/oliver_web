@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { held } from "@/desk/pages/Bot";
 import { splitBy } from "@/desk/pages/Cash";
 import { coinHref, groupHoldings } from "@/desk/pages/Crypto";
+import { peg } from "@/desk/peg";
 import { assetHref, parseAsset } from "@/desk/store";
 import { afterBuying } from "@/desk/pages/Buy";
-import { homeOf } from "@/desk/pages/Overview";
+import { homeOf, inParts, total } from "@/desk/pages/Overview";
 import { pickStories, splitStories } from "@/desk/pages/News";
 import type { DeskRow, DeskStory } from "@/lib/desk/types";
 import type { CashRow } from "@/lib/portfolio/cash-shared";
@@ -60,13 +61,13 @@ it("opens each thing in the one place it lives", () => {
   expect(assetHref("stock:BRK.B")).toBe("/desk?page=buy&symbol=BRK.B");
   expect(assetHref("crypto:btc")).toBe("/desk?page=crypto&a=crypto%3ABTC");
   expect(assetHref("bond:X")).toBe("/desk");
-  expect(["BTC", "cbBTC", "USDC", "a b"].map(coinHref)).toEqual([assetHref("crypto:BTC"), assetHref("crypto:BTC"), null, null]);
+  expect(["BTC", "cbBTC", "USDC", "a b"].map(coinHref)).toEqual([assetHref("crypto:BTC"), assetHref("crypto:BTC"), assetHref("crypto:USDC"), null]);
   const home = (r: object) => homeOf(r as DeskRow).replace("/desk?page=", "");
   expect(home({ kind: "asset", market: "stock", id: "stock:VOO", chartable: true })).toBe("buy&symbol=VOO");
   expect(home({ kind: "asset", market: "stock", id: "stock:A BOND", chartable: false })).toBe("orders");
   expect(home({ kind: "asset", market: "crypto", id: "crypto:ETH", chartable: true })).toBe("crypto&a=crypto%3AETH");
-  expect((["cash", "bot", "stables", "debt"] as const).map((kind) => home({ kind }))).toEqual(["cash", "bot", "crypto", "crypto"]);
-  expect([["Schwab"], ["Schwab", "Main"]].map((w) => home({ kind: "small", parts: w.map((wallet) => ({ wallet })) }))).toEqual(["orders", "crypto"]);
+  expect((["cash", "bot", "small", "debt"] as const).map((kind) => home({ kind }))).toEqual(["cash", "bot", "crypto", "crypto"]);
+  expect(home({ kind: "stables", id: "crypto:USDC" })).toBe("crypto&a=crypto%3AUSDC");
 });
 
 it("works out what an order changes", () => {
@@ -74,4 +75,23 @@ it("works out what an order changes", () => {
   expect(afterBuying(info, 2, 100).map((x) => x[1])).toEqual(["4", "$45.00", "20.0%, target 20%"]);
   expect(afterBuying({ ...info, held: null, targetPct: null }, 2, 100).map((x) => x[1])).toEqual(["2", "$50.00", "10.0%"]);
   expect(afterBuying({ ...info, held: { shares: 1, avgUsd: null, valueUsd: 9 }, portfolioUsd: 0 }, 1, 9).map((x) => x[1])).toEqual(["2", "Unknown", "Unknown, target 20%"]);
+});
+
+it("lists what is owned in the owner's order, and leaves nothing out", () => {
+  const r = (id: string, kind: string, value: number, o: object = {}) => ({ id, kind, name: id, value, move: null, movePct: null, ...o }) as unknown as DeskRow;
+  const stock = (symbol: string, value: number, etf: boolean) => r(symbol, "asset", value, { market: "stock", symbol, etf });
+  const rows = [stock("BIG", 90, true), r("ETH", "asset", 50, { market: "crypto" }), stock("CO", 20, false), stock("AAA", 5, true), r("Small coins", "small", 3), r("Cash", "cash", 9), r("USDC", "stables", 7), r("USDT", "stables", 2), r("Trading bot", "bot", 8), r("Loans", "debt", -4)];
+  const parts = inParts({ rows, order: { companies: [], etfs: ["AAA"] } });
+  expect(parts.map((p) => [p.title, ...p.rows.map((x) => x.id)])).toEqual([["ETFs", "AAA", "BIG"], ["Stocks", "CO"], ["Crypto", "ETH", "Small coins"], ["Stablecoins", "USDC", "USDT"], ["Cash", "Cash"], ["Trading bot", "Trading bot"], ["Loans", "Loans"]]);
+  expect(parts.reduce((n, p) => n + total(p.rows).value, 0)).toBe(rows.reduce((n, x) => n + x.value, 0));
+  expect(inParts({ rows: [], order: { companies: [], etfs: [] } })).toEqual([]);
+  expect(total([r("a", "asset", 110, { move: 10 }), r("b", "cash", 100)])).toEqual({ value: 210, movePct: 5 });
+});
+
+it("says how well a stablecoin is holding its dollar", () => {
+  const bar = (c: number, l = c) => ({ t: 0, o: c, h: c, l, c, v: 0 });
+  const p = peg([...Array.from({ length: 400 }, () => bar(0.9)), ...Array.from({ length: 300 }, () => bar(1)), bar(0.97, 0.88), ...Array.from({ length: 64 }, () => bar(1.0001, 0.999))])!;
+  expect(p).toMatchObject({ zone: "Holding its dollar", lowMonth: 0.999, lowYear: 0.88, daysOff: 1, days: 365 });
+  expect([0.995, 0.97, 1.02].map((c) => peg([bar(c)])!.zone)).toEqual(["Slightly off its dollar", "Off its dollar", "Off its dollar"]);
+  expect(peg([])).toBeNull();
 });
