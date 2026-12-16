@@ -5,7 +5,8 @@ use crate::hyperliquid;
 use crate::net::{Net, NetError};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use futures_util::future::{join_all, try_join_all};
+use futures_util::future::try_join_all;
+use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -300,6 +301,9 @@ const TOKEN_PROGRAMS: [&str; 2] =
     ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"];
 const STAKE_PROGRAM: &str = "Stake11111111111111111111111111111111111111";
 const SOLANA_FRESH: Duration = Duration::from_secs(300);
+const SOLANA_WAIT: Duration = Duration::from_millis(1_500);
+/// Each wallet takes four requests, and the free server allows only so many at once.
+const SOLANA_WALLETS_AT_ONCE: usize = 2;
 /// What an unverified token must have behind it to count, in dollars.
 const MIN_LIQUIDITY: f64 = 10_000.0;
 
@@ -381,7 +385,13 @@ impl SolanaReplies {
 
 async fn solana_ask(net: &Net, rpc: &str, method: &str, params: Value) -> Result<Value, String> {
     let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }).to_string();
-    let reply: Value = net.post(rpc, &body, SOLANA_FRESH).await.map_err(|e| match e {
+    let mut reply = net.post(rpc, &body, SOLANA_FRESH).await;
+    if matches!(reply, Err(NetError::Status(_, 429))) {
+        // The free server counts requests over a few seconds, so a short wait is usually enough.
+        tokio::time::sleep(SOLANA_WAIT).await;
+        reply = net.post(rpc, &body, SOLANA_FRESH).await;
+    }
+    let reply: Value = reply.map_err(|e| match e {
         NetError::Status(_, code) => format!("Solana RPC responded {code}"),
         _ => "Solana RPC didn't answer".to_owned(),
     })?;
@@ -676,7 +686,8 @@ pub async fn portfolio(
         (out, fresh)
     };
     let rpc = s.solana_rpc.as_deref().unwrap_or("https://api.mainnet-beta.solana.com");
-    let solana = join_all(s.solana.iter().map(|w| solana_wallet(net, rpc, w)));
+    let each: Vec<_> = s.solana.iter().map(|w| solana_wallet(net, rpc, w)).collect();
+    let solana = stream::iter(each).buffered(SOLANA_WALLETS_AT_ONCE).collect::<Vec<_>>();
     let bitcoin = async {
         let labels: Vec<&str> = s.bitcoin.iter().map(|w| w.label.as_str()).collect();
         if labels.is_empty() {
@@ -837,6 +848,30 @@ pub fn demo(range: Range, now: i64) -> Portfolio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn solana_is_asked_once_more_when_it_is_too_busy() {
+        use axum::{Json, Router, extract::State, http::StatusCode, routing::post};
+        use std::sync::{Arc, atomic::AtomicUsize, atomic::Ordering::Relaxed};
+        /// Too busy for the first `busy` questions.
+        async fn answer(busy: usize) -> (Result<Value, String>, usize) {
+            let asked = Arc::new(AtomicUsize::new(0));
+            let reply = move |State(asked): State<Arc<AtomicUsize>>| async move {
+                if asked.fetch_add(1, Relaxed) < busy {
+                    return Err(StatusCode::TOO_MANY_REQUESTS);
+                }
+                Ok(Json(json!({ "result": 7 })))
+            };
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("port");
+            let rpc = format!("http://{}", listener.local_addr().expect("address"));
+            let app = Router::new().route("/", post(reply)).with_state(asked.clone());
+            tokio::spawn(axum::serve(listener, app).into_future());
+            let got = solana_ask(&Net::new().expect("client"), &rpc, "getBalance", json!([])).await;
+            (got, asked.load(Relaxed))
+        }
+        assert_eq!(answer(1).await, (Ok(json!(7)), 2));
+        assert_eq!(answer(9).await, (Err("Solana RPC responded 429".into()), 2));
+    }
 
     #[test]
     fn earlier_copies_are_for_one_wallet_and_not_too_old() {
