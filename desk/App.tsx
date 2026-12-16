@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { CURRENCIES } from "@/lib/portfolio/cash-shared";
 import Alerts from "./pages/Alerts";
 import Bot from "./pages/Bot";
@@ -8,18 +8,18 @@ import Briefs from "./pages/Briefs";
 import Buy from "./pages/Buy";
 import Cash from "./pages/Cash";
 import Crypto from "./pages/Crypto";
-import Desk from "./pages/Desk";
 import Journal from "./pages/Journal";
 import Markets from "./pages/Markets";
 import News from "./pages/News";
 import Orders from "./pages/Orders";
+import Overview from "./pages/Overview";
 import Radar from "./pages/Radar";
-import { href, refresh, send, useQuery } from "./store";
+import { assetHref, go, href, refresh, send, useQuery } from "./store";
 import { Go } from "./ui";
 
 /** In menu order. Phones show the ones with a tab at the bottom and the rest under More. */
 const PAGES = [
-  { name: "Desk", tab: true, show: Desk },
+  { name: "Overview", tab: true, show: Overview },
   { name: "Buy", page: "buy", tab: true, show: Buy },
   { name: "Radar", page: "radar", tab: true, show: Radar },
   { name: "Briefs", page: "briefs", tab: true, show: Briefs },
@@ -76,7 +76,13 @@ function Settings({ ccy, setCcy, signOut }: { ccy: string; setCcy: (c: string) =
 
 export default function App({ currency, signOut }: { currency: string; signOut: () => Promise<void> }) {
   const [ccy, setCcy] = useState(currency); // here, so it outlives the menu and the More page
-  const page = useQuery().get("page") ?? undefined;
+  const q = useQuery();
+  const page = q.get("page") ?? undefined;
+  // Assets used to open inside the overview. Old bookmarks go to where they live now.
+  const old = page ? null : q.get("a");
+  useEffect(() => {
+    if (old) go(assetHref(old), true);
+  }, [old]);
   const link = (p: (typeof PAGES)[number]) => <Go key={p.name} to={href({ page: p.page })} current={p.page === page}>{p.name}</Go>;
   const { show: Page } = PAGES.find((p) => p.page === page) ?? PAGES[0];
   return (

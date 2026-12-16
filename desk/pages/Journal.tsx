@@ -5,7 +5,7 @@ import type { DeskJournal } from "@/lib/desk/types";
 import { assetId, buyCostUsd, sinceBuyPct, type Buy } from "@/lib/journal/journal";
 import { CURRENCIES } from "@/lib/portfolio/cash-shared";
 import { fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
-import { href, refresh, send, useData, useQuery } from "../store";
+import { assetHref, refresh, send, useData, useQuery } from "../store";
 import { Ask, Go, money, Save, Show, signed, tone } from "../ui";
 
 const saved = () => refresh("journal", "asset");
@@ -39,7 +39,7 @@ function Entry({ b, d }: { b: Buy; d: DeskJournal }) {
   return (
     <div className="dk-item dk-top-aligned">
       <div className="dk-grow">
-        <b><Go to={href({ a: `${b.market}:${b.symbol}` })}>{b.symbol}</Go> {fmtQty(b.qty)} at {fmtPrice(b.price, b.currency)}</b>
+        <b><Go to={assetHref(`${b.market}:${b.symbol}`)}>{b.symbol}</Go> {fmtQty(b.qty)} at {fmtPrice(b.price, b.currency)}</b>
         <div className="dk-soft">{b.date}</div>
         {b.thesis && <p className="dk-thesis">{b.thesis}</p>}
       </div>
@@ -72,7 +72,7 @@ function Totals({ d }: { d: DeskJournal }) {
             <thead><tr>{["Asset", "Amount", "Average cost", "Price now", "Put in", "Profit or loss"].map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
             <tbody>{d.costs.map((c) => (
               <tr key={c.id}>
-                <th scope="row"><Go to={href({ a: c.id })}>{c.symbol}</Go></th>
+                <th scope="row"><Go to={assetHref(c.id)}>{c.symbol}</Go></th>
                 <td>{fmtQty(c.qty)}</td><td>{fmtPrice(c.avgUsd)}</td><td>{c.priceUsd == null ? "Unknown" : fmtPrice(c.priceUsd)}</td><td>{money(c.costUsd * d.perUsd, d.currency)}</td>
                 <td className={tone(c.pnlUsd)}>{c.pnlUsd == null ? "Unknown" : signed(c.pnlUsd * d.perUsd, d.currency)}{c.pnlPct != null && <small>{fmtPct(c.pnlPct, true)}</small>}</td>
               </tr>

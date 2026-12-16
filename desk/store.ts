@@ -134,7 +134,7 @@ export async function send<T extends Answer = Answer>(path: string, body: unknow
   }
 }
 
-// ---- addresses: /desk?page=radar&a=crypto:BTC
+// ---- addresses: /desk?page=crypto&a=crypto:BTC
 
 const MOVED = "desk:moved";
 const onMove = (l: () => void) => {
@@ -153,6 +153,19 @@ export const href = (q: Record<string, string | undefined>) => {
   const s = new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => !!e[1])).toString();
   return s ? `/desk?${s}` : "/desk";
 };
+
+/** "crypto:BTC" names any asset, owned or not. */
+export function parseAsset(id: string | null | undefined) {
+  const m = id?.match(/^(crypto|stock):([A-Z0-9.\-]{1,15})$/i);
+  return m ? { market: m[1].toLowerCase() as "crypto" | "stock", symbol: m[2].toUpperCase() } : null;
+}
+
+/** Every asset has one home: stocks open in Buy, coins in Crypto. */
+export function assetHref(id: string): string {
+  const a = parseAsset(id);
+  if (!a) return "/desk";
+  return href(a.market === "stock" ? { page: "buy", symbol: a.symbol } : { page: "crypto", a: `crypto:${a.symbol}` });
+}
 
 /** `replace` for small changes, like a chart range, that shouldn't fill up the Back button. */
 export function go(to: string, replace = false) {

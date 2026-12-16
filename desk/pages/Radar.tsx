@@ -7,7 +7,7 @@ import { fmtPct, fmtPrice } from "@/lib/portfolio/format";
 import { BOT_SYMBOL } from "@/lib/portfolio/types";
 import AskClaude from "../AskClaude";
 import { num } from "../order";
-import { go, href, refresh, send, useData, useQuery } from "../store";
+import { assetHref, go, href, refresh, send, useData, useQuery } from "../store";
 import { Choice, Go, money, Show, tone, whole } from "../ui";
 
 const VIEWS = [["scores", "Scores"], ["plan", "Invest new money"], ["risk", "Risk"]] as const;
@@ -25,7 +25,7 @@ export function scoreSentence(scores: DeskScore[]): string {
 }
 
 function Scores({ d, picked }: { d: DeskRadar; picked: DeskScore | undefined }) {
-  const pick = (s: DeskScore) => (window.matchMedia("(max-width: 800px)").matches ? go(href({ a: idOf(s) })) : go(href({ page: "radar", a: idOf(s) }), true));
+  const pick = (s: DeskScore) => (window.matchMedia("(max-width: 800px)").matches ? go(assetHref(idOf(s))) : go(href({ page: "radar", a: idOf(s) }), true));
   return (
     <>
       <div className="dk-scroll">
@@ -59,7 +59,7 @@ function Detail({ s }: { s: DeskScore }) {
       {s.levels.length === 0 && <p className="dk-soft">There&apos;s no clear buying level below the price.</p>}
       {s.levels.map((l) => <div key={l.priceUsd} className="dk-level"><span>{fmtPrice(l.priceUsd)}</span><span className="dk-soft">{fmtPct(l.awayPct, true)}</span><small className="dk-soft">{l.why}</small></div>)}
       {s.market === "stock" && <Go className="dk-primary" to={href({ page: "buy", symbol: s.symbol })}>Buy {s.symbol}</Go>}
-      <Go className="dk-option" to={href({ a: idOf(s) })}>See the chart</Go>
+      {s.market === "crypto" && <Go className="dk-option" to={assetHref(idOf(s))}>See the chart</Go>}
     </section>
   );
 }

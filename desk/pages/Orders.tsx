@@ -6,7 +6,7 @@ import { arrange, type StockOrder } from "@/lib/desk/stock-order";
 import type { DeskStocks } from "@/lib/desk/types";
 import { fmtMoney, fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { ORDER_TYPE_LABEL, type OrderStatus } from "@/lib/schwab/order";
-import { href, refresh, send, useData, useQuery, type Answer } from "../store";
+import { assetHref, href, refresh, send, useData, useQuery, type Answer } from "../store";
 import { Ask, Go, money, Show, signed, tone, when } from "../ui";
 
 const STATUS: Record<OrderStatus, string> = {
@@ -143,7 +143,7 @@ function Positions({ rows, order, currency, perUsd }: { rows: PositionRow[]; ord
             <tr className="dk-group"><th scope="rowgroup" colSpan={COLUMNS.length}>{title} <span className="dk-soft">{money(part.reduce((n, r) => n + r.value, 0) * perUsd, currency)}</span></th></tr>
             {sorted(part).map((r) => (
             <tr key={r.symbol}>
-              <th scope="row">{r.chartable ? <Go to={href({ a: `stock:${r.symbol}` })}>{r.symbol}</Go> : r.symbol}<small>{r.name}</small></th>
+              <th scope="row">{r.chartable ? <Go to={assetHref(`stock:${r.symbol}`)}>{r.symbol}</Go> : r.symbol}<small>{r.name}</small></th>
               <td>{fmtQty(r.qty)}</td>
               <td title={r.lastUsd == null ? undefined : `Last trade ${fmtPrice(r.lastUsd)}${r.regularUsd != null ? `, regular hours ${fmtPrice(r.regularUsd)}` : ""}`}>{r.price == null ? "Unknown" : fmtPrice(r.price)}{r.lastAt != null && <small>{when(r.lastAt)}</small>}</td>
               {change(r.priceChange, r.priceChangePct, 1, "USD")}

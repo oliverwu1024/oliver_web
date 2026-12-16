@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { held } from "@/desk/pages/Bot";
 import { splitBy } from "@/desk/pages/Cash";
-import { groupHoldings } from "@/desk/pages/Crypto";
-import { parseAsset } from "@/desk/pages/Desk";
+import { coinHref, groupHoldings } from "@/desk/pages/Crypto";
+import { assetHref, parseAsset } from "@/desk/store";
+import { afterBuying } from "@/desk/pages/Buy";
+import { homeOf } from "@/desk/pages/Overview";
 import { pickStories, splitStories } from "@/desk/pages/News";
-import type { DeskStory } from "@/lib/desk/types";
+import type { DeskRow, DeskStory } from "@/lib/desk/types";
 import type { CashRow } from "@/lib/portfolio/cash-shared";
 import type { Holding } from "@/lib/portfolio/types";
 
@@ -52,4 +54,24 @@ it("leads the news with different assets that have a summary, then lists the res
 
 it("says how long a trade was held", () => {
   expect([20_000, 45 * 60_000, 125 * 60_000, 72 * 36e5].map(held)).toEqual(["under a minute", "45 min", "2 hr 5 min", "3.0 days"]);
+});
+
+it("opens each thing in the one place it lives", () => {
+  expect(assetHref("stock:BRK.B")).toBe("/desk?page=buy&symbol=BRK.B");
+  expect(assetHref("crypto:btc")).toBe("/desk?page=crypto&a=crypto%3ABTC");
+  expect(assetHref("bond:X")).toBe("/desk");
+  expect(["BTC", "cbBTC", "USDC", "a b"].map(coinHref)).toEqual([assetHref("crypto:BTC"), assetHref("crypto:BTC"), null, null]);
+  const home = (r: object) => homeOf(r as DeskRow).replace("/desk?page=", "");
+  expect(home({ kind: "asset", market: "stock", id: "stock:VOO", chartable: true })).toBe("buy&symbol=VOO");
+  expect(home({ kind: "asset", market: "stock", id: "stock:A BOND", chartable: false })).toBe("orders");
+  expect(home({ kind: "asset", market: "crypto", id: "crypto:ETH", chartable: true })).toBe("crypto&a=crypto%3AETH");
+  expect((["cash", "bot", "stables", "debt"] as const).map((kind) => home({ kind }))).toEqual(["cash", "bot", "crypto", "crypto"]);
+  expect([["Schwab"], ["Schwab", "Main"]].map((w) => home({ kind: "small", parts: w.map((wallet) => ({ wallet })) }))).toEqual(["orders", "crypto"]);
+});
+
+it("works out what an order changes", () => {
+  const info = { symbol: "AAA", held: { shares: 2, avgUsd: 40, valueUsd: 100 }, portfolioUsd: 1000, targetPct: 20 } as Parameters<typeof afterBuying>[0];
+  expect(afterBuying(info, 2, 100).map((x) => x[1])).toEqual(["4", "$45.00", "20.0%, target 20%"]);
+  expect(afterBuying({ ...info, held: null, targetPct: null }, 2, 100).map((x) => x[1])).toEqual(["2", "$50.00", "10.0%"]);
+  expect(afterBuying({ ...info, held: { shares: 1, avgUsd: null, valueUsd: 9 }, portfolioUsd: 0 }, 1, 9).map((x) => x[1])).toEqual(["2", "Unknown", "Unknown, target 20%"]);
 });

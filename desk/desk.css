@@ -83,14 +83,11 @@ body:has([data-desk]) { background: var(--background) !important; } /* !importan
 .dk-holdings thead th:first-child { text-align: left; padding-left: 24px; }
 .dk-holdings :is(td, th):last-child { padding-right: 24px; padding-left: 14px; }
 .dk-holdings td { text-align: right; white-space: nowrap; }
-.dk-holdings tbody th a { display: flex; align-items: center; min-height: 46px; padding-left: 24px; color: var(--foreground); text-decoration: none; overflow-wrap: anywhere; }
-.dk-holdings tbody tr:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
-.dk-holdings tr[aria-selected="true"] { background: var(--surface-2) !important; }
-.dk-holdings tr[aria-selected="true"] a, .dk-holdings tbody tr:first-child a { font-weight: 600; }
+.dk-holdings tbody th :is(a, span) { display: flex; align-items: center; min-height: 46px; padding-left: 24px; color: var(--foreground); text-decoration: none; overflow-wrap: anywhere; }
+.dk-holdings tbody tr:first-child span { font-weight: 600; }
+.dk-holdings tbody tr:not(:first-child):hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
 .dk-sort { background: none; border: 0; padding: 4px 0; color: var(--muted) !important; }
 th[aria-sort="descending"] .dk-sort { color: var(--foreground) !important; text-decoration: underline; text-underline-offset: 4px; }
-.dk-find { display: flex; flex-direction: column; gap: 8px; padding: 24px 24px 0; }
-.dk-find label { color: var(--muted); }
 
 .dk-choice { display: flex; flex-wrap: wrap; gap: 6px; }
 .dk-option { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px; background: none; border: 1px solid var(--dk-line); color: var(--foreground) !important; text-decoration: none !important; }
@@ -155,7 +152,8 @@ th[aria-sort="descending"] .dk-sort { color: var(--foreground) !important; text-
 .dk-stack label > :is(input, select, textarea) { color: var(--foreground); }
 .dk-say { font-size: 24px; font-weight: 500; letter-spacing: -.015em; line-height: 1.36; }
 .dk-order .dk-stack > .dk-say:first-child { min-height: 130px; }
-.dk-wide { justify-content: space-between; min-height: 46px; gap: 12px; }
+.dk-wide > .dk-soft { white-space: nowrap; }
+.dk-wide { text-align: left; justify-content: space-between; min-height: 46px; gap: 12px; }
 .dk-pick { display: flex; flex-wrap: wrap; gap: 8px; }
 .dk-pick input { min-height: 40px; width: 150px; }
 .dk-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; font-size: 34px; font-weight: 500; letter-spacing: -.025em; line-height: 1.2; }
@@ -281,9 +279,8 @@ th[aria-sort="descending"] .dk-sort { color: var(--foreground) !important; text-
   .dk-body { display: flex; flex-direction: column; }
   .dk-main { order: -1; padding: 24px 20px 32px; }
   .dk-later { order: 1; padding: 32px 20px; }
-  .dk-body[data-picked] .dk-side { display: none; }
   .dk-body > .dk-aside { order: 2; padding: 0 20px 48px; }
-  .dk-body > .dk-order { padding: 28px 20px 48px; }
+  .dk-body > .dk-order { order: 0; padding: 28px 20px 48px; }
   .dk-line { height: 180px; }
   .dk-leads { grid-template-columns: minmax(0, 1fr); }
   .dk-headlines li { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 14px 0; font-size: 13px; }
