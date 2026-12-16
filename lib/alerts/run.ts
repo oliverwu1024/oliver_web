@@ -31,11 +31,6 @@ async function levelPrices(settings: AlertSettings): Promise<Record<string, numb
   return out;
 }
 
-const atNight = (now: Date) => {
-  const h = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Australia/Melbourne", hour: "2-digit", hourCycle: "h23" }).format(now));
-  return h >= 22 || h < 7;
-};
-
 async function check(settings: AlertSettings, prev: AlertState, now: Date) {
   const [insights, spend] = await Promise.all([loadInsights({ maxAgeMs: HOLDINGS_MAX_AGE }), spendStatus()]);
   const stablePrices: Record<string, number> = {};
@@ -58,7 +53,7 @@ export async function runAlerts(now = new Date()): Promise<number> {
   if (alerts.length) {
     await sendToOwner(
       (demo ? "(Demo holdings)\n\n" : "") + alerts.map((a) => a.text).join("\n\n"),
-      { silent: atNight(now) && !alerts.some((a) => a.urgent), link: { text: "Open radar", path: "/desk?page=radar" } },
+      { link: { text: "Open radar", path: "/desk?page=radar" } },
     );
   }
   // Only after the message is out: if sending failed, the next check tries again.

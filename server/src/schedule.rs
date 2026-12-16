@@ -109,12 +109,6 @@ pub fn melbourne_date(now: i64) -> String {
     zoned.map(|z| z.date().to_string()).unwrap_or_default()
 }
 
-/// The hour on the clock in Melbourne, 0 to 23.
-pub fn melbourne_hour(now: i64) -> i8 {
-    let zoned = jiff::Timestamp::from_millisecond(now).ok().and_then(|t| t.in_tz("Australia/Melbourne").ok());
-    zoned.map_or(12, |z| z.hour())
-}
-
 /// Roughly US trading hours, with time for the day's last bar to settle.
 pub fn us_market_active(now: i64) -> bool {
     let zoned = jiff::Timestamp::from_millisecond(now).ok().and_then(|t| t.in_tz("America/New_York").ok());

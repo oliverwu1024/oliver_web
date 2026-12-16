@@ -107,7 +107,7 @@ function Review({ state, onBack }: { state: Extract<ReviewState, { step: "review
             ...(d.stopUsd != null ? [["Stop", fmtPrice(d.stopUsd)] as [string, string]] : []),
             ["Estimated cost", <strong key="c">{fmtMoney(t.amountUsd)}</strong>],
             ...(later
-              ? [["Runs", `${new Date(d.runAt!).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })}, Melbourne time`] as [string, string]]
+              ? [["Runs", `${new Date(d.runAt!).toLocaleString("en-AU", { timeZone: "America/New_York", weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })}, New York time`] as [string, string]]
               : []),
             ...(d.maxPriceUsd != null ? [["Only if at or below", fmtPrice(d.maxPriceUsd)] as [string, string]] : []),
           ]}
@@ -311,7 +311,7 @@ export default function BuyScreen(p: BuyScreenProps) {
                 ))}
               </div>
               <label className="block text-xs text-muted space-y-1 max-w-60">
-                <span>Melbourne time</span>
+                <span>New York time</span>
                 <input type="datetime-local" name="runAt" required value={runAt} onChange={(e) => setRunAt(e.target.value)} className={input} />
               </label>
               {type === "MARKET" && (

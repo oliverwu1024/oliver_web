@@ -1,6 +1,6 @@
 import { sharesFor, type OrderType } from "@/lib/schwab/order";
 import { fmtMoney, fmtPrice, fmtQty } from "@/lib/portfolio/format";
-import { when } from "./ui";
+import { whenInNewYork } from "./ui";
 
 /** The buy form, and the sentence it adds up to. Everything here is only for show: the server checks and prices the order itself. */
 
@@ -13,7 +13,7 @@ export interface OrderForm {
   stop: string;
   duration: "DAY" | "GTC";
   when: "now" | "later";
-  /** Melbourne wall clock, like 2026-12-17T01:35. */
+  /** New York wall clock, like 2026-12-16T09:35. */
   runAt: string;
   maxPrice: string;
   reason: string;
@@ -51,7 +51,7 @@ export function orderSentence(f: OrderForm, priceUsd: number, runAt: number | nu
     if (f.type === "STOP_LIMIT" && !(limit > 0)) return `${what}. Set the most you'd pay for each share.`;
     how = ` once the price rises to ${fmtPrice(stop)}${f.type === "STOP_LIMIT" ? `, paying ${fmtPrice(limit)} at most` : ""}`;
   }
-  const time = f.when === "now" ? (f.type === "MARKET" ? " now" : "") : runAt == null ? ", at a time you choose" : `, sent ${when(runAt)}`;
+  const time = f.when === "now" ? (f.type === "MARKET" ? " now" : "") : runAt == null ? ", at a time you choose" : `, sent ${whenInNewYork(runAt)} New York time`;
   const soon = f.type === "LIMIT" && priceUsd > 0 && limit >= priceUsd;
   const wait = f.type === "MARKET" ? "" : soon ? " That's above today's price, so it may buy straight away." : f.duration === "GTC" ? " The order waits until then, or until you cancel it." : " The order ends at the close of that trading day.";
   const { shares, cost } = estimate(f, priceUsd);

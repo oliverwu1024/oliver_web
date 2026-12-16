@@ -245,7 +245,7 @@ describe("when Schwab's answer is lost", () => {
 
 describe("scheduled orders", () => {
   // The pretend clock starts Tuesday 11:00 in New York = Wednesday 03:00 in Melbourne.
-  const later = (o: Record<string, string> = {}) => ({ when: "later", runAt: "2026-12-17T01:35", ...o }); // Wed 9:35 New York
+  const later = (o: Record<string, string> = {}) => ({ when: "later", runAt: "2026-12-16T09:35", ...o }); // Wed 9:35 New York
   const due = Date.parse("2026-12-16T14:35:00Z");
   const schedule = async (size?: string, o?: Record<string, string>) => {
     const t = await review(size, later(o));
@@ -353,8 +353,8 @@ describe("scheduled orders", () => {
   });
 
   it.each([
-    ["the past", "2026-12-16T02:00"], ["before the open", "2026-12-17T01:00"], ["after the close", "2026-12-17T08:30"], ["a holiday", "2026-12-18T02:00"],
-    ["a weekend", "2026-12-20T02:00"], ["more than a week ahead", "2026-12-29T02:00"], ["nonsense", "soon"],
+    ["the past", "2026-12-15T10:00"], ["before the open", "2026-12-16T09:00"], ["after the close", "2026-12-16T16:30"], ["a holiday", "2026-12-17T10:00"],
+    ["a weekend", "2026-12-19T10:00"], ["more than a week ahead", "2026-12-28T10:00"], ["nonsense", "soon"],
   ])("can't be set for %s", async (_, runAt) => {
     docs.set("schwab-tokens", { ...(docs.get("schwab-tokens") as object), connectedAt: Date.now() });
     expect((await reviewBuy({ step: "form" }, form("50", later({ runAt })))).step).toBe("form");

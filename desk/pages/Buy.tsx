@@ -5,16 +5,15 @@ import type { ConfirmState, ReviewState, StockInfo } from "@/app/portfolio/stock
 import type { DeskAsset, DeskStocks } from "@/lib/desk/types";
 import { buttons } from "@/lib/desk/stock-order";
 import { RANGE_INTERVAL, type ChartRange, type Interval } from "@/lib/market/types";
-import { zonedToUtc } from "@/lib/market/zoned";
+import { zonedToUtc, ORDER_TZ } from "@/lib/market/zoned";
 import { fmtMoney, fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { ORDER_TYPE_LABEL, parseSymbol, type OrderType } from "@/lib/schwab/order";
 import { estimate, orderSentence, type OrderForm } from "../order";
 import { go, href, refresh, send, useData, useQuery, useSteady } from "../store";
 import Headlines from "../Headlines";
 import { Actions, assetKey, Chart, ChartControls, Moment } from "./Asset";
-import { Choice, Go, Show, signed, tone, when } from "../ui";
+import { Choice, Go, Show, signed, tone, when, whenInNewYork } from "../ui";
 
-const TZ = "Australia/Melbourne";
 const PRICES = [["MARKET", "Market price"], ["LIMIT", "My price or lower"], ["STOP", "Once it rises"], ["STOP_LIMIT", "Once it rises, with a cap"]] as const;
 const HELP: Record<OrderType, string> = {
   MARKET: "Buys straight away at the going price.",
@@ -23,7 +22,7 @@ const HELP: Record<OrderType, string> = {
   STOP_LIMIT: "Waits for the price to climb to yours, then pays no more than your cap.",
 };
 const priceText = (v: number) => v.toFixed(v >= 1 ? 2 : 4);
-const spoken = (stamp: string) => zonedToUtc(stamp.slice(0, 16), TZ);
+const spoken = (stamp: string) => zonedToUtc(stamp.slice(0, 16), ORDER_TZ);
 
 type Ticket = Extract<ReviewState, { step: "review" }>;
 
@@ -60,7 +59,7 @@ function Confirm({ review, info, onBack, lock }: { review: Ticket; info: StockIn
     ...(d.stopUsd != null ? [["Has to rise to", fmtPrice(d.stopUsd)] as [string, string]] : []),
     ...(d.limitUsd != null ? [["Most you'll pay", fmtPrice(d.limitUsd)] as [string, string]] : []),
     ...(d.maxPriceUsd != null ? [["Skipped above", fmtPrice(d.maxPriceUsd)] as [string, string]] : []),
-    ...(later ? [["Sent", `${when(d.runAt!)}, Melbourne time`] as [string, string]] : []),
+    ...(later ? [["Sent", `${whenInNewYork(d.runAt!)}, New York`], ["In Melbourne", when(d.runAt!)]] as [string, string][] : []),
     ["Estimated cost", fmtMoney(t.amountUsd)],
     ...(info?.symbol === d.symbol ? afterBuying(info, t.shares, t.amountUsd) : []),
   ];
@@ -93,6 +92,11 @@ function Form({ s, f, set, price, onReview, lock }: { s: DeskStocks; f: OrderFor
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState("");
   const b = s.buying;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
   const runAt = f.when === "later" ? spoken(f.runAt) : null;
   const most = Math.floor(Math.min(b.freeUsd, b.limitUsd, b.leftTodayUsd) * 100) / 100;
   const cost = estimate(f, price).cost;
@@ -139,15 +143,16 @@ function Form({ s, f, set, price, onReview, lock }: { s: DeskStocks; f: OrderFor
 
       <fieldset>
         <legend>When</legend>
+        <p className="dk-soft dk-small">It&apos;s {whenInNewYork(now)} in New York. US stocks now trade 23 hours a day, but orders from here only go through in the regular hours, 9:30 am to 4 pm New York time, Monday to Friday.</p>
         <Choice label="When" value={f.when} options={[["now", "Now"], ["later", "Pick a time"]]} onPick={(w) => set({ when: w })} />
         {f.when === "now" ? (
           <p className="dk-soft">{b.marketOpen ? "The US market is open." : f.type === "MARKET" ? "The US market is closed, so pick a time for this one." : "The US market is closed. Schwab holds the order until it opens."}</p>
         ) : (
           <>
             {b.times.map((t) => (
-              <button key={t.t} type="button" className="dk-option dk-wide" aria-pressed={f.runAt === t.stamp} onClick={() => set({ runAt: t.stamp })}><span>{t.label}</span><span className="dk-soft">{when(t.t)}</span></button>
+              <button key={t.t} type="button" className="dk-option dk-wide" aria-pressed={f.runAt === t.stamp} onClick={() => set({ runAt: t.stamp })}><span>{t.label}</span><span className="dk-soft">{whenInNewYork(t.t)}</span></button>
             ))}
-            <label>Melbourne time<input type="datetime-local" required value={f.runAt} onChange={(e) => set({ runAt: e.target.value })} /></label>
+            <label>New York time<input type="datetime-local" required value={f.runAt} onChange={(e) => set({ runAt: e.target.value })} /></label>
             {f.type === "MARKET" && <label>Skip it if the price is above (optional)<input inputMode="decimal" value={f.maxPrice} placeholder="Buys at any price" onChange={(e) => set({ maxPrice: e.target.value })} /></label>}
           </>
         )}

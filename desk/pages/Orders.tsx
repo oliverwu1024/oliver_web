@@ -7,7 +7,7 @@ import type { DeskStocks } from "@/lib/desk/types";
 import { fmtMoney, fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { ORDER_TYPE_LABEL, type OrderStatus } from "@/lib/schwab/order";
 import { assetHref, href, refresh, send, useData, useQuery, type Answer } from "../store";
-import { Ask, Go, money, Show, signed, tone, when } from "../ui";
+import { Ask, Go, money, Show, signed, tone, when, whenInNewYork } from "../ui";
 
 const STATUS: Record<OrderStatus, string> = {
   submitting: "Sending", unknown: "Unconfirmed, check Schwab", working: "Waiting to fill", filled: "Bought", rejected: "Refused", canceled: "Cancelled", "not-placed": "Not placed",
@@ -173,7 +173,7 @@ function Lists({ s }: { s: DeskStocks }) {
             <div>
               <b>{d.by === "usd" ? `${fmtMoney(d.size)} of ${d.symbol}` : `${fmtQty(d.size)} ${d.symbol}`}</b>
               <div>{ORDER_TYPE_LABEL[d.type]}{d.limitUsd != null && ` at ${fmtPrice(d.limitUsd)}`}{d.maxPriceUsd != null && `, skipped above ${fmtPrice(d.maxPriceUsd)}`}</div>
-              <div className="dk-soft">{when(d.runAt)}, Melbourne time</div>
+              <div className="dk-soft">{whenInNewYork(d.runAt)}, New York time</div>
             </div>
             <Ask what={`Cancel the ${d.symbol} order`} label="Cancel" yes="Yes, cancel it" run={cancel("cancel-scheduled", id)} />
           </div>

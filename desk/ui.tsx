@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type MouseEvent, type ReactNode } from "react";
+import { ORDER_TZ } from "@/lib/market/zoned";
 import { fmtMoney, fmtPct } from "@/lib/portfolio/format";
 import { go, send, type Answer, type Loaded } from "./store";
 
@@ -32,11 +33,17 @@ export const money = (v: number, currency: string) => fmtMoney(v, currency).repl
 export const signed = (v: number, currency: string) => `${v < 0 ? "−" : "+"}${fmtMoney(Math.abs(v), currency)}`;
 export const percent = (v: number | null | undefined) => (v == null ? "" : Math.abs(v) < 0.005 ? "0.00%" : fmtPct(v, true));
 
-const melbourne = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", ...o });
-const weekdayTime = melbourne({ weekday: "long", hour: "numeric", minute: "2-digit" });
-const dateTime = melbourne({ weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const clock = (timeZone: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-AU", { timeZone, ...o });
+const melbourne = (o: Intl.DateTimeFormatOptions) => clock("Australia/Melbourne", o);
+function speaker(timeZone: string) {
+  const weekdayTime = clock(timeZone, { weekday: "long", hour: "numeric", minute: "2-digit" });
+  const dateTime = clock(timeZone, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  return (t: number, now = Date.now()) => (t > now - 12 * 36e5 && t < now + 6 * 864e5 ? weekdayTime : dateTime).format(t).replace(" at ", ", ");
+}
 /** "Wednesday 12:30 am" for the coming days, with the date for anything else. */
-export const when = (t: number, now = Date.now()) => (t > now - 12 * 36e5 && t < now + 6 * 864e5 ? weekdayTime : dateTime).format(t).replace(" at ", ", ");
+export const when = speaker("Australia/Melbourne");
+/** The same on the US market's clock, which orders are timed by. */
+export const whenInNewYork = speaker(ORDER_TZ);
 export const day = (t: number) => melbourne({ day: "numeric", month: "long", year: "numeric" }).format(t);
 
 export function ago(t: number, now = Date.now()) {

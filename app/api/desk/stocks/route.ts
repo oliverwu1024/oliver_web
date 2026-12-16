@@ -1,5 +1,5 @@
 import { loadWatchlist } from "@/lib/journal/store";
-import { localStamp } from "@/lib/market/zoned";
+import { localStamp, ORDER_TZ } from "@/lib/market/zoned";
 import { respond } from "@/lib/desk/respond";
 import { NO_ORDER, type StockOrder } from "@/lib/desk/stock-order";
 import type { DeskStocks } from "@/lib/desk/types";
@@ -15,7 +15,6 @@ import { positionRows, priceTimes } from "@/lib/schwab/positions";
 import { loadScheduled } from "@/lib/schwab/scheduled-store";
 
 export const maxDuration = 60;
-const TZ = "Australia/Melbourne";
 const MINUTE = 60_000;
 
 /** The Schwab account: positions, orders, and what the buy page needs to know. */
@@ -53,7 +52,7 @@ export const GET = (req: Request) =>
         limitUsd: orderLimitUsd(),
         leftTodayUsd: Math.max(0, dailyLimitUsd() - spentToday(orders, now)),
         marketOpen: !!session && session.start <= now,
-        times: times.filter(([, t]) => t > now + 2 * MINUTE).map(([label, t]) => ({ label, t, stamp: localStamp(t, TZ) })),
+        times: times.filter(([, t]) => t > now + 2 * MINUTE).map(([label, t]) => ({ label, t, stamp: localStamp(t, ORDER_TZ) })),
       },
     } satisfies DeskStocks;
   }, req);

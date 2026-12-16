@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { loadWatchlist } from "@/lib/journal/store";
-import { localStamp } from "@/lib/market/zoned";
+import { localStamp, ORDER_TZ } from "@/lib/market/zoned";
 import { isOwner } from "@/lib/portfolio/access";
 import { getBrokerage } from "@/lib/schwab/brokerage";
 import { nextSession } from "@/lib/schwab/checks";
@@ -15,7 +15,6 @@ import BuyScreen from "./BuyScreen";
 export const metadata: Metadata = { title: "Buy · Portfolio" };
 export const maxDuration = 60;
 
-const TZ = "Australia/Melbourne";
 
 export default async function BuyPage({ searchParams }: { searchParams: Promise<{ symbol?: string; amount?: string }> }) {
   await connection();
@@ -34,7 +33,7 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
         { label: "5 min after open", t: session.start + 5 * 60_000 },
         { label: "1 hour after open", t: session.start + 60 * 60_000 },
         { label: "30 min before close", t: session.end - 30 * 60_000 },
-      ].filter((p) => p.t > now + 2 * 60_000).map((p) => ({ label: p.label, value: localStamp(p.t, TZ) }))
+      ].filter((p) => p.t > now + 2 * 60_000).map((p) => ({ label: p.label, value: localStamp(p.t, ORDER_TZ) }))
     : [];
 
   return (

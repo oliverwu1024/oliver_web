@@ -72,7 +72,7 @@ export const EMPTY_STATE: AlertState = { inZone: {}, sentAt: {}, failing: {} };
 export interface Alert {
   key: string;
   text: string;
-  /** Urgent alerts make a sound at night too. */
+  /** Worth acting on now, like a loan close to liquidation. */
   urgent: boolean;
 }
 

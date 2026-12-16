@@ -95,7 +95,7 @@ pub struct State {
 pub struct Alert {
     pub key: String,
     pub text: String,
-    /// Makes a sound at night too.
+    /// Worth acting on now, like a loan close to liquidation.
     pub urgent: bool,
 }
 
