@@ -20,6 +20,7 @@ import { GET as markets } from "../markets/route";
 import { GET as news } from "../news/route";
 import { GET as overview } from "../overview/route";
 import { GET as radar } from "../radar/route";
+import { GET as stocks } from "../stocks/route";
 import { GET as wouldAlert } from "../would-alert/route";
 
 export const maxDuration = 60;
@@ -27,10 +28,10 @@ export const maxDuration = 60;
 type Ask = (req: Request) => Promise<Response>;
 const QUESTIONS: [string, Ask][] = [
   ["overview", overview], ["crypto?range=1m", crypto], ["radar", radar], ["ideas", ideas], ["cash", cash], ["journal", journal], ["markets", markets],
-  ["bot", bot], ["briefs", briefs], ["alerts", alerts], ["would-alert", wouldAlert], ["news?all=1", news], ["asset?market=crypto&symbol=BTC", asset], ["asset?market=stock&symbol=VOO", asset],
+  ["bot", bot], ["stocks", stocks], ["briefs", briefs], ["alerts", alerts], ["would-alert", wouldAlert], ["news?all=1", news], ["asset?market=crypto&symbol=BTC", asset], ["asset?market=stock&symbol=VOO", asset],
 ];
-/** What the Rust server isn't told yet, and the time of asking. */
-const SKIP = /^(ai|telegram|spend\.budget|updatedAt|holdings\.\d+\.id|candles\.\d+\.v)$/;
+/** What the Rust server isn't told yet, its own switch for buying, and times of asking. */
+const SKIP = /^(ai|telegram|spend\.budget|updatedAt|buying\.enabled|positions\.\d+\.lastAt|holdings\.\d+\.id|candles\.\d+\.v)$/;
 /** Whole points, and the small result of two large numbers: a tiny price move changes these by more. */
 const JUMPY = /(score|pnlUsd|pnlPct|change|fundingUsd)$/i;
 /** The day's move is what is left between two large numbers, so a live price shifts it most. */

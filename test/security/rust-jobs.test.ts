@@ -58,10 +58,15 @@ it("the site steps in when Rust can't, so a warning isn't lost", async () => {
   }
 });
 
-it("orders never move this way, and strangers start nothing", async () => {
+it("orders only move with buying, and strangers start nothing", async () => {
   vi.stubEnv("RUST_JOBS", "orders,rotate-key,key-check,alerts");
   await run("orders");
   expect(ran).toEqual(["site orders"]);
+  ran.length = 0;
+  vi.stubEnv("RUST_JOBS", "stocks,buying,alerts");
+  await run("orders");
+  await run("alerts"); // Rust follows up on orders and renews the sign-in itself now
+  expect(ran).toEqual(["rust orders", "rust alerts"]);
   ran.length = 0;
   await run("alerts", "wrong");
   expect(ran).toEqual([]);
@@ -98,6 +103,11 @@ it("Telegram messages are answered once, and /orders always here", async () => {
   await message("hi");
   await message("/orders");
   expect(ran).toEqual(["site telegram", "renew Schwab", "rust handle", "site telegram"]);
+  ran.length = 0;
+  vi.stubEnv("RUST_JOBS", "telegram,stocks");
+  await message("/orders");
+  expect(ran).toEqual(["rust handle"]);
+  vi.stubEnv("RUST_JOBS", "telegram");
   ran.length = 0;
   rust.mockImplementation(async () => Promise.reject(new Error("timeout")));
   expect((await message("/bought 1 BTC 2")).status).toBe(500); // it may have been logged, so not again

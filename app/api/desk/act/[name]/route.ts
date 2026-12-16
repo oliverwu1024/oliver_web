@@ -39,7 +39,7 @@ const ACTIONS: Record<string, (f: FormData, body: unknown) => Promise<unknown>> 
   targets: (f) => updateTargets(fresh, f),
   brief: (f) => createBrief(fresh, f),
   ask: (_, body) => askClaude(turnsIn(body)),
-  "stock-order": (f) => saveStockOrder(fresh, f),
+  arrange: (f) => saveStockOrder(fresh, f),
   "schwab-finish": (f) => finishSignIn(fresh, f),
   "schwab-disconnect": () => done(disconnectSchwab(), "Disconnected."),
 };

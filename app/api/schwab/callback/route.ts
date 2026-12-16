@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { isOwner } from "@/lib/portfolio/access";
-import { exchangeCode } from "@/lib/schwab/oauth";
+import { finishSchwabSignIn } from "@/lib/desk/rust-stocks";
 import { FROM_COOKIE, STATE_COOKIE, stateMatches } from "@/lib/schwab/state";
 
 /** Where Schwab returns after login. Owner only, and only for a login this browser started. */
@@ -19,7 +19,7 @@ export async function GET(req: Request) {
   let ok = false;
   const code = q.get("code");
   if (code && stateMatches(expected, q.get("state"))) {
-    ok = await exchangeCode(code).catch((e) => {
+    ok = await finishSchwabSignIn(code).catch((e) => {
       console.error("[schwab]", e instanceof Error ? e.message : e);
       return false;
     });

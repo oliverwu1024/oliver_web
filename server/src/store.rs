@@ -35,6 +35,8 @@ pub enum StoreError {
     Unreachable,
     #[error(transparent)]
     Box(#[from] BoxError),
+    #[error("someone else is changing this, try again")]
+    Busy,
     #[error("saved data has an unexpected shape")]
     Shape,
 }
@@ -107,6 +109,53 @@ impl Store {
                 Ok(reply == "OK")
             }
         }
+    }
+
+    /// Runs `work` while nobody else, here or on the website, holds the same lock, so two
+    /// changes can't overwrite each other. It's the lock in `lib/portfolio/once.ts`, which
+    /// opens by itself after ten seconds: keep the work short.
+    pub async fn with_lock<T, E: From<StoreError>>(
+        &self,
+        name: &str,
+        work: impl Future<Output = Result<T, E>>,
+    ) -> Result<T, E> {
+        const LASTS_MS: u64 = 10_000;
+        let key = format!("portfolio:lock:{name}");
+        let mut mine = [0u8; 16];
+        getrandom::fill(&mut mine).map_err(|_| StoreError::Busy)?;
+        let mine: String = mine.iter().map(|b| format!("{b:02x}")).collect();
+        let until = tokio::time::Instant::now() + Duration::from_millis(LASTS_MS);
+        loop {
+            let got = match &self.place {
+                Place::Folder(_) => self.claimed.lock().unwrap_or_else(PoisonError::into_inner).insert(key.clone()),
+                Place::Upstash { .. } => self.command(&json!(["SET", key, mine, "NX", "PX", LASTS_MS])).await? == "OK",
+            };
+            if got {
+                break;
+            }
+            if tokio::time::Instant::now() > until {
+                return Err(StoreError::Busy.into());
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let done = work.await;
+        match &self.place {
+            Place::Folder(_) => {
+                self.claimed.lock().unwrap_or_else(PoisonError::into_inner).remove(&key);
+            }
+            Place::Upstash { .. } => {
+                // Only if it's still ours. If this fails, it opens by itself.
+                const RELEASE: &str =
+                    "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
+                let _ = self.command(&json!(["EVAL", RELEASE, 1, key, mine])).await;
+            }
+        }
+        done
+    }
+
+    /// True for the real storage, false for a folder on a developer's computer.
+    pub fn is_real(&self) -> bool {
+        matches!(self.place, Place::Upstash { .. })
     }
 
     /// One Redis command. An error never includes the address or the token.

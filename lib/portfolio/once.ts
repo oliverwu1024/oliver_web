@@ -24,7 +24,7 @@ export async function withLock<T>(name: string, fn: () => Promise<T>): Promise<T
   for (;;) {
     const got = redis ? (await redis.set(key, token, { nx: true, px: LOCK_MS })) === "OK" : !local.has(key) && !!local.add(key);
     if (got) break;
-    if (Date.now() > deadline) throw new Error("The order list is busy, try again");
+    if (Date.now() > deadline) throw new Error("Someone else is changing this, try again");
     await new Promise((r) => setTimeout(r, 100));
   }
   try {

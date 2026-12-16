@@ -60,6 +60,17 @@ it("stocks, orders, odd addresses and the check page stay on the site", async ()
   expect(rust).not.toHaveBeenCalled();
 });
 
+it("the stocks page moves by itself, and an order can never be sent through here", async () => {
+  vi.stubEnv("RUST_JOBS", "stocks");
+  expect(await (await open("stocks")).json()).toEqual({ from: "rust" });
+  await open("orders?symbol=VOO");
+  expect(rust.mock.calls.map((c) => c[0])).toEqual(["https://desk.test/api/desk/stocks", "https://desk.test/api/desk/orders?symbol=VOO"]);
+  expect(renew).not.toHaveBeenCalled(); // Rust has the keys for that now
+  expect(await (await open()).json()).toEqual({ from: "site" });
+  await respond(site, new Request("https://x.test/api/desk/orders", { method: "POST" }));
+  expect(rust).toHaveBeenCalledTimes(2);
+});
+
 it("one page that fails is loaded here, and a wrong question is passed on", async () => {
   rust.mockImplementationOnce(async () => Response.json({ error: "x" }, { status: 502 }));
   expect(await (await open()).json()).toEqual({ from: "site" });

@@ -240,7 +240,7 @@ async fn coin_moves(app: &App) -> Moves {
 
 async fn stock_moves(app: &App) -> Moves {
     let symbols: Vec<&str> = popular(Market::Stock).iter().flat_map(|g| &g.items).map(|i| i.symbol.as_str()).collect();
-    match schwab::quotes(&app.net.http, &app.store, &symbols).await {
+    match schwab::quotes(app, &symbols).await {
         Ok(q) => q.into_iter().map(|(s, q)| (s, (q.last_usd, q.change_pct))).collect(),
         Err(e) => {
             eprintln!("[markets] {e}");
@@ -361,7 +361,7 @@ pub async fn overview(app: &App, currency: &str) -> Overview {
         bank(app),
         display(&app.net, currency),
         insights::snapshots(app),
-        schwab::brokerage(&app.net.http, &app.store),
+        schwab::brokerage(app),
         waiting,
     );
     let now = now_ms();

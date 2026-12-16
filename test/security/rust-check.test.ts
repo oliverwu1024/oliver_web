@@ -25,7 +25,7 @@ beforeEach(() => {
 
 it("says where answers differ without ever showing an amount, a name or the secret", async () => {
   const text = await (await GET(compare)).text();
-  expect(JSON.parse(text).summary).toBe("1 of 14 match");
+  expect(JSON.parse(text).summary).toBe("1 of 15 match");
   expect(text).toContain("net: 10.0% apart");
   expect(text).toContain("prices: number here, missing in Rust");
   expect(text).not.toMatch(/123456|111111|Bank|BTC"?:|made-up-secret/);
@@ -52,8 +52,8 @@ it("passes on wallet and price settings only, and no other key", async () => {
   vi.stubEnv("EVM_WALLETS", " Main:0xabc ");
   await shareSettings();
   expect(docs.get("server-settings")).toEqual({ EVM_WALLETS: "Main:0xabc" });
-  // The one AUTH setting that is public: it is in the address of GitHub's own sign-in page.
-  expect(SHARED.filter((n) => n !== "AUTH_GITHUB_ID").join()).not.toMatch(/SECRET|SCHWAB|TOKEN|ANTHROPIC|AUTH|ENCRYPTION|JOBS|DESK/);
+  // These two are public: they are in the addresses of GitHub's and Schwab's own sign-in pages.
+  expect(SHARED.filter((n) => n !== "AUTH_GITHUB_ID" && n !== "SCHWAB_CALLBACK_URL").join()).not.toMatch(/SECRET|SCHWAB|TOKEN|ANTHROPIC|AUTH|ENCRYPTION|JOBS|DESK/);
 });
 
 it("one stuck question doesn't hold up the others", async () => {
@@ -63,7 +63,7 @@ it("one stuck question doesn't hold up the others", async () => {
   await vi.advanceTimersByTimeAsync(60_000);
   const { answers } = (await (await page).json()) as { answers: { question: string; result: string }[] };
   vi.useRealTimers();
-  expect(answers).toHaveLength(14);
+  expect(answers).toHaveLength(15);
   expect(answers.filter((a) => a.result === "Rust didn't answer").map((a) => a.question)).toEqual(["cash"]);
 });
 

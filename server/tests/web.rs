@@ -3,8 +3,6 @@
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use desk_server::boxes::Key;
-use desk_server::candles::Prices;
-use desk_server::net::Net;
 use desk_server::store::{Place, Store};
 use desk_server::web::{App, router};
 use tower::ServiceExt;
@@ -13,21 +11,7 @@ const SECRET: &str = "a-made-up-secret-for-these-tests-only";
 
 fn app() -> App {
     let key = Key::parse("CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=").expect("key");
-    App {
-        prices: Prices::new().expect("client"),
-        store: Store::new(Place::Folder("/nonexistent".into()), key).expect("client"),
-        net: Net::new().expect("client"),
-        claude: None,
-        writing: Default::default(),
-        wallets: Default::default(),
-        telegram_token: None,
-        telegram_host: None,
-        github_secret: None,
-        github_host: None,
-        signing_in: Default::default(),
-        told: Default::default(),
-        secret: SECRET.into(),
-    }
+    App::new(Store::new(Place::Folder("/nonexistent".into()), key).expect("client"), SECRET.into()).expect("client")
 }
 
 async fn ask(path: &str, auth: Option<&str>) -> (StatusCode, String, bool) {
@@ -64,6 +48,10 @@ async fn strangers_cannot_tell_real_addresses_from_made_up_ones() {
             "/api/jobs/alerts",
             "/api/desk/act/journal",
             "/api/telegram/handle",
+            "/api/desk/stocks",
+            "/api/desk/orders",
+            "/api/schwab/start",
+            "/api/schwab/finish",
             "/api/login/start",
             "/api/login/finish",
             "/api/login/end",
@@ -102,7 +90,8 @@ async fn jobs_need_the_secret_and_do_not_start_without_telegram_and_saving() {
     let wrong = format!("Bearer {SECRET}x");
     for (name, auth, want) in [
         ("alerts", &wrong, StatusCode::NOT_FOUND),
-        ("orders", &auth, StatusCode::NOT_FOUND),
+        ("sell", &auth, StatusCode::NOT_FOUND),
+        ("orders", &auth, StatusCode::SERVICE_UNAVAILABLE),
         ("alerts", &auth, StatusCode::SERVICE_UNAVAILABLE),
         ("bot", &auth, StatusCode::SERVICE_UNAVAILABLE),
     ] {
@@ -115,4 +104,21 @@ async fn jobs_need_the_secret_and_do_not_start_without_telegram_and_saving() {
 #[tokio::test]
 async fn health_is_open_and_says_nothing() {
     assert_eq!(ask("/health", None).await, (StatusCode::OK, "ok".into(), true));
+}
+
+#[tokio::test]
+async fn nothing_about_schwab_or_buying_starts_until_it_is_set_up() {
+    let auth = format!("Bearer {SECRET}");
+    assert_eq!(ask("/api/desk/stocks", Some(&auth)).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(ask("/api/desk/orders?symbol=VOO", Some(&auth)).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    for (path, body) in [
+        ("/api/desk/orders", r#"{"do":"confirm","id":"x"}"#),
+        ("/api/desk/orders", r#"{"do":"review","order":{"symbol":"VOO"}}"#),
+        ("/api/schwab/start", r#"{"state":"x"}"#),
+        ("/api/schwab/finish", r#"{"code":"x"}"#),
+    ] {
+        let req = Request::post(path).header("authorization", &auth).header("content-type", "application/json");
+        let res = router(app()).oneshot(req.body(Body::from(body)).expect("request")).await.expect("answer");
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE, "{path} {body}");
+    }
 }
