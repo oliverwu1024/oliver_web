@@ -292,7 +292,8 @@ pub fn parse_history(body: &Value) -> Option<Vec<Candle>> {
 pub async fn daily_bars(app: &App, symbol: &str) -> Result<Vec<Candle>, SchwabError> {
     let symbol = symbol.replacen('.', "%2F", 1);
     let path = format!(
-        "/marketdata/v1/pricehistory?symbol={symbol}&periodType=year&period=5&frequencyType=daily&frequency=1&needExtendedHoursData=false"
+        "/marketdata/v1/pricehistory?symbol={symbol}&periodType=year&period=5&frequencyType=daily&frequency=1&needExtendedHoursData=false&endDate={}",
+        now_ms() // without an end, Schwab stops at the business day before
     );
     parse_history(&get(app, &path).await?).ok_or(SchwabError::Shape)
 }

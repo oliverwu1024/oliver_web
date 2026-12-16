@@ -126,6 +126,13 @@ fn reply(fake: &Shared, method: &Method, uri: &Uri, headers: &axum::http::Header
             let balances = json!({ "liquidationValue": f.cash });
             json!([{ "securitiesAccount": { "currentBalances": balances, "positions": [] } }])
         }
+        // Like the real one, it leaves out the latest day unless it is told where to end.
+        "/marketdata/v1/pricehistory" => {
+            let bar = |t: i64| json!({ "datetime": t, "open": 1, "high": 2, "low": 1, "close": 2, "volume": 3 });
+            let days =
+                if query.contains("endDate=") { vec![bar(T - 24 * HOUR), bar(T)] } else { vec![bar(T - 24 * HOUR)] };
+            json!({ "candles": days })
+        }
         "/marketdata/v1/quotes" => json!({ "VOO": { "quote": { "askPrice": f.price } } }),
         "/marketdata/v1/markets" => {
             let asked = query.split("date=").nth(1);
@@ -564,4 +571,11 @@ async fn the_page_and_the_telegram_list_show_orders() {
         "**Scheduled**\n- $50.00 of VOO, market order, Thu 17 Dec, 1:35 am\n\n**Recent**\n- ✅ 1 VOO at $49.90, Wed 16 Dec, 3:00 am"
     );
     assert_eq!(at("2026-12-15T16:00:00Z"), T);
+}
+
+#[tokio::test]
+async fn price_history_includes_the_latest_day() {
+    let s = setup("history").await;
+    let bars = schwab::daily_bars(&s.app, "VOO").await.expect("bars");
+    assert_eq!(bars.last().map(|b| b.t), Some(T / 1000 / 86_400 * 86_400));
 }
