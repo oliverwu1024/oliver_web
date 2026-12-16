@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import type { DeskOverview } from "@/lib/desk/types";
 import Line from "./Line";
-import { ago, Choice, day, money, percent, signed, tone } from "./ui";
+import { ago, Choice, money, percent, recordedDay, signed, tone } from "./ui";
 
 const RANGES = [["7", "Week"], ["30", "Month"], ["91", "Quarter"], ["365", "Year"], ["0", "All"]] as const;
 
@@ -25,7 +25,7 @@ export default function NetWorth({ o, sentence }: { o: DeskOverview; sentence: s
   return (
     <>
       <div>
-        <h1 className="dk-label">{past ? `Net worth on ${day(past.t)}` : "Net worth"}</h1>
+        <h1 className="dk-label">{past ? `Net worth on ${recordedDay(past.t)}` : "Net worth"}</h1>
         <div className="dk-figure">{money(past ? past.v : o.net, o.currency)}</div>
         <p className="dk-lead">{past?.split ? `Crypto ${money(past.split.crypto, o.currency)}, stocks ${money(past.split.stocks, o.currency)} and cash ${money(past.split.cash, o.currency)}.` : sentence}</p>
         {o.since && (
@@ -43,7 +43,7 @@ export default function NetWorth({ o, sentence }: { o: DeskOverview; sentence: s
         ) : (
           <>
             <Line points={points} base={points[0].v} onPoint={setAt} label={`Net worth went from ${money(points[0].v, o.currency)} to ${money(o.net, o.currency)}`} />
-            <div className="dk-ends dk-soft"><span>{day(points[0].t)}</span><span className={tone(change)}>{signed(change, o.currency)}</span><span>Now</span></div>
+            <div className="dk-ends dk-soft"><span>{recordedDay(points[0].t)}</span><span className={tone(change)}>{signed(change, o.currency)}</span><span>Now</span></div>
           </>
         )}
       </section>

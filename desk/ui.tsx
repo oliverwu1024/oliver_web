@@ -33,18 +33,21 @@ export const money = (v: number, currency: string) => fmtMoney(v, currency).repl
 export const signed = (v: number, currency: string) => `${v < 0 ? "−" : "+"}${fmtMoney(Math.abs(v), currency)}`;
 export const percent = (v: number | null | undefined) => (v == null ? "" : Math.abs(v) < 0.005 ? "0.00%" : fmtPct(v, true));
 
-const clock = (timeZone: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-AU", { timeZone, ...o });
-const melbourne = (o: Intl.DateTimeFormatOptions) => clock("Australia/Melbourne", o);
-function speaker(timeZone: string) {
+/** Without a time zone, it follows the phone or computer that is showing it. */
+const clock = (timeZone: string | undefined, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-AU", { timeZone, ...o });
+function speaker(timeZone?: string) {
   const weekdayTime = clock(timeZone, { weekday: "long", hour: "numeric", minute: "2-digit" });
   const dateTime = clock(timeZone, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   return (t: number, now = Date.now()) => (t > now - 12 * 36e5 && t < now + 6 * 864e5 ? weekdayTime : dateTime).format(t).replace(" at ", ", ");
 }
 /** "Wednesday 12:30 am" for the coming days, with the date for anything else. */
-export const when = speaker("Australia/Melbourne");
+export const when = speaker();
 /** The same on the US market's clock, which orders are timed by. */
 export const whenInNewYork = speaker(ORDER_TZ);
-export const day = (t: number) => melbourne({ day: "numeric", month: "long", year: "numeric" }).format(t);
+const date: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: "numeric" };
+export const day = (t: number) => clock(undefined, date).format(t);
+/** Net worth is recorded once for each day in Melbourne, so those days keep their name everywhere. */
+export const recordedDay = (t: number) => clock("Australia/Melbourne", date).format(t);
 
 export function ago(t: number, now = Date.now()) {
   const m = Math.round((now - t) / 60_000);

@@ -223,8 +223,8 @@ async function botText(): Promise<string> {
   ].join("\n\n");
 }
 
-const shortTime = (t: number, timeZone = "Australia/Melbourne") =>
-  new Date(t).toLocaleString("en-AU", { timeZone, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const shortTime = (t: number) =>
+  new Date(t).toLocaleString("en-AU", { timeZone: ORDER_TZ, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /** Read-only view of the order lists. Placing and cancelling only happen on the site. */
 async function ordersText(): Promise<string> {
@@ -234,11 +234,11 @@ async function ordersText(): Promise<string> {
   const price = (o: (typeof orders)[number]) => fmtPrice(o.fillPriceUsd ?? o.estPriceUsd);
   const parts = [
     scheduled.length &&
-      `**Scheduled**\n${scheduled.map(({ draft: d }) => `- ${describeDraft(d)}, ${ORDER_TYPE_LABEL[d.type].toLowerCase()} order, ${shortTime(d.runAt, ORDER_TZ)} New York time`).join("\n")}`,
+      `**Scheduled, New York time**\n${scheduled.map(({ draft: d }) => `- ${describeDraft(d)}, ${ORDER_TYPE_LABEL[d.type].toLowerCase()} order, ${shortTime(d.runAt)}`).join("\n")}`,
     waiting.length &&
       `**Waiting at Schwab**\n${waiting.map((o) => `- ${o.shares} ${o.symbol} at ${price(o)}${o.status === "unknown" ? " ⚠️ unconfirmed, check Schwab" : ""}`).join("\n")}`,
     done.length &&
-      `**Recent**\n${done.map((o) => (o.filledShares > 0 ? `- ✅ ${o.filledShares} ${o.symbol} at ${price(o)}` : `- ❌ ${o.symbol}: ${o.status.replace("-", " ")}`) + `, ${shortTime(o.placedAt)}`).join("\n")}`,
+      `**Recent, New York time**\n${done.map((o) => (o.filledShares > 0 ? `- ✅ ${o.filledShares} ${o.symbol} at ${price(o)}` : `- ❌ ${o.symbol}: ${o.status.replace("-", " ")}`) + `, ${shortTime(o.placedAt)}`).join("\n")}`,
   ].filter(Boolean);
   return parts.length ? parts.join("\n\n") : "No orders yet. You can place or schedule one on the Buy page.";
 }
