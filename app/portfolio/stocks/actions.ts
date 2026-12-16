@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
+import { parseList, type StockOrder } from "@/lib/desk/stock-order";
+import { writeEncrypted } from "@/lib/portfolio/secure-store";
 import { isOwner } from "@/lib/portfolio/access";
 import type { ActionState } from "@/lib/portfolio/cash-shared";
 import { forgetPositions } from "@/lib/schwab/brokerage";
@@ -27,6 +29,15 @@ export async function finishSignIn(_: ActionState, fd: FormData): Promise<Action
   if (!ok) return { ok: false, message: "Schwab refused the code. Codes expire within seconds, so try again a bit faster." };
   revalidatePath("/portfolio", "layout");
   return { ok: true, message: "Connected." };
+}
+
+/** Two lists of tickers. They only change how stocks are listed. */
+export async function saveStockOrder(_: ActionState, fd: FormData): Promise<ActionState> {
+  if (!(await isOwner())) return { ok: false, message: "Not found." };
+  const etfs = parseList(String(fd.get("etfs") ?? ""));
+  const companies = parseList(String(fd.get("companies") ?? "")).filter((s) => !etfs.includes(s));
+  await writeEncrypted("stock-order", { companies, etfs } satisfies StockOrder);
+  return { ok: true, message: "Saved." };
 }
 
 export async function disconnectSchwab(): Promise<void> {

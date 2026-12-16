@@ -36,7 +36,7 @@ export async function rotateKeys(): Promise<RotationResult> {
 }
 
 /** What can't be rebuilt. Logins, caches and chat are left out on purpose. */
-export const BACKED_UP = ["cash", "snapshots", "journal", "briefs", "orders", "targets", "watchlist", "alerts"];
+export const BACKED_UP = ["cash", "snapshots", "journal", "briefs", "orders", "targets", "watchlist", "alerts", "stock-order"];
 
 /**
  * Send the boxes, still encrypted, to the owner's Telegram: a copy that

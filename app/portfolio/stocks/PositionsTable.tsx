@@ -9,6 +9,7 @@ export interface PositionRow {
   symbol: string;
   name: string;
   chartable: boolean;
+  etf: boolean;
   qty: number;
   price: number | null;
   lastUsd: number | null;

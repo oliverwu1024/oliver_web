@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ConfirmState, ReviewState, StockInfo } from "@/app/portfolio/stocks/order-actions";
 import PriceChart, { type ChartLine } from "@/app/portfolio/_components/PriceChart";
 import type { DeskAsset, DeskStocks } from "@/lib/desk/types";
+import { buttons } from "@/lib/desk/stock-order";
 import { zonedToUtc } from "@/lib/market/zoned";
 import { fmtMoney, fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { ORDER_TYPE_LABEL, parseSymbol, type OrderType } from "@/lib/schwab/order";
@@ -231,8 +232,7 @@ export default function Buy() {
   const field = f.type === "STOP" ? "stop" : f.type === "MARKET" ? null : "limit";
   const shown = review && (locked || review.ticket.draft.symbol === symbol) ? review : null;
   const pick = field && !shown ? { price: Number(f[field]) || null, label: "Your price", onPick: (p: number) => set({ [field]: priceText(p) }) } : undefined;
-  const owned = s?.positions.filter((p) => p.chartable).map((p) => p.symbol) ?? [];
-  const names = [...new Set([...owned, ...(s?.buying.watching ?? []), ...(symbol ? [symbol] : [])])];
+  const names = [...new Set([...(s ? buttons(s.positions, s.buying.watching, s.order, (x) => !!parseSymbol(x)) : []), ...(symbol ? [symbol] : [])])];
 
   return (
     <div className="dk-body dk-two">

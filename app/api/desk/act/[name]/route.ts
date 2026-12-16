@@ -3,7 +3,7 @@ import { createBrief } from "@/app/portfolio/briefs/actions";
 import { addAccount, deleteAccount, updateAccount } from "@/app/portfolio/cash/actions";
 import { askClaude, updateTargets } from "@/app/portfolio/insights/actions";
 import { deleteBuy, saveBuy, unwatch, watch } from "@/app/portfolio/journal/actions";
-import { disconnectSchwab, finishSignIn } from "@/app/portfolio/stocks/actions";
+import { disconnectSchwab, finishSignIn, saveStockOrder } from "@/app/portfolio/stocks/actions";
 import { changeInRust } from "@/lib/desk/rust-jobs";
 import { toForm } from "@/lib/desk/form";
 import { respondToPost } from "@/lib/desk/respond";
@@ -39,6 +39,7 @@ const ACTIONS: Record<string, (f: FormData, body: unknown) => Promise<unknown>> 
   targets: (f) => updateTargets(fresh, f),
   brief: (f) => createBrief(fresh, f),
   ask: (_, body) => askClaude(turnsIn(body)),
+  "stock-order": (f) => saveStockOrder(fresh, f),
   "schwab-finish": (f) => finishSignIn(fresh, f),
   "schwab-disconnect": () => done(disconnectSchwab(), "Disconnected."),
 };

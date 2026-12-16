@@ -167,6 +167,11 @@ th[aria-sort="descending"] .dk-sort { color: var(--foreground) !important; text-
 .dk-table :is(.dk-up, .dk-down) small { color: inherit; }
 .dk-numbers :is(td, th) { text-align: right; white-space: nowrap; }
 .dk-numbers :is(td, th):first-child { text-align: left; }
+.dk-group th { font-size: 17px; font-weight: 500 !important; padding-top: 26px !important; border-top: 0 !important; text-align: left !important; }
+.dk-group span { font-size: 15px; margin-left: 8px; }
+.dk-between { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.dk-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+.dk-lists textarea { width: 100%; text-transform: uppercase; }
 .dk-numbers th small { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 
 .dk-row { display: flex; gap: 8px; }
