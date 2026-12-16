@@ -30,7 +30,7 @@ export interface DeskPart {
 
 export interface DeskRow {
   id: string;
-  kind: "asset" | "cash" | "stables" | "bot" | "small" | "debt";
+  kind: "asset" | "cash" | "stables" | "bot" | "debt";
   name: string;
   value: number;
   /** Price move over the last day. Null when there is none to speak of, like cash. */

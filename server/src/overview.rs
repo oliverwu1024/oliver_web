@@ -10,10 +10,6 @@ use crate::schwab::{Brokerage, Status};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-/// Coins worth less than this share one line. Stocks never do: the owner keeps small amounts of many, in an order of their own.
-const SMALL_USD: f64 = 10.0;
-const DUST_USD: f64 = 1.0;
-
 pub struct Inputs {
     pub crypto: Portfolio,
     pub bank: Bank,
@@ -48,7 +44,6 @@ enum Line {
     Cash,
     Stables,
     Bot,
-    Small,
     Debt,
 }
 
@@ -264,35 +259,18 @@ pub fn build(x: Inputs) -> Overview {
     let of = |kind: Line| sum(&|r: &Row| r.kind == kind);
     let market = |m: Market| sum(&|r: &Row| r.kind == Line::Asset && r.market == Some(m));
 
-    // Coins and stocks by size, then one line for the small coins, then everything else.
-    let is_small = |r: &Row| {
-        let least = match (r.kind, r.market) {
-            (Line::Stables, _) => DUST_USD,
-            (_, Some(Market::Crypto)) => SMALL_USD,
-            _ => 0.0,
-        };
-        r.value.abs() < least
+    // Everything gets its own line, however small.
+    let shown = |kind: Line| {
+        let mut rows: Vec<Row> = drafts.iter().filter(|r| r.kind == kind).cloned().collect();
+        rows.sort_by(|a, b| b.value.total_cmp(&a.value));
+        rows
     };
-    let owned = drafts.iter().filter(|r| matches!(r.kind, Line::Asset | Line::Stables)).cloned();
-    let (small, mut shown): (Vec<Row>, Vec<Row>) = owned.partition(is_small);
-    shown.sort_by(|a, b| b.value.total_cmp(&a.value));
-    let (mut lines, stables): (Vec<Row>, Vec<Row>) = shown.into_iter().partition(|r| r.kind == Line::Asset);
-    if !small.is_empty() {
-        let moves: Vec<f64> = small.iter().filter_map(|r| r.moved).collect();
-        let parts = small.iter().flat_map(|r| r.parts.clone().unwrap_or_default());
-        lines.push(Row {
-            value: small.iter().fold(0.0, |a, r| a + r.value),
-            moved: (!moves.is_empty()).then(|| moves.iter().sum()),
-            parts: Some(parts.collect()),
-            ..Row::new("small", Line::Small, "Small coins")
-        });
-    }
+    let mut lines = shown(Line::Asset);
     if !x.bank.accounts.is_empty() || account_cash != 0.0 {
         lines.push(Row { value: cash_usd, ..Row::new("cash", Line::Cash, "Cash") });
     }
-    lines.extend(stables);
-    for kind in [Line::Bot, Line::Debt] {
-        lines.extend(drafts.iter().filter(|r| r.kind == kind).cloned());
+    for kind in [Line::Stables, Line::Bot, Line::Debt] {
+        lines.extend(shown(kind));
     }
     for r in &mut lines {
         r.move_pct = r.moved.and_then(|m| pct_of(m, r.value));

@@ -56,9 +56,9 @@ describe("desk overview", () => {
     expect(eth.parts).toHaveLength(2);
   });
 
-  it("keeps small holdings, stablecoins, the bot and loans on lines of their own", () => {
+  it("gives everything a line of its own, however small", () => {
     const rows = buildOverview(input()).rows;
-    expect(rows.map((r) => r.id)).toEqual(["crypto:ETH", "stock:VOO", "small", "cash", "crypto:USDC", "bot", "debt"]);
+    expect(rows.map((r) => r.id)).toEqual(["crypto:ETH", "stock:VOO", "crypto:DUST", "cash", "crypto:USDC", "bot", "debt"]);
     expect(rows.find((r) => r.id === "crypto:USDC")).toMatchObject({ kind: "stables", symbol: "USDC" });
     expect(rows.find((r) => r.id === "debt")?.value).toBe(-150);
   });
