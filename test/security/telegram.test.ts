@@ -163,7 +163,7 @@ it("/orders lists what is scheduled, waiting and done, without changing anything
   const before = JSON.stringify([...docs]);
   await say();
   const text = String(messages().at(-1)!.text);
-  expect(text).toMatch(/\$5\.00 of VOO, market order, Tue,? 15 Dec.*9:35.*New York time/);
+  expect(text).toMatch(/\$5\.00 of VOO, market order, Tue,? 15 Dec.*9:35/);
   expect(text).toContain("0.5 NVDA at $121.00");
   expect(JSON.stringify([...docs])).toBe(before);
 });

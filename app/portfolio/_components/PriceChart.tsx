@@ -220,7 +220,10 @@ export default function PriceChart({
       timeScale: { borderVisible: false, timeVisible: intraday, rightOffset: 6 },
     });
 
-    const time = (t: number) => t as UTCTimestamp;
+    // The library writes every time in UTC, so move short bars to the viewer's clock. One offset for
+    // all of them: following each clock change would give two bars the same time.
+    const shift = intraday ? -new Date((candles.at(-1)?.t ?? 0) * 1000).getTimezoneOffset() * 60 : 0;
+    const time = (t: number) => (t + shift) as UTCTimestamp;
     const closes = candles.map((x) => x.c);
     const step = INTERVAL_SECONDS[interval];
     const timeAt = (i: number) =>
@@ -412,7 +415,7 @@ export default function PriceChart({
     });
     setPrices(candleSeries);
 
-    const byTime = new Map(candles.map((x) => [x.t, x]));
+    const byTime = new Map(candles.map((x) => [time(x.t) as number, x]));
     chart.subscribeCrosshairMove((param) => {
       const bar = param.time != null ? byTime.get(param.time as number) : undefined;
       setLegend(bar ? { o: bar.o, h: bar.h, l: bar.l, c: bar.c, t: bar.t } : null);
@@ -491,6 +494,7 @@ export default function PriceChart({
               day: "numeric",
               month: "short",
               year: "numeric",
+              timeZone: interval === "1d" || interval === "1w" ? "UTC" : undefined, // a day's bar is that day everywhere
               hour: interval === "1d" || interval === "1w" ? undefined : "numeric",
               minute: interval === "15m" ? "2-digit" : undefined,
             })}

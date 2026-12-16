@@ -17,7 +17,6 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-const MELBOURNE: &str = "Australia/Melbourne";
 /// Orders are timed on the market's own clock, so the opening hours are the same wherever the owner is.
 const NEW_YORK: &str = "America/New_York";
 const MINUTE: i64 = 60_000;
@@ -190,9 +189,9 @@ pub async fn lookup(app: &App, typed: &str) -> Value {
     })
 }
 
-/// Like "Wed 16 Dec, 1:35 am".
-fn when(t: i64, zone: &str) -> String {
-    let zoned = jiff::Timestamp::from_millisecond(t).ok().and_then(|t| t.in_tz(zone).ok());
+/// Like "Wed 16 Dec, 9:35 am", in New York.
+fn when(t: i64) -> String {
+    let zoned = jiff::Timestamp::from_millisecond(t).ok().and_then(|t| t.in_tz(NEW_YORK).ok());
     let half = |h: i8| if h < 12 { "am" } else { "pm" };
     zoned.map(|z| format!("{} {}", z.strftime("%a %-d %b, %-I:%M"), half(z.hour()))).unwrap_or_default()
 }
@@ -202,15 +201,15 @@ pub fn orders_text(scheduled: &[Scheduled], orders: &[Record]) -> String {
     let list =
         |title: &str, lines: Vec<String>| (!lines.is_empty()).then(|| format!("**{title}**\n{}", lines.join("\n")));
     let later = scheduled.iter().map(|Scheduled { draft: d, .. }| {
-        let at = d.run_at.map(|t| when(t, NEW_YORK)).unwrap_or_default();
-        format!("- {}, {} order, {at} New York time", order::describe(d), d.r#type.label().to_lowercase())
+        let at = d.run_at.map(when).unwrap_or_default();
+        format!("- {}, {} order, {at}", order::describe(d), d.r#type.label().to_lowercase())
     });
     let waiting = orders.iter().filter(|o| o.is_open()).map(|o| {
         let unsure = if o.status == Status::Unknown { " ⚠️ unconfirmed, check Schwab" } else { "" };
         format!("- {} {} at {}{unsure}", crate::text::count(o.shares), o.symbol, price(o.price()))
     });
     let done = orders.iter().filter(|o| !o.is_open()).take(5).map(|o| {
-        let at = when(o.placed_at, MELBOURNE);
+        let at = when(o.placed_at);
         if o.filled_shares > 0.0 {
             format!("- ✅ {} {} at {}, {at}", crate::text::count(o.filled_shares), o.symbol, price(o.price()))
         } else {
@@ -218,9 +217,9 @@ pub fn orders_text(scheduled: &[Scheduled], orders: &[Record]) -> String {
         }
     });
     let parts: Vec<String> = [
-        list("Scheduled", later.collect()),
+        list("Scheduled, New York time", later.collect()),
         list("Waiting at Schwab", waiting.collect()),
-        list("Recent", done.collect()),
+        list("Recent, New York time", done.collect()),
     ]
     .into_iter()
     .flatten()

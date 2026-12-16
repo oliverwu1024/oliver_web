@@ -568,7 +568,7 @@ async fn the_page_and_the_telegram_list_show_orders() {
     let text = stocks::orders_text(&list, &s.orders().await);
     assert_eq!(
         text,
-        "**Scheduled**\n- $50.00 of VOO, market order, Wed 16 Dec, 9:35 am New York time\n\n**Recent**\n- ✅ 1 VOO at $49.90, Wed 16 Dec, 3:00 am"
+        "**Scheduled, New York time**\n- $50.00 of VOO, market order, Wed 16 Dec, 9:35 am\n\n**Recent, New York time**\n- ✅ 1 VOO at $49.90, Tue 15 Dec, 11:00 am"
     );
     assert_eq!(at("2026-12-15T16:00:00Z"), T);
 }

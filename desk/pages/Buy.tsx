@@ -59,7 +59,7 @@ function Confirm({ review, info, onBack, lock }: { review: Ticket; info: StockIn
     ...(d.stopUsd != null ? [["Has to rise to", fmtPrice(d.stopUsd)] as [string, string]] : []),
     ...(d.limitUsd != null ? [["Most you'll pay", fmtPrice(d.limitUsd)] as [string, string]] : []),
     ...(d.maxPriceUsd != null ? [["Skipped above", fmtPrice(d.maxPriceUsd)] as [string, string]] : []),
-    ...(later ? [["Sent", `${whenInNewYork(d.runAt!)}, New York`], ["In Melbourne", when(d.runAt!)]] as [string, string][] : []),
+    ...(later ? [["Sent", `${whenInNewYork(d.runAt!)}, New York`], ["Your time", when(d.runAt!)]] as [string, string][] : []),
     ["Estimated cost", fmtMoney(t.amountUsd)],
     ...(info?.symbol === d.symbol ? afterBuying(info, t.shares, t.amountUsd) : []),
   ];
