@@ -5,11 +5,13 @@ import type { ConfirmState, ReviewState, StockInfo } from "@/app/portfolio/stock
 import PriceChart, { type ChartLine } from "@/app/portfolio/_components/PriceChart";
 import type { DeskAsset, DeskStocks } from "@/lib/desk/types";
 import { buttons } from "@/lib/desk/stock-order";
+import { RANGE_INTERVAL, type ChartRange, type Interval } from "@/lib/market/types";
 import { zonedToUtc } from "@/lib/market/zoned";
 import { fmtMoney, fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { ORDER_TYPE_LABEL, parseSymbol, type OrderType } from "@/lib/schwab/order";
 import { estimate, orderSentence, type OrderForm } from "../order";
-import { go, href, refresh, send, useData, useQuery } from "../store";
+import { go, href, refresh, send, useData, useQuery, useSteady } from "../store";
+import { assetKey, ChartControls } from "./Asset";
 import { Choice, Go, Show, tone, when } from "../ui";
 
 const TZ = "Australia/Melbourne";
@@ -193,7 +195,10 @@ export default function Buy() {
     if (!asked && largest) go(href({ page: "buy", symbol: largest }), true);
   }, [asked, largest]);
   const info = useData<StockInfo | { error: string }>(symbol ? `orders?symbol=${encodeURIComponent(symbol)}` : null);
-  const asset = useData<DeskAsset>(symbol ? `asset?market=stock&symbol=${encodeURIComponent(symbol)}&range=6m` : null);
+  const [view, setView] = useState<{ range: ChartRange; bars: Interval }>({ range: "6m", bars: RANGE_INTERVAL["6m"] });
+  const latest = useSteady<DeskAsset>(symbol ? assetKey("stock", symbol, view.range, view.bars) : "");
+  // The old chart stays up while a new period loads, but never another stock's: its price would be used in the order.
+  const asset = { ...latest, data: latest.data?.symbol === symbol ? latest.data : undefined };
   const known = info.data && !("error" in info.data) ? info.data : null;
   const price = asset.data?.priceUsd ?? known?.priceUsd ?? 0;
 
@@ -252,6 +257,7 @@ export default function Buy() {
               <span>{price ? fmtPrice(price) : ""}</span>
               {known?.changePct != null && <small className={tone(known.changePct)}>{fmtPct(known.changePct, true)} today</small>}
             </div>
+            <ChartControls {...view} changePct={asset.data?.rangePct} onPick={(range, bars) => setView({ range, bars: bars ?? RANGE_INTERVAL[range] })} />
             <div className="dk-chart"><Show from={asset} what={`the ${symbol} chart`}>{(a) => <PriceChart desk candles={a.candles} interval={a.interval} visibleFrom={a.from} lines={lines} pick={pick} />}</Show></div>
             <p className="dk-soft">{pick ? "Click the chart to set your price. Gold lines are the suggested buying levels." : "Gold lines are the suggested buying levels."}</p>
             {field === "limit" && !shown && !!asset.data?.dip?.levels.length && (

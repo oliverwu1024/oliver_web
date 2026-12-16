@@ -5,7 +5,7 @@ import PriceChart, { type ChartLine, type ChartMarker } from "@/app/portfolio/_c
 import TokenIcon from "@/app/portfolio/_components/TokenIcon";
 import type { DeskAsset, DeskRow } from "@/lib/desk/types";
 import { nameOf } from "@/lib/desk/names";
-import { CHART_RANGE_LABEL, CHART_RANGES, INTERVAL_LABEL, INTERVALS, isChartRange, isInterval, RANGE_INTERVAL, type Market } from "@/lib/market/types";
+import { CHART_RANGE_LABEL, CHART_RANGES, INTERVAL_LABEL, INTERVALS, isChartRange, isInterval, RANGE_INTERVAL, type ChartRange, type Interval, type Market } from "@/lib/market/types";
 import { fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { go, href, refresh, send, useQuery, useSteady } from "../store";
 import { plainPrice } from "../order";
@@ -19,6 +19,21 @@ export function priceSentence(a: DeskAsset, today: number | null | undefined): s
   const moved = today == null ? "" : `${today < 0 ? "Down" : "Up"} ${Math.abs(today).toFixed(1)}% today. `;
   return first ? `${moved}Its first buying level is ${fmtPrice(first.priceUsd)}, ${Math.abs(first.awayPct).toFixed(1)}% below the current price.` : `${moved}There's no clear buying level below the price right now.`;
 }
+
+/** How far back the chart goes, and how long each bar is. Picking a period goes back to its usual bars. */
+export function ChartControls({ range, bars, changePct, onPick }: { range: ChartRange; bars: Interval; changePct?: number | null; onPick: (range: ChartRange, bars?: Interval) => void }) {
+  return (
+    <div className="dk-controls">
+      <Choice label="Period" value={range} options={RANGE_OPTIONS} onPick={(r) => onPick(r)} />
+      <label className="dk-soft">Bars <select value={bars} onChange={(e) => isInterval(e.target.value) && onPick(range, e.target.value)}>{BAR_OPTIONS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
+      {changePct != null && <span className={tone(changePct)}>{percent(changePct)}</span>}
+    </div>
+  );
+}
+
+/** The address of an asset's data for what the controls say. */
+export const assetKey = (market: Market, symbol: string, range: ChartRange, bars: Interval) =>
+  `asset?${new URLSearchParams({ market, symbol, range, ...(bars !== RANGE_INTERVAL[range] ? { bars } : {}) })}`;
 
 function Chart({ a, avgUsd }: { a: DeskAsset; avgUsd: number | null }) {
   const lines = useMemo<ChartLine[]>(() => [
@@ -86,8 +101,7 @@ export default function AssetView({ market, symbol, row, currency, coming, news,
   const bars = isInterval(askedBars) ? askedBars : RANGE_INTERVAL[range];
   const id = `${market}:${symbol}`;
   const at = (r: string, b?: string) => go(href({ a: id, range: r, bars: b }), true);
-  const query = new URLSearchParams({ market, symbol, range, ...(bars !== RANGE_INTERVAL[range] ? { bars } : {}) });
-  const asset = useSteady<DeskAsset>(`asset?${query}`);
+  const asset = useSteady<DeskAsset>(assetKey(market, symbol, range, bars));
 
   const name = nameOf(market, symbol, row?.name ?? symbol);
   // Schwab knows the real average; for crypto, the journal is the only record of what was paid.
@@ -104,11 +118,7 @@ export default function AssetView({ market, symbol, row, currency, coming, news,
           <div className="dk-figure">{a ? fmtPrice(a.priceUsd) : " "}</div>
           {a && <p className="dk-lead">{priceSentence(a, row?.movePct)}</p>}
         </div>
-        <div className="dk-controls">
-          <Choice label="Period" value={range} options={RANGE_OPTIONS} onPick={(r) => at(r)} />
-          <label className="dk-soft">Bars <select value={bars} onChange={(e) => at(range, e.target.value)}>{BAR_OPTIONS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
-          {a?.rangePct != null && <span className={tone(a.rangePct)}>{percent(a.rangePct)}</span>}
-        </div>
+        <ChartControls range={range} bars={bars} changePct={a?.rangePct} onPick={at} />
         <div className="dk-chart"><Show from={asset} what={`the ${symbol} chart`}>{(x) => <Chart a={x} avgUsd={avgUsd} />}</Show></div>
         {a && <p className="dk-soft dk-small">Prices in US dollars from {a.source}. Gold lines are the suggested buying levels.</p>}
         {row && (
