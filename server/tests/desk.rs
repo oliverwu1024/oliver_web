@@ -140,6 +140,19 @@ fn net_worth() {
 }
 
 #[test]
+fn crypto_over_time() {
+    for (i, s) in list(&golden()["scenarios"]).iter().enumerate() {
+        for case in list(&s["want"]["cryptoHistory"]) {
+            let mut p: Portfolio = parse(&s["crypto"]);
+            p.range = parse(&case[0]);
+            p.history = parse(&json!([{ "t": 1, "v": 2 }]));
+            let got = overview::crypto_history(&p, &snapshots(&s["snapshots"]), "AUD", 1.5);
+            same(&format!("{i} {}", case[0]), &case[1], &json!(got));
+        }
+    }
+}
+
+#[test]
 fn schwab_accounts_are_exact_or_refused() {
     for (i, case) in list(&golden()["accounts"]).iter().enumerate() {
         same(&format!("account {i}"), &case["parsed"], &json!(parse_accounts(&case["body"])));

@@ -306,7 +306,8 @@ pub struct Crypto {
 
 /// Every wallet and DeFi holding, in the currency shown.
 pub async fn crypto(app: &App, currency: &str, range: Range) -> Crypto {
-    let (p, shown) = tokio::join!(insights::read_wallets(app, range, true), display(&app.net, currency));
+    let (p, shown, days) =
+        tokio::join!(insights::read_wallets(app, range, false), display(&app.net, currency), insights::snapshots(app),);
     let k = shown.per_usd;
     let mut notices = Vec::new();
     if p.demo {
@@ -323,12 +324,13 @@ pub async fn crypto(app: &App, currency: &str, range: Range) -> Crypto {
         change24h_abs: h.change24h_abs.map(|c| c * k),
         ..h
     };
+    let history = overview::crypto_history(&p, &days, &shown.currency, k);
     Crypto {
         currency: shown.currency,
         updated_at: p.updated_at,
         range,
         holdings: p.holdings.into_iter().map(holding).collect(),
-        history: p.history.into_iter().map(|h| Point { t: h.t, v: h.v * k }).collect(),
+        history,
         notices,
     }
 }

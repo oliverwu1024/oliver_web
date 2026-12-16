@@ -25,6 +25,7 @@ export interface Holding {
 
 export const RANGES = ["1d", "1w", "1m", "3m", "1y"] as const;
 export type Range = (typeof RANGES)[number];
+export const RANGE_DAYS: Record<Range, number> = { "1d": 1, "1w": 7, "1m": 30, "3m": 90, "1y": 365 };
 
 export interface SeriesPoint {
   t: number; // unix ms

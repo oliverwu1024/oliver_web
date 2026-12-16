@@ -74,7 +74,7 @@ impl Range {
         serde_json::from_value(Value::String(word.to_owned())).ok()
     }
 
-    fn days(self) -> i64 {
+    pub fn days(self) -> i64 {
         match self {
             Self::Day => 1,
             Self::Week => 7,
