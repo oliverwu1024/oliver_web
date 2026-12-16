@@ -449,7 +449,7 @@ it("only orders the owner confirmed can reach the code that buys", () => {
   expect(using(/schwab\/scheduled"/)).toEqual(["app/api/jobs/[job]/route.ts"]);
   expect(using(/order-actions"/)).toEqual(["app/api/desk/orders/route.ts", "app/portfolio/stocks/OrderLists.tsx", "app/portfolio/stocks/buy/BuyScreen.tsx"]);
   expect(using(/\("orders", \{/)).toEqual(["desk/pages/Buy.tsx", "desk/pages/Orders.tsx"]); // the only screens that send orders or cancel them
-  expect(using(/\/api\/desk\//)).toEqual(["app/api/desk/check/route.ts", "desk/store.ts", "lib/desk/rust-jobs.ts", "lib/desk/rust-pages.ts"]); // no job, bot or AI code calls the desk's addresses
+  expect(using(/\/api\/desk\//)).toEqual(["app/api/desk/check/route.ts", "desk/store.ts", "lib/desk/rust-jobs.ts", "lib/desk/rust-pages.ts", "lib/desk/rust-stocks.ts"]); // no job, bot or AI code calls the desk's addresses
   const check = all.find((x) => x.f === "app/api/desk/check/route.ts")!.src; // compares answers: it may only read, and never orders
   expect(check).not.toMatch(/orders|\/act/);
   expect([...check.matchAll(/`[^`]*`, \{ method: "\w+"/g)].map((m) => m[0])).toEqual(['`${rust.url}/api/desk/refresh`, { method: "POST"']); // only clears remembered prices
@@ -463,10 +463,31 @@ it("only orders the owner confirmed can reach the code that buys", () => {
   const pages = all.find((x) => x.f === "lib/desk/rust-pages.ts")!.src;
   expect(pages.match(/const PAGES = \[(.*)\];/)![1]).not.toMatch(/order|stocks|act|check/);
   expect([...pages.matchAll(/call\([^;]*method: "\w+"/g)].map((m) => m[0])).toEqual(['call("/api/desk/refresh", { method: "POST"']);
-  // And Rust has no way to order: it only ever reads from Schwab, in one place, and has no address for orders.
-  const rust = readdirSync("server/src").map((f) => ({ f, src: readFileSync(join("server/src", f), "utf8") }));
-  const inRust = (re: RegExp) => rust.filter((x) => re.test(x.src)).map((x) => x.f).sort();
-  expect(inRust(/api\.schwabapi\.com/)).toEqual(["schwab.rs"]);
-  expect(rust.find((x) => x.f === "schwab.rs")!.src).not.toMatch(/\.(post|put|delete|patch|request)\(/);
-  expect(inRust(/orderLegCollection|accountNumbers|\/orders["/?]|"SELL"|"BUY"/)).toEqual([]);
+  // Rust is asked to buy in one place, reached from the desk's own order address, which checks the owner and the origin first.
+  expect(using(/orderInRust/)).toEqual(["app/api/desk/orders/route.ts", "lib/desk/rust-stocks.ts"]);
+  const stocks = all.find((x) => x.f === "lib/desk/rust-stocks.ts")!.src;
+  expect([...stocks.matchAll(/post(?:<[^(]*>)?\([`"]([^`"]*)/g)].map((m) => m[1])).toEqual(["/api/schwab/start", "/api/schwab/finish", "/api/schwab/disconnect", "/api/desk/orders"]);
+  expect(pages).toMatch(/req\.method !== "GET"/);
+});
+
+it("in Rust too, only what the owner confirmed can reach the code that buys", () => {
+  const rust = readdirSync("server/src").map((f) => ({ f, src: readFileSync(join("server/src", f), "utf8").replace(/^\s*\/\/.*$/gm, "") }));
+  const using = (re: RegExp) => rust.filter((x) => re.test(x.src)).map((x) => x.f).sort();
+  const src = (f: string) => rust.find((x) => x.f === f)!.src;
+  expect(using(/place_buy\(/)).toEqual(["buying.rs", "place.rs"]);
+  expect(src("buying.rs").match(/place_buy\(/g)).toHaveLength(1); // in submit
+  expect(src("buying.rs").match(/ submit\(/g)).toHaveLength(3); // itself, confirm, and the owner's scheduled list
+  expect(src("buying.rs").match(/add_scheduled\(/g)).toHaveLength(2); // itself and confirm
+  for (const step of ["review", "confirm", "cancel", "cancel_scheduled", "run_scheduled"]) expect(using(new RegExp(`buying::${step}\\(`)), step).toEqual(["web.rs"]);
+  // The bot may only look. Nothing Claude can reach mentions buying at all.
+  expect([...src("commands.rs").matchAll(/buying::(\w+)/g)].map((m) => m[1])).toEqual(["scheduled", "sync"]);
+  for (const f of ["ai.rs", "chat.rs", "briefs.rs", "context.rs", "jobs.rs", "alerts.rs", "changes.rs"]) expect(src(f), f).not.toMatch(/buying|place::|place_buy/);
+  // One program address for Schwab. Everything outside place.rs reads, signs in, or asks for a check that buys nothing.
+  expect(using(/api\.schwabapi\.com/)).toEqual(["schwab.rs"]);
+  expect([...src("schwab.rs").matchAll(/\.post\(/g)]).toHaveLength(2);
+  expect(src("schwab.rs")).toMatch(/\/v1\/oauth\/token/);
+  expect(src("schwab.rs")).toMatch(/\{hash\}\/previewOrder"/);
+  expect(src("schwab.rs")).not.toMatch(/\{hash\}\/orders|\.(put|delete|patch)\(/);
+  expect(using(/"SELL/)).toEqual([]);
+  expect(using(/retry::never/)).toEqual(["place.rs"]); // an order is never repeated by the connection itself
 });

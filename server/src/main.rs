@@ -1,7 +1,5 @@
 use desk_server::ai::Claude;
 use desk_server::boxes::Key;
-use desk_server::candles::Prices;
-use desk_server::net::Net;
 use desk_server::store::{Place, Store};
 use desk_server::web::{App, router, setting};
 use std::error::Error;
@@ -22,29 +20,26 @@ async fn main() -> Result<(), Box<dyn Error>> {
         (None, None) => Place::Folder(need("DESK_DATA_DIR")?.into()),
         _ => return Err("Set both UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN, or neither".into()),
     };
-    let app = App {
-        prices: Prices::new()?,
-        store: Store::new(place, Key::parse(&need("DATA_ENCRYPTION_KEY")?)?)?,
-        net: Net::new()?,
-        claude: setting("ANTHROPIC_API_KEY").map(|key| {
-            let mut claude = Claude::new(key);
-            // For trying things out: a pretend Claude, on this computer and nowhere else.
-            if let Some(host) = setting("CLAUDE_TEST_HOST").filter(|h| h.starts_with("http://127.0.0.1:")) {
-                claude.host = host;
-            }
-            claude
-        }),
-        writing: Default::default(),
-        wallets: Default::default(),
-        telegram_token: setting("TELEGRAM_BOT_TOKEN"),
-        // Only ever on this computer, because messages carry the bot's token.
-        telegram_host: setting("TELEGRAM_TEST_HOST").filter(|h| h.starts_with("http://127.0.0.1:")),
-        github_secret: setting("AUTH_GITHUB_SECRET"),
-        github_host: setting("GITHUB_TEST_HOST").filter(|h| h.starts_with("http://127.0.0.1:")),
-        signing_in: Default::default(),
-        told: Default::default(),
-        secret,
-    };
+    // Pretend versions of other services, for trying things out: on this computer and nowhere else.
+    let pretend = |name: &str| setting(name).filter(|h| h.starts_with("http://127.0.0.1:"));
+    let store = Store::new(place, Key::parse(&need("DATA_ENCRYPTION_KEY")?)?)?;
+    let mut app = App::new(store, secret)?;
+    app.claude = setting("ANTHROPIC_API_KEY").map(|key| {
+        let mut claude = Claude::new(key);
+        if let Some(host) = pretend("CLAUDE_TEST_HOST") {
+            claude.host = host;
+        }
+        claude
+    });
+    app.telegram_token = setting("TELEGRAM_BOT_TOKEN");
+    app.telegram_host = pretend("TELEGRAM_TEST_HOST");
+    app.github_secret = setting("AUTH_GITHUB_SECRET");
+    app.github_host = pretend("GITHUB_TEST_HOST");
+    app.schwab.keys = setting("SCHWAB_CLIENT_ID").zip(setting("SCHWAB_CLIENT_SECRET"));
+    app.schwab.buying = setting("ORDERS_ENABLED").as_deref() == Some("1");
+    if let Some(host) = pretend("SCHWAB_TEST_HOST") {
+        (app.schwab.host, app.schwab.pretend) = (host, true);
+    }
     app.load_settings().await;
     println!("Saved data: {}", if app.store.check_writable().await { "can be changed" } else { "read only" });
 

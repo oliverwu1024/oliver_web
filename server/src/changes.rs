@@ -255,14 +255,31 @@ pub async fn put_buy(app: &App, buy: &NewBuy, id: Option<&str>) -> Result<Option
     };
     entry["createdAt"] = old.map_or_else(|| now_ms().into(), |b| b["createdAt"].clone());
     all.push(entry);
+    save_journal(app, all).await?;
+    Ok(None)
+}
+
+async fn save_journal(app: &App, mut all: Vec<Value>) -> Result<(), StoreError> {
     // The latest first. Buys on the same day go by when they were written down.
     all.sort_by(|a, b| {
         let day = |x: &Value| x["date"].as_str().unwrap_or_default().to_owned();
         let at = |x: &Value| x["createdAt"].as_f64().unwrap_or(0.0);
         day(b).cmp(&day(a)).then(at(b).total_cmp(&at(a)))
     });
-    app.store.write("journal", &all).await?;
-    Ok(None)
+    app.store.write("journal", &all).await
+}
+
+/// Writes a filled order in the journal. Doing it twice changes nothing.
+pub async fn log_fill(app: &App, o: &crate::order::Record) -> Result<(), Problem> {
+    let mut all = list(&app.store, "journal").await?;
+    if all.iter().any(|b| b["id"] == o.id.as_str()) {
+        return Ok(());
+    }
+    all.push(json!({
+        "id": o.id, "date": crate::schedule::melbourne_date(o.placed_at), "market": "stock", "symbol": o.symbol, "qty": o.filled_shares,
+        "price": o.price(), "fees": 0, "currency": "USD", "usdRate": 1, "thesis": o.reason, "createdAt": now_ms(),
+    }));
+    Ok(save_journal(app, all).await?)
 }
 
 async fn save_buy(app: &App, f: &Form<'_>) -> Result<String, Refused> {
@@ -477,6 +494,31 @@ async fn write_brief(app: &App, f: &Form<'_>) -> Result<String, Refused> {
     })
 }
 
+/// Tickers from a pasted list, however they are split up.
+fn tickers(typed: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for word in typed.to_uppercase().split(|c: char| c.is_whitespace() || c == ',') {
+        let s = word.replacen('/', ".", 1);
+        let ok = (1..=20).contains(&s.len())
+            && s.starts_with(|c: char| c.is_ascii_uppercase() || c.is_ascii_digit())
+            && s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'.' || b == b'-');
+        if ok && !out.contains(&s) {
+            out.push(s);
+        }
+    }
+    out.truncate(100);
+    out
+}
+
+/// The order the owner wants their stocks listed in.
+async fn arrange(store: &Store, f: &Form<'_>) -> Result<String, Refused> {
+    let etfs = tickers(&f.text("etfs", 5_000));
+    let mut companies = tickers(&f.text("companies", 5_000));
+    companies.retain(|s| !etfs.contains(s));
+    store.write("stock-order", &json!({ "companies": companies, "etfs": etfs })).await?;
+    Ok("Saved.".into())
+}
+
 /// A question with the earlier ones, from the Ask box.
 async fn question(app: &App, body: &Value) -> Value {
     let turns: Vec<Turn> =
@@ -513,6 +555,7 @@ pub async fn act(app: &App, name: &str, body: &Value) -> Result<Option<Value>, P
         "alert-remove" => remove_level(store, &f).await,
         "alert-test" => test_message(app).await,
         "targets" => save_targets(store, &f).await,
+        "arrange" => arrange(store, &f).await,
         "brief" => write_brief(app, &f).await,
         "ask" => return Ok(Some(question(app, body).await)),
         _ => return Ok(None),

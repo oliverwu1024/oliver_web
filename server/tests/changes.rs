@@ -8,8 +8,6 @@ use axum::{Json, Router, routing::post};
 use common::same;
 use desk_server::ai::Claude;
 use desk_server::boxes::Key;
-use desk_server::candles::Prices;
-use desk_server::net::Net;
 use desk_server::store::{Place, Store};
 use desk_server::web::{App, Told};
 use desk_server::{changes, commands, records};
@@ -22,21 +20,7 @@ fn app(name: &str) -> (App, PathBuf) {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("folder");
     let key = Key::parse("CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=").expect("key");
-    let app = App {
-        prices: Prices::new().expect("client"),
-        store: Store::new(Place::Folder(dir.clone()), key).expect("client"),
-        net: Net::new().expect("client"),
-        claude: None,
-        writing: Default::default(),
-        wallets: Default::default(),
-        telegram_token: None,
-        telegram_host: None,
-        github_secret: None,
-        github_host: None,
-        signing_in: Default::default(),
-        told: Default::default(),
-        secret: "x".into(),
-    };
+    let app = App::new(Store::new(Place::Folder(dir.clone()), key).expect("client"), "x".into()).expect("client");
     (app, dir)
 }
 
@@ -228,7 +212,7 @@ fn a_complete_day_is_never_replaced_by_an_incomplete_one() {
     use records::{Taken, record, today};
     let now = 1_797_330_600_000;
     let bank = || Bank { accounts: Vec::new(), total_usd: 100.0, problem: None };
-    let none = Brokerage { data: None, status: Status::Off, sign_in_expires: None };
+    let none = Brokerage { data: None, status: Status::Off, sign_in_expires: None, updated_at: None };
     let mut p = demo(Range::Day, now);
     let whole = today(&p, &bank(), &none, Default::default(), now);
     assert_eq!((whole.date.as_str(), whole.partial, whole.stocks), ("2026-12-15", false, None));

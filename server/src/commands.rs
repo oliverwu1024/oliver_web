@@ -1,10 +1,8 @@
 //! What the owner can ask the Telegram bot. Anyone else is ignored without a
-//! reply. Nothing here can place an order. `/orders` stays on the website,
-//! which checks with Schwab how they are going.
+//! reply. Nothing here can place or cancel an order: `/orders` only lists them.
 
 use crate::ai::{Unavailable, now_ms};
 use crate::alerts::{self, Settings};
-use crate::briefs;
 use crate::candles::{Interval, Market, clean_symbol};
 use crate::changes::{Typed, add_watch, number, parse_buy, put_buy, stored_symbol, watchlist};
 use crate::chat::{self, MAX_QUESTION, Role, Turn, split_money, technicals};
@@ -21,6 +19,7 @@ use crate::schedule::melbourne_date;
 use crate::telegram::{Link, Telegram};
 use crate::text::{count, fixed, money, price, signed_percent};
 use crate::web::App;
+use crate::{briefs, buying, stocks};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -437,8 +436,11 @@ async fn answer(app: &App, telegram: &Telegram, text: &str) -> Result<(String, O
             };
             (text, link("Open bot page", "/desk?page=bot"))
         }
-        // Normally answered by the site, before it gets here.
-        "orders" => ("Your orders are on the Stocks page.".into(), link("Open orders", "/desk?page=orders")),
+        "orders" => {
+            let scheduled = buying::scheduled(app).await?;
+            let orders = buying::sync(app, now_ms()).await?;
+            (stocks::orders_text(&scheduled, &orders), link("Open orders", "/desk?page=orders"))
+        }
         "bought" => (bought(app, &words).await?, None),
         "journal" => {
             let (buys, prices) = crate::pages::journal_prices(app).await;

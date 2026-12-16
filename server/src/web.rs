@@ -7,8 +7,8 @@ use crate::holdings;
 use crate::login::{self, Finish, Finished, GitHub};
 use crate::net::Net;
 use crate::store::Store;
-use crate::telegram::Telegram;
-use crate::{briefs, changes, commands, fx, jobs, pages, records};
+use crate::telegram::{SITE, Telegram};
+use crate::{briefs, buying, changes, commands, fx, jobs, pages, place, records, schwab, stocks};
 use axum::extract::{Path, Request, State, rejection::QueryRejection};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state, map_response};
@@ -41,6 +41,7 @@ pub struct App {
     pub github_host: Option<String>,
     /// Held while the list of sessions changes.
     pub signing_in: tokio::sync::Mutex<()>,
+    pub schwab: crate::schwab::Access,
     /// What the website must present.
     pub secret: String,
 }
@@ -51,6 +52,39 @@ pub fn setting(name: &str) -> Option<String> {
 }
 
 impl App {
+    /// With nothing set up but storage. Everything else is off until it is filled in.
+    pub fn new(store: Store, secret: String) -> Result<Self, reqwest::Error> {
+        Ok(Self {
+            prices: Prices::new()?,
+            store,
+            net: Net::new()?,
+            claude: None,
+            writing: Default::default(),
+            wallets: Default::default(),
+            telegram_token: None,
+            telegram_host: None,
+            github_secret: None,
+            github_host: None,
+            signing_in: Default::default(),
+            told: Default::default(),
+            schwab: Default::default(),
+            secret,
+        })
+    }
+
+    /// Where Schwab sends the owner back to. It has to match what is registered there exactly.
+    pub fn schwab_callback(&self) -> String {
+        let told = self.told.read().unwrap_or_else(PoisonError::into_inner).schwab_callback.clone();
+        told.unwrap_or_else(|| format!("{SITE}/api/schwab/callback"))
+    }
+
+    /// The most one order may cost, and the most in one New York day.
+    pub fn order_limits(&self) -> (f64, f64) {
+        let told = self.told.read().unwrap_or_else(PoisonError::into_inner);
+        let limit = |v: Option<f64>| v.filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(1_000.0);
+        (limit(told.order_max_usd), limit(told.day_max_usd))
+    }
+
     pub fn wallets(&self) -> Arc<holdings::Settings> {
         self.wallets.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
@@ -84,8 +118,11 @@ impl App {
 
     /// Wallets and price sources: from the environment, or else as the website
     /// last shared them through the encrypted storage.
-    pub async fn load_settings(&self) {
-        let shared = self.store.read::<HashMap<String, String>>("server-settings").await.unwrap_or_else(|e| {
+    /// False if they couldn't be read, and then nothing may be bought: a lower limit could have been missed.
+    pub async fn load_settings(&self) -> bool {
+        let found = self.store.read::<HashMap<String, String>>("server-settings").await;
+        let known = matches!(found, Ok(Some(_)));
+        let shared = found.unwrap_or_else(|e| {
             eprintln!("[settings] {e}");
             None
         });
@@ -96,9 +133,13 @@ impl App {
             budget_usd: get("AI_MONTHLY_BUDGET_USD").and_then(|v| v.parse().ok()),
             github_client: get("AUTH_GITHUB_ID"),
             github_owner: get("ALLOWED_GITHUB_ID"),
+            schwab_callback: get("SCHWAB_CALLBACK_URL"),
+            order_max_usd: get("ORDER_MAX_USD").and_then(|v| v.parse().ok()),
+            day_max_usd: get("ORDER_DAILY_MAX_USD").and_then(|v| v.parse().ok()),
         };
         self.prices.set_twelve_data_key(get("TWELVEDATA_API_KEY"));
         *self.wallets.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(holdings::Settings::read(get));
+        known
     }
 }
 
@@ -111,6 +152,9 @@ pub struct Told {
     pub github_client: Option<String>,
     /// The only GitHub account that may sign in.
     pub github_owner: Option<String>,
+    pub schwab_callback: Option<String>,
+    pub order_max_usd: Option<f64>,
+    pub day_max_usd: Option<f64>,
 }
 
 type Shared = Arc<App>;
@@ -319,6 +363,106 @@ async fn telegram(State(app): State<Shared>, Json(update): Json<serde_json::Valu
     }
 }
 
+const NOT_BUYING: &str = "it needs ORDERS_ENABLED=1, SCHWAB_CLIENT_ID and SCHWAB_CLIENT_SECRET";
+
+async fn stocks_page(State(app): State<Shared>, headers: HeaderMap) -> Response {
+    if app.schwab.keys.is_none() {
+        return not_ready(); // the site still looks after Schwab
+    }
+    Json(stocks::page(&app, currency(&headers), jiff::Timestamp::now().as_millisecond()).await).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct Ticker {
+    symbol: Option<String>,
+}
+
+async fn lookup(State(app): State<Shared>, axum::extract::Query(q): axum::extract::Query<Ticker>) -> Response {
+    if app.schwab.keys.is_none() {
+        return not_ready();
+    }
+    Json(stocks::lookup(&app, &q.symbol.unwrap_or_default()).await).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct OrderStep {
+    r#do: String,
+    #[serde(default)]
+    id: String,
+    /// Only read when reviewing. Confirming goes by the id alone.
+    #[serde(default)]
+    order: serde_json::Value,
+}
+
+/// The owner's two steps to buy, and cancelling. The site has checked that it is the owner, on its own page.
+async fn order_step(State(app): State<Shared>, Json(x): Json<OrderStep>) -> Response {
+    let saves = app.store.writable() || app.store.check_writable().await;
+    if !saves || !place::enabled(&app) {
+        eprintln!("[order] not ready: {NOT_BUYING}, and a token that can save");
+        return not_ready();
+    }
+    if !app.load_settings().await {
+        eprintln!("[order] not ready: the settings couldn't be read, so the limits aren't known");
+        return not_ready();
+    }
+    let step = x.r#do.clone();
+    // On its own, so an order that is on its way is followed to the end even if the site stops waiting.
+    let work = tokio::spawn(async move {
+        let now = jiff::Timestamp::now().as_millisecond();
+        Some(match x.r#do.as_str() {
+            "review" => buying::review(&app, &x.order, now).await,
+            "confirm" => buying::confirm(&app, &x.id, now).await,
+            "cancel" => buying::cancel(&app, &x.id, now).await,
+            "cancel-scheduled" => buying::cancel_scheduled(&app, &x.id).await,
+            _ => return None,
+        })
+    });
+    match work.await {
+        Ok(Some(answer)) => {
+            println!(
+                "[order:{step}] {}",
+                if answer["ok"] == true || answer["step"] == "review" { "done" } else { "stopped" }
+            );
+            Json(answer).into_response()
+        }
+        Ok(None) => problem(StatusCode::BAD_REQUEST, AssetError::Request.to_string()),
+        Err(_) => problem(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong".into()),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct SignIn {
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    code: String,
+}
+
+/// The sign-in at Schwab: where to send the owner, what to do with the code, and forgetting it.
+async fn schwab_step(State(app): State<Shared>, Path(step): Path<String>, Json(x): Json<SignIn>) -> Response {
+    let saves = app.store.writable() || app.store.check_writable().await;
+    if !saves || app.schwab.keys.is_none() {
+        return not_ready();
+    }
+    app.load_settings().await; // for the address Schwab sends the owner back to
+    let done = match step.as_str() {
+        "start" => return Json(json!({ "url": schwab::sign_in_address(&app, &x.state) })).into_response(),
+        "finish" => schwab::finish_sign_in(&app, &x.code).await.map_err(|e| e.to_string()),
+        "disconnect" => schwab::disconnect(&app).await.map(|()| true).map_err(|e| e.to_string()),
+        _ => return not_found(),
+    };
+    match done {
+        Ok(ok) => {
+            println!("[schwab:{step}] {}", if ok { "done" } else { "refused" });
+            Json(json!({ "ok": ok })).into_response()
+        }
+        Err(e) => {
+            eprintln!("[schwab:{step}] {e}");
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "status": "error" }))).into_response()
+        }
+    }
+}
+
 /// Everything signing in needs, or None, and then the website signs people in itself.
 async fn ready_to_sign_in(app: &App) -> Option<GitHub> {
     if app.github().is_none() {
@@ -376,7 +520,7 @@ async fn login_end(State(app): State<Shared>, Json(x): Json<Leaving>) -> Respons
 async fn job(State(app): State<Shared>, Path(name): Path<String>) -> Response {
     let reply = |code: StatusCode, body: serde_json::Value| (code, Json(body)).into_response();
     let brief = briefs::kind(&name);
-    if brief.is_none() && !["alerts", "bot", "snapshot", "backup"].contains(&name.as_str()) {
+    if brief.is_none() && !["alerts", "bot", "orders", "snapshot", "backup"].contains(&name.as_str()) {
         return not_found();
     }
     // A job that can't save what it sent would send it again next time, so it doesn't start.
@@ -394,20 +538,42 @@ async fn job(State(app): State<Shared>, Path(name): Path<String>) -> Response {
         eprintln!("[job:{name}] not ready: ANTHROPIC_API_KEY is not set");
         return reply(StatusCode::SERVICE_UNAVAILABLE, json!({ "status": "not-ready" }));
     }
-    if name != "bot" {
-        app.load_settings().await; // the site shares them again before it asks
+    if name == "orders" && !place::enabled(&app) {
+        eprintln!("[job:orders] not ready: {NOT_BUYING}");
+        return reply(StatusCode::SERVICE_UNAVAILABLE, json!({ "status": "not-ready" }));
+    }
+    // The site shares them again before it asks.
+    if name != "bot" && !app.load_settings().await && name == "orders" {
+        eprintln!("[job:orders] not ready: the settings couldn't be read, so the limits aren't known");
+        return reply(StatusCode::SERVICE_UNAVAILABLE, json!({ "status": "not-ready" }));
     }
     let now = jiff::Timestamp::now().as_millisecond();
+    if name == "alerts"
+        && app.schwab.keys.is_some()
+        && let Err(e) = buying::sync(&app, now).await
+    {
+        eprintln!("[orders] {e}");
+    }
     let done = match name.as_str() {
         _ if let Some(kind) = brief => briefs::run(&app, &name, kind).await.map(|s| json!({ "status": s })),
         "snapshot" => snapshot(&app).await.map(|(body, _)| body),
         "backup" => records::send_backup(&app).await.map(|s| json!({ "status": s })),
+        "orders" => {
+            let app = app.clone();
+            // Carries on even if the site stops waiting for the answer.
+            let work = tokio::spawn(async move { buying::run_scheduled(&app, now).await });
+            let ran = work.await.unwrap_or_else(|e| Err(e.into()));
+            ran.map(|n| json!({ "status": if n > 0 { "ran" } else { "idle" } }))
+        }
         "alerts" => jobs::run_alerts(&app, now).await.map(|n| json!({ "status": "ok", "alerts": n })),
         _ => jobs::run_bot(&app, now).await.map(|n| json!({ "status": if n > 0 { "sent" } else { "idle" } })),
     };
     match done {
         Ok(body) => {
-            println!("[job:{name}] done: {body}"); // a status and a count, nothing about the portfolio
+            // A status and a count, nothing about the portfolio. Orders are checked every minute, so only real ones are logged.
+            if name != "orders" || body["status"] != "idle" {
+                println!("[job:{name}] done: {body}");
+            }
             reply(StatusCode::OK, body)
         }
         Err(e) => {
@@ -437,6 +603,9 @@ pub fn router(app: App) -> Router {
         .route("/api/desk/act/{name}", axum::routing::post(act))
         .route("/api/telegram/handle", axum::routing::post(telegram))
         .route("/api/jobs/{name}", axum::routing::post(job))
+        .route("/api/desk/stocks", get(stocks_page))
+        .route("/api/desk/orders", get(lookup).post(order_step))
+        .route("/api/schwab/{step}", axum::routing::post(schwab_step))
         .route("/api/login/start", axum::routing::post(login_start))
         .route("/api/login/finish", axum::routing::post(login_finish))
         .route("/api/login/end", axum::routing::post(login_end))

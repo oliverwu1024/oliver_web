@@ -36,7 +36,7 @@ pub async fn daily(app: &App, market: Market, symbol: &str) -> Result<Arc<Histor
     {
         return Ok(s.clone());
     }
-    let from_schwab = schwab::daily_bars(&app.net.http, &app.store, symbol).await;
+    let from_schwab = schwab::daily_bars(app, symbol).await;
     let found = match from_schwab {
         Ok(candles) => Ok(Arc::new(History { candles, source: "Schwab".into() })),
         Err(_) => app.prices.history(market, symbol, Interval::D1).await,

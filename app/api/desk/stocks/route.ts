@@ -19,7 +19,7 @@ const TZ = "Australia/Melbourne";
 const MINUTE = 60_000;
 
 /** The Schwab account: positions, orders, and what the buy page needs to know. */
-export const GET = () =>
+export const GET = (req: Request) =>
   respond(async () => {
     const [fx, b, orders, scheduled, watchlist, order] = await Promise.all([
       getDisplayFx(),
@@ -56,4 +56,4 @@ export const GET = () =>
         times: times.filter(([, t]) => t > now + 2 * MINUTE).map(([label, t]) => ({ label, t, stamp: localStamp(t, TZ) })),
       },
     } satisfies DeskStocks;
-  });
+  }, req);

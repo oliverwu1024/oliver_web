@@ -11,6 +11,9 @@ import { inRust, rustServer } from "./rust-server";
  */
 const PAGES = ["overview", "crypto", "radar", "ideas", "news", "asset", "markets", "bot", "cash", "journal", "briefs", "alerts"];
 
+/** These two only once Rust has Schwab's keys. "orders" here is the lookup on the buy page. Buying never goes through this file. */
+const SCHWAB_PAGES = ["stocks", "orders"];
+
 /** An address the check page uses to say "answer here", so it never compares Rust with itself. */
 export const HERE = "https://site.invalid";
 
@@ -27,16 +30,17 @@ const call = (path: string, init: RequestInit = {}) => {
   });
 };
 
-/** Rust reads Schwab with a sign-in that only this site may renew. */
+/** Until "stocks" moves, only this site can renew the sign-in that Rust reads Schwab with. */
 const renewSchwab = async () => {
-  if (schwabConfigured()) await accessToken().catch((e) => e instanceof SchwabSignInNeeded || console.warn("[schwab]", e));
+  if (!inRust("stocks") && schwabConfigured()) await accessToken().catch((e) => e instanceof SchwabSignInNeeded || console.warn("[schwab]", e));
 };
 
 /** The answer to an owner's request, or null when the site should find it. Check the owner first. */
 export async function pageFromRust(req: Request): Promise<{ status: number; body: ArrayBuffer } | null> {
   const { origin, pathname, search } = new URL(req.url);
-  const page = PAGES.find((p) => pathname === `/api/desk/${p}`);
-  if (!page || origin === HERE || !inRust("pages") || Date.now() < restUntil) return null;
+  const asked = (p: string) => pathname === `/api/desk/${p}`;
+  const page = PAGES.find(asked) ?? SCHWAB_PAGES.find(asked);
+  if (!page || origin === HERE || req.method !== "GET" || !inRust(PAGES.includes(page) ? "pages" : "stocks") || Date.now() < restUntil) return null;
   try {
     await renewSchwab();
     const currency = (await cookies()).get(DISPLAY_COOKIE)?.value.replace(/[^A-Za-z]/g, "") ?? "";

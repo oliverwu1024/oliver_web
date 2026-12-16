@@ -1,5 +1,6 @@
 import "server-only";
 import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
+import { withLock } from "@/lib/portfolio/once";
 import type { BuyOrder } from "./order";
 import { SITE_URL } from "@/lib/telegram/api";
 
@@ -63,7 +64,7 @@ async function requestTokens(form: Record<string, string>): Promise<{ access: st
       },
       body: new URLSearchParams(form),
       cache: "no-store",
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(7_000), // well within the 10 seconds a lock lasts
     });
   } catch {
     throw new Error("Schwab sign-in service could not be reached");
@@ -95,10 +96,25 @@ export async function signInExpiry(): Promise<number | null> {
   return t ? (t.rejected ? 0 : t.connectedAt + SIGN_IN_DAYS * DAY) : null;
 }
 
-export async function accessToken(force = false, now = Date.now()): Promise<string> {
+async function signedIn(now: number): Promise<Tokens> {
   const t = await readEncrypted<Tokens>(DOC);
   if (!t || t.rejected || now >= t.connectedAt + SIGN_IN_DAYS * DAY) throw new SchwabSignInNeeded();
-  if (!force && now < t.accessExpires - 120_000) return t.access;
+  return t;
+}
+
+/** The Rust server renews it too. They take turns, so one never renews while the other is. */
+export async function accessToken(force = false, now = Date.now()): Promise<string> {
+  const before = await signedIn(now);
+  if (!force && now < before.accessExpires - 120_000) return before.access;
+  return withLock("schwab-sign-in", async () => {
+    const t = await signedIn(now);
+    // Someone else may have renewed it while we waited.
+    const renewed = t.access !== before.access && now < t.accessExpires - 120_000;
+    return renewed ? t.access : renew(t, now);
+  });
+}
+
+async function renew(t: Tokens, now: number): Promise<string> {
   const fresh = await requestTokens({ grant_type: "refresh_token", refresh_token: t.refresh });
   if (fresh === "rejected") {
     await writeEncrypted(DOC, { ...t, rejected: true } satisfies Tokens);

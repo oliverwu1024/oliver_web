@@ -7,12 +7,14 @@ import { shareSettings } from "./server-settings";
 
 /**
  * Hands work to the Rust server. Everything still arrives at the site, and each
- * request is answered by one of the two, so nothing happens twice. Orders and the Schwab sign-in aren't on the list and can't move this way.
+ * request is answered by one of the two, so nothing happens twice. What the
+ * owner does to buy, and the Schwab sign-in, are in rust-stocks.ts. The "orders"
+ * job takes no input: it can only send what the owner confirmed and scheduled.
  */
-type Job = "alerts" | "bot" | "snapshot" | "backup" | BriefKind;
+type Job = "alerts" | "bot" | "orders" | "snapshot" | "backup" | BriefKind;
 
-const isJob = (job: string): job is Job => ["alerts", "bot", "snapshot", "backup"].includes(job) || isBriefKind(job);
-export const rustDoes = (job: string): job is Job => isJob(job) && inRust(isBriefKind(job) ? "briefs" : job);
+const isJob = (job: string): job is Job => ["alerts", "bot", "orders", "snapshot", "backup"].includes(job) || isBriefKind(job);
+export const rustDoes = (job: string): job is Job => isJob(job) && inRust(isBriefKind(job) ? "briefs" : job === "orders" ? "buying" : job);
 
 /** Rust was asked and may have done it, or part of it. Doing it here too could do it twice. */
 export class Unclear extends Error {}
@@ -45,8 +47,8 @@ async function post(path: string, body: unknown, ms: number): Promise<unknown> {
   }
 }
 
-/** Rust reads Schwab with the sign-in that only this site may renew, so do that first. */
-const renewSchwab = () => getBrokerage().catch((e) => console.warn("[schwab]", e));
+/** Until "stocks" moves, only this site can renew the Schwab sign-in that Rust reads with. */
+const renewSchwab = async () => inRust("stocks") || getBrokerage().catch((e) => console.warn("[schwab]", e));
 
 /**
  * Null means the site should do the job instead. That is whenever Rust fails,
@@ -57,7 +59,7 @@ const renewSchwab = () => getBrokerage().catch((e) => console.warn("[schwab]", e
  */
 export async function askRust(job: Job): Promise<object | null> {
   if (job !== "bot") {
-    if (job === "alerts") await syncOrders().catch((e) => console.warn("[orders]", e));
+    if (job === "alerts" && !inRust("stocks")) await syncOrders().catch((e) => console.warn("[orders]", e));
     await Promise.all([renewSchwab(), shareSettings().catch((e) => console.warn("[settings]", e))]);
   }
   try {
@@ -73,7 +75,7 @@ export async function askRust(job: Job): Promise<object | null> {
 }
 
 /** Changes Rust can make. Anything else, like the Schwab sign-in, stays here. */
-const CHANGES = ["watch", "unwatch", "journal", "journal-delete", "cash-add", "cash-save", "cash-delete", "alerts", "alert-add", "alert-remove", "alert-test", "targets", "brief", "ask", "snapshot"];
+const CHANGES = ["watch", "unwatch", "journal", "journal-delete", "cash-add", "cash-save", "cash-delete", "alerts", "alert-add", "alert-remove", "alert-test", "targets", "arrange", "brief", "ask", "snapshot"];
 
 /** Null means the site should make the change. Never both, or a buy could be logged twice. */
 export async function changeInRust(name: string, body: unknown): Promise<unknown> {
@@ -87,9 +89,9 @@ export async function changeInRust(name: string, body: unknown): Promise<unknown
   }
 }
 
-/** Null means the site should answer. It always answers /orders, which has to ask Schwab how they are going. */
+/** Null means the site should answer. It answers /orders until "stocks" moves, because that asks Schwab how they are going. */
 export async function telegramInRust(update: unknown, text: string | null): Promise<unknown> {
-  if (!inRust("telegram") || !text || /^\/orders\b/i.test(text)) return null;
+  if (!inRust("telegram") || !text || (!inRust("stocks") && /^\/orders\b/i.test(text))) return null;
   await renewSchwab();
   return post("/api/telegram/handle", update, 285_000);
 }

@@ -8,13 +8,15 @@ addresses (`lib/desk/types.ts`), so the pages in `desk/` don't change.
 ## Moving a job over
 
 The worker and the pages keep calling the site. `RUST_JOBS` on Vercel lists what the site hands to Rust, separated by
-commas: `bot`, `alerts`, `briefs` (all seven), `telegram`, `changes`, `snapshot` and `backup`. Take a name out, redeploy, and the site does that job again. Both sides keep what was sent in the same
+commas: `bot`, `alerts`, `briefs` (all seven), `telegram`, `changes`, `snapshot`, `backup`, `pages`, `login`, `stocks` (the Schwab sign-in, the Stocks page and `/orders`) and `buying`. Take a name out, redeploy, and the site does that job again. Both sides keep what was sent in the same
 place, so neither repeats the other, and if Rust fails the site steps in (`lib/desk/rust-jobs.ts`).
 For briefs, Telegram messages and page changes it only steps in when Rust never started, because doing those twice would
 cost money or log a buy twice.
 
-`/orders` in Telegram, the Schwab sign-in and everything about buying stay on the site. `test/security/buying.test.ts`
-checks that Rust has no way to place an order.
+Buying is stricter. When Rust doesn't answer, the site does **not** buy instead, because the order could be placed twice: it
+says so and the owner checks. Scheduled orders are the exception, since both sides take them off one shared list and mark
+each id as used before sending. `src/place.rs` is the only code that spends money, and `test/security/buying.test.ts`
+checks that nothing but the owner's own confirm can reach it, here and on the site.
 
 Rust refuses a job unless it can save, because it would send the same alert every hour otherwise. It needs the full
 Upstash token and `TELEGRAM_BOT_TOKEN`. The owner's Telegram id comes from the site, like the wallets.
@@ -29,14 +31,15 @@ Upstash token and `TELEGRAM_BOT_TOKEN`. The owner's Telegram id comes from the s
 | 3a | Saving, the hourly alerts and the trading bot warnings | Running here |
 | 3b | Briefs | Running here |
 | 3c | Telegram questions, changes made on the pages, the daily snapshot and the backup | Running here |
-| 4a | The desk's pages read from here (`pages`), and the site loads them itself if Rust can't | Built, switched off |
-| 4b | Sign-in with GitHub and the list of sessions (`login`). The site checks visitors against that list, and signs people in itself if Rust can't | Built, switched off |
-| 5 | The Schwab orders page and placing orders | Last. Loading that page also saves fills to the journal |
+| 4a | The desk's pages read from here (`pages`), and the site loads them itself if Rust can't | Running here |
+| 4b | Sign-in with GitHub and the list of sessions (`login`). The site checks visitors against that list, and signs people in itself if Rust can't | Running here |
+| 5a | The Schwab sign-in, the Stocks page and `/orders` (`stocks`) | Built, switched off |
+| 5b | Buying, now and scheduled (`buying`) | Built, switched off |
 
 ## How it's kept honest
 
 The `test/golden*.test.ts` files record answers from the TypeScript code in `fixtures/`, and `tests/golden.rs`,
-`tests/wallets.rs`, `tests/desk.rs`, `tests/alerts.rs` and `tests/changes.rs` must reproduce them. Change the maths on either side and a test fails. After an intended change:
+`tests/wallets.rs`, `tests/desk.rs`, `tests/alerts.rs`, `tests/changes.rs` and `tests/orders.rs` must reproduce them. Change the maths on either side and a test fails. After an intended change:
 
 ```sh
 UPDATE_GOLDEN=1 npx vitest run test/golden         # record the new answers
@@ -60,6 +63,8 @@ A second service from this repo with root directory `/server`. `Dockerfile` and 
 | `TELEGRAM_BOT_TOKEN` | same as the worker's, once a job moves here |
 | `ANTHROPIC_API_KEY` | a key of its own from the Claude Console, once the briefs, Telegram or changes move here |
 | `AUTH_GITHUB_SECRET` | a client secret of its own from the same GitHub OAuth app, once sign-in moves here |
+| `SCHWAB_CLIENT_ID`, `SCHWAB_CLIENT_SECRET` | same as on Vercel, from Schwab's developer site, once `stocks` moves here |
+| `ORDERS_ENABLED` | `1` once `buying` moves here. Without it nothing can be bought |
 
 Wallets and price sources (`lib/desk/server-settings.ts` has the list) don't have to be copied: opening the check page
 makes the site share them through the encrypted storage. A variable set here wins over a shared one.
@@ -80,5 +85,5 @@ It needs `DATA_ENCRYPTION_KEY` and a `DESK_SERVER_SECRET` of at least 32 charact
 token. Without it everything but `/health` is a plain 404. It listens on this computer only, unless a host sets `PORT`.
 Wallets, price sources and the rest use the same
 variable names as the site. Saved data comes from Upstash (`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`) or from `DESK_DATA_DIR`, and
-this part can only change it with a token that allows it. Only the site renews the Schwab sign-in, because two programs renewing it would lock
-each other out. Until sign-in moves here, Rust uses the token the site saved for as long as it lasts (30 minutes).
+this part can only change it with a token that allows it. Both sides can renew the Schwab sign-in, and
+take turns through a shared lock. Without Schwab's keys, Rust uses the token the site saved for as long as it lasts (30 minutes).

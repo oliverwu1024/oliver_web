@@ -60,7 +60,7 @@ pub async fn take_snapshot(app: &App) -> Result<Taken, Problem> {
     let (p, cash, stocks, rates) = tokio::join!(
         read_wallets(app, Range::Day, false),
         bank(app),
-        brokerage(&app.net.http, &app.store),
+        brokerage(app),
         usd_rates(&app.net, &CURRENCIES),
     );
     if p.demo {

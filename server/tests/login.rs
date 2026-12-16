@@ -4,9 +4,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::{Json, Router, routing::get, routing::post};
 use desk_server::boxes::Key;
-use desk_server::candles::Prices;
 use desk_server::login::{self, Finish, Finished, GitHub, Session};
-use desk_server::net::Net;
 use desk_server::store::{Place, Store};
 use desk_server::web::App;
 use serde_json::{Value, json};
@@ -44,21 +42,7 @@ async fn setup(name: &str) -> (App, GitHub, Seen, PathBuf) {
     let host = format!("http://{}", listener.local_addr().expect("address"));
     tokio::spawn(axum::serve(listener, fake.with_state(seen.clone())).into_future());
     let key = Key::parse("CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=").expect("key");
-    let app = App {
-        prices: Prices::new().expect("client"),
-        store: Store::new(Place::Folder(dir.clone()), key).expect("client"),
-        net: Net::new().expect("client"),
-        claude: None,
-        writing: Default::default(),
-        wallets: Default::default(),
-        telegram_token: None,
-        telegram_host: None,
-        github_secret: None,
-        github_host: None,
-        signing_in: Default::default(),
-        told: Default::default(),
-        secret: "x".into(),
-    };
+    let app = App::new(Store::new(Place::Folder(dir.clone()), key).expect("client"), "x".into()).expect("client");
     let github = GitHub { client: "app".into(), secret: "shh".into(), owner: "12345".into(), test_host: Some(host) };
     (app, github, seen, dir)
 }

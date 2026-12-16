@@ -94,7 +94,7 @@ function ChangeOrder({ order, close }: { order: StockOrder; close: () => void })
     <form className="dk-stack" onSubmit={async (e) => {
       e.preventDefault();
       setNote("Saving…");
-      const r = after(await send("act/stock-order", { companies, etfs }));
+      const r = after(await send("act/arrange", { companies, etfs }));
       if (r.ok) close();
       else setNote(r.message ?? "That didn't save.");
     }}>
