@@ -26,9 +26,9 @@ Upstash token and `TELEGRAM_BOT_TOKEN`. The owner's Telegram id comes from the s
 | 2b | Cash, journal, alerts, briefs and markets | Done, matches the site side by side |
 | 2c | Wallets and the trading bot: crypto, bot | Done, matches the site side by side |
 | 2d | Everything that combines them: overview, radar, ideas, news | Done, matches the site side by side |
-| 3a | Saving, the hourly alerts and the trading bot warnings | Bot warnings run here, alerts are built |
-| 3b | Briefs | Built, switched off |
-| 3c | Telegram questions, changes made on the pages, the daily snapshot and the weekly backup | Built, switched off |
+| 3a | Saving, the hourly alerts and the trading bot warnings | Running here |
+| 3b | Briefs | Running here |
+| 3c | Telegram questions, changes made on the pages, the daily snapshot and the backup | Running here |
 | 4 | Sign-in and sessions | Next |
 | 5 | The Schwab orders page and placing orders | Last. Loading that page also saves fills to the journal |
 

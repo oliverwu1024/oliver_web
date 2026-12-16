@@ -16,6 +16,7 @@ use crate::journal::{Buy, cost_basis};
 use crate::market::Candle;
 use crate::news::{Followed, Story, fair_share, news};
 use crate::radar::{Flag, radar};
+use crate::records;
 use crate::schedule::melbourne_date;
 use crate::telegram::{Link, Telegram};
 use crate::text::{count, fixed, money, price, signed_percent};
@@ -30,7 +31,7 @@ const HOUR: i64 = 3_600_000;
 /// How long a conversation is remembered.
 const CHAT_IDLE: i64 = 2 * HOUR;
 
-const COMMANDS: [(&str, &str); 13] = [
+const COMMANDS: [(&str, &str); 14] = [
     ("brief", "Latest brief, or /brief preview for a new one"),
     ("radar", "Dip scores and buy levels"),
     ("price", "/price BTC or /price AAPL"),
@@ -43,6 +44,7 @@ const COMMANDS: [(&str, &str); 13] = [
     ("watch", "/watch NVDA follows it, /unwatch stops"),
     ("networth", "Net worth and recent change"),
     ("alerts", "What I'm watching"),
+    ("backup", "A locked copy of your saved data"),
     ("new", "Start a fresh conversation"),
 ];
 const KINDS: [&str; 7] = ["us-close", "asia", "us-pre", "weekend", "preview", "weekly", "monthly"];
@@ -358,6 +360,17 @@ async fn unwatch(app: &App, typed: &str) -> Result<String, Problem> {
     Ok(format!("Stopped watching {name}."))
 }
 
+/// Said after the file, or instead of it.
+fn backup_text(status: &str) -> &'static str {
+    match status {
+        "sent" => {
+            "Backup sent. Keep the file and your DATA_ENCRYPTION_KEY in different places, because you need both to open it."
+        }
+        "nothing-to-save" => "There is nothing saved to back up yet.",
+        _ => "I can't make a backup yet. Some saved data is still locked with the old key.",
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct Conversation {
     t: i64,
@@ -441,6 +454,7 @@ async fn answer(app: &App, telegram: &Telegram, text: &str) -> Result<(String, O
             let saved: Value = app.store.read("alerts").await?.unwrap_or_default();
             (alerts_text(&alerts::clean(&saved)), link("Change alerts", "/desk?page=alerts"))
         }
+        "backup" => (backup_text(records::send_backup(app).await?).into(), None),
         "new" => {
             app.store.write("telegram-chat", &Conversation::default()).await?;
             ("Fresh start. What would you like to know?".into(), None)

@@ -58,7 +58,7 @@ export async function sendBackup(now = new Date()): Promise<"sent" | "no-new-key
   await sendFileToOwner(
     `portfolio-backup-${date}.json`,
     JSON.stringify({ format: "portfolio-backup", version: 1, createdAt: now.toISOString(), documents }),
-    `🔒 Weekly backup, ${date}. It only opens with your DATA_ENCRYPTION_KEY.`,
+    `🔒 Backup, ${date}. It only opens with your DATA_ENCRYPTION_KEY.`,
   );
   return "sent";
 }
