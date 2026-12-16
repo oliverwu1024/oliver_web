@@ -89,10 +89,9 @@ function Wallets({ d, range, setRange }: { d: DeskCrypto; range: Range; setRange
       <section aria-label="Value over time">
         <Choice label="Period" value={range} options={RANGES} onPick={(r) => { setRange(r); setAt(null); }} />
         {d.history.length < 2 ? <p className="dk-soft">There&apos;s no history for this period.</p> : (
-          <>
-            <Line points={d.history} base={d.history[0].v} onPoint={setAt} label="Value of your wallets over time" />
+          <Line points={d.history} base={d.history[0].v} currency={d.currency} onPoint={setAt} label="Value of your wallets over time">
             <div className="dk-ends dk-soft"><span>{when(d.history[0].t)}</span>{change != null && <span className={tone(change)}>{signed(change, d.currency)}</span>}<span>Now</span></div>
-          </>
+          </Line>
         )}
       </section>
       </div>
