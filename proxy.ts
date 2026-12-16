@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/auth";
 import { THEME_SCRIPT } from "@/app/theme-script";
 import { SESSION_COOKIE, sessionIsOwners } from "@/lib/desk/session";
+import { rustOnly } from "@/lib/desk/rust-server";
 import { newAddress, OLD_SITE_COOKIE } from "@/lib/desk/moved";
 
 /**
@@ -46,7 +47,9 @@ function contentSecurityPolicy(nonce: string) {
 function moved(req: NextRequest): NextResponse | null {
   const { pathname, searchParams } = req.nextUrl;
   if (pathname !== "/portfolio" && !pathname.startsWith("/portfolio/")) return null;
-  if (req.method !== "GET" && req.method !== "HEAD") return null; // the old pages' own forms
+  const view = req.method === "GET" || req.method === "HEAD";
+  if (rustOnly()) return view ? NextResponse.redirect(new URL(newAddress(pathname, searchParams), req.url)) : new NextResponse("Not Found", { status: 404 });
+  if (!view) return null; // the old pages' own forms
   const cookie = { path: "/portfolio", httpOnly: true, sameSite: "lax", secure: !isDev } as const;
   if (searchParams.get("old") === "1") {
     const res = NextResponse.redirect(new URL("/portfolio", req.url));
@@ -61,7 +64,7 @@ function moved(req: NextRequest): NextResponse | null {
 }
 
 export const proxy = auth(async (req) => {
-  if (devBypass || req.auth?.user?.githubId || (await sessionIsOwners(req.cookies.get(SESSION_COOKIE)?.value))) {
+  if (devBypass || (!rustOnly() && req.auth?.user?.githubId) || (await sessionIsOwners(req.cookies.get(SESSION_COOKIE)?.value))) {
     const elsewhere = moved(req);
     if (elsewhere) return elsewhere;
     const nonce = Buffer.from(crypto.randomUUID()).toString("base64");

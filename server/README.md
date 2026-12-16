@@ -13,6 +13,10 @@ place, so neither repeats the other, and if Rust fails the site steps in (`lib/d
 For briefs, Telegram messages and page changes it only steps in when Rust never started, because doing those twice would
 cost money or log a buy twice.
 
+The word `only` means all of it, and that the site never steps in: no old sign-in, no old pages, and a problem shows instead of
+being covered up. It is how the site will work once its own version is deleted, and taking the word out undoes it
+(`test/security/rust-only.test.ts`).
+
 Buying is stricter. When Rust doesn't answer, the site does **not** buy instead, because the order could be placed twice: it
 says so and the owner checks. Scheduled orders are the exception, since both sides take them off one shared list and mark
 each id as used before sending. `src/place.rs` is the only code that spends money, and `test/security/buying.test.ts`

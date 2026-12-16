@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { align, differences, ROOM } from "@/lib/desk/compare";
 import { respond } from "@/lib/desk/respond";
 import { HERE } from "@/lib/desk/rust-pages";
-import { rustServer } from "@/lib/desk/rust-server";
+import { rustOnly, rustServer } from "@/lib/desk/rust-server";
 import { shareSettings } from "@/lib/desk/server-settings";
 import type { DeskNewsPage } from "@/lib/desk/types";
 import { DISPLAY_COOKIE } from "@/lib/portfolio/fx";
@@ -108,6 +108,7 @@ async function check(question: string, ask: Ask, rust: { url: string; secret: st
 /** Asks this site and the Rust server the same questions about the real holdings. */
 export const GET = (req: Request) =>
   respond(async () => {
+    if (rustOnly()) throw new Error("Only Rust is answering now, so there is nothing to compare it with");
     const rust = rustServer();
     const currency = (await cookies()).get(DISPLAY_COOKIE)?.value.replace(/[^A-Za-z]/g, "") ?? "";
     if (!new URL(req.url).searchParams.has("compare")) {

@@ -2,7 +2,7 @@ import "server-only";
 import type { ConfirmState, ReviewState } from "@/app/portfolio/stocks/order-actions";
 import { authorizeUrl, disconnect, exchangeCode } from "@/lib/schwab/oauth";
 import { forgetPositions } from "@/lib/schwab/brokerage";
-import { inRust, rustServer } from "./rust-server";
+import { inRust, rustOnly, rustServer } from "./rust-server";
 import { shareSettings } from "./server-settings";
 
 /**
@@ -34,7 +34,8 @@ export async function schwabSignInUrl(state: string): Promise<string> {
       await shareSettings();
       return (await post<{ url: string }>("/api/schwab/start", { state }, 10_000)).url;
     } catch (e) {
-      note(e); // either of the two can do this, with the same result
+      note(e);
+      if (rustOnly()) throw e; // otherwise either of the two can do this, with the same result
     }
   }
   return authorizeUrl(state);
@@ -46,13 +47,14 @@ export async function finishSchwabSignIn(code: string): Promise<boolean> {
   try {
     return (await post<{ ok: boolean }>("/api/schwab/finish", { code }, 20_000)).ok === true;
   } catch (e) {
-    if (e instanceof NotReady) return exchangeCode(code);
+    if (e instanceof NotReady && !rustOnly()) return exchangeCode(code);
     throw e;
   }
 }
 
 /** Forgetting it twice is harmless, so the site always makes sure. */
 export async function disconnectFromSchwab(): Promise<void> {
+  if (rustOnly()) return void (await post("/api/schwab/disconnect", {}, 15_000));
   if (inRust("stocks")) await post("/api/schwab/disconnect", {}, 15_000).catch(note);
   await disconnect();
   await forgetPositions();
