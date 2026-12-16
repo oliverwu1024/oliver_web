@@ -24,4 +24,4 @@ export const GET = (req: Request) =>
     if (!isMarket(market) || !symbol) return null;
     const news = await getNews([{ market, symbol }], 24 * 7);
     return slim(news.filter((n) => n.assets.length).slice(0, 6));
-  });
+  }, req);

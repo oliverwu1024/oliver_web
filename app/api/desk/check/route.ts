@@ -2,6 +2,7 @@ import { revalidateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { align, differences, ROOM } from "@/lib/desk/compare";
 import { respond } from "@/lib/desk/respond";
+import { HERE } from "@/lib/desk/rust-pages";
 import { rustServer } from "@/lib/desk/rust-server";
 import { shareSettings } from "@/lib/desk/server-settings";
 import type { DeskNewsPage } from "@/lib/desk/types";
@@ -77,7 +78,7 @@ async function check(question: string, ask: Ask, rust: { url: string; secret: st
     return { status: res.status, body, ms: Math.round(performance.now() - start) };
   };
   // The site goes first: it may have to renew the Schwab sign-in that Rust then reads with.
-  const site = await timed(() => ask(new Request(`https://site.invalid/api/desk/${question}`))).catch(() => null);
+  const site = await timed(() => ask(new Request(`${HERE}/api/desk/${question}`))).catch(() => null);
   if (!site) return { question, siteMs: null, rustMs: null, result: "The site itself took too long, so there was nothing to compare" };
   const theirs = await timed(() =>
     fetch(`${rust.url}/api/desk/${question}`, {

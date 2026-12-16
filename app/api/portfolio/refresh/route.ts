@@ -1,5 +1,6 @@
 import { revalidateTag } from "next/cache";
 import { connection } from "next/server";
+import { refreshRust } from "@/lib/desk/rust-pages";
 import { isOwner } from "@/lib/portfolio/access";
 import { MARKET_DATA_TAG } from "@/lib/portfolio/redis";
 import { acquireRefreshSlot } from "@/lib/portfolio/refresh";
@@ -26,5 +27,6 @@ export async function POST(req: Request) {
     );
   }
   revalidateTag(MARKET_DATA_TAG, { expire: 0 });
+  await refreshRust();
   return Response.json({ ok: true, message: "Refreshed" }, { headers: { "cache-control": "no-store" } });
 }

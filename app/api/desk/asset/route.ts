@@ -49,4 +49,4 @@ export const GET = (req: Request) =>
       journal: cost ? { qty: cost.qty, avgUsd: cost.avgUsd, buys: mine.map((b) => Date.parse(b.date) / 1000) } : null,
       watched: isWatched(watchlist, market, symbol),
     } satisfies DeskAsset;
-  });
+  }, req);

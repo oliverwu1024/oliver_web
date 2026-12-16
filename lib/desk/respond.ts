@@ -1,14 +1,20 @@
 import "server-only";
 import { connection } from "next/server";
 import { isOwner } from "@/lib/portfolio/access";
+import { pageFromRust } from "./rust-pages";
 
 const headers = { "cache-control": "private, no-store", "x-robots-tag": "noindex" };
 const notFound = () => new Response("Not Found", { status: 404 });
 
-/** Owner-only JSON. Everyone else gets the same bare 404 as a wrong address. */
-export async function respond(load: () => Promise<unknown>): Promise<Response> {
+/**
+ * Owner-only JSON. Everyone else gets the same bare 404 as a wrong address.
+ * With `req`, the Rust server may answer instead.
+ */
+export async function respond(load: () => Promise<unknown>, req?: Request): Promise<Response> {
   await connection();
   if (!(await isOwner())) return notFound();
+  const ready = req && (await pageFromRust(req));
+  if (ready) return new Response(ready.body, { status: ready.status, headers: { ...headers, "content-type": "application/json" } });
   try {
     const body = await load();
     if (body instanceof Response) return body;

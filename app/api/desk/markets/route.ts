@@ -11,7 +11,7 @@ import { MARKETS } from "@/lib/market/types";
 export const maxDuration = 60;
 
 /** The watchlist with scores, and well-known names to browse. */
-export const GET = () =>
+export const GET = (req: Request) =>
   respond(async () => {
     const [list, crypto, stock] = await Promise.all([loadWatchlist(), popularQuotes("crypto"), popularQuotes("stock")]);
     const quotes = { crypto, stock };
@@ -32,4 +32,4 @@ export const GET = () =>
         })),
       ),
     } satisfies DeskMarkets;
-  });
+  }, req);

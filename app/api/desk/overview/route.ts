@@ -10,7 +10,7 @@ import { describeDraft, loadScheduled } from "@/lib/schwab/scheduled-store";
 
 export const maxDuration = 60;
 
-export const GET = () =>
+export const GET = (req: Request) =>
   respond(async () => {
     const [crypto, cash, fx, snapshots, brokerage, scheduled] = await Promise.all([
       getPortfolio("1d", { history: false }),
@@ -33,4 +33,4 @@ export const GET = () =>
         signInExpires: brokerage.signInExpires,
       }),
     });
-  });
+  }, req);

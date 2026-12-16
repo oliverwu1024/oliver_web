@@ -4,4 +4,4 @@ import { respond } from "@/lib/desk/respond";
 
 export const maxDuration = 60;
 
-export const GET = () => respond(async () => buildIdeas((await loadInsights({ maxAgeMs: 10 * 60_000 })).radar));
+export const GET = (req: Request) => respond(async () => buildIdeas((await loadInsights({ maxAgeMs: 10 * 60_000 })).radar), req);
