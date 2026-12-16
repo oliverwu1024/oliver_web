@@ -10,11 +10,6 @@ import type { DeskClass, DeskEvent, DeskOverview, DeskRow } from "./types";
 
 /** Builds the desk's overview from loaded data. Pure, so the Rust version can be checked against the same tests. */
 
-/** Coins worth less than this share one line. Stocks never do: the owner keeps small amounts of many, in an order of their own. */
-export const SMALL_USD = 10;
-const DUST_USD = 1;
-const isSmall = (d: Draft) => Math.abs(d.valueUsd) < (d.kind === "stables" ? DUST_USD : d.market === "crypto" ? SMALL_USD : 0);
-
 export interface OverviewInput {
   crypto: Portfolio;
   cash: CashSummary;
@@ -93,27 +88,16 @@ export function buildOverview(x: OverviewInput): DeskOverview {
   const { crypto, cash, brokerage, perUsd } = x;
   const drafts = [...stockRows(brokerage), ...cryptoRows(crypto)];
 
-  const mine = drafts.filter((d) => d.kind === "asset" || d.kind === "stables");
-  const small = mine.filter(isSmall);
-  const shown = (kind: DeskRow["kind"]) => mine.filter((d) => d.kind === kind && !isSmall(d)).sort((a, b) => b.valueUsd - a.valueUsd);
-  const rest = [...shown("stables"), ...["bot", "debt"].flatMap((k) => drafts.filter((d) => d.kind === k))];
+  // Everything gets its own line, however small.
+  const shown = (kind: DeskRow["kind"]) => drafts.filter((d) => d.kind === kind).sort((a, b) => b.valueUsd - a.valueUsd);
 
   const brokerageCash = brokerage.data?.cashUsd ?? 0;
   const cashUsd = cash.totalUsd + brokerageCash;
   const lines: Draft[] = [...shown("asset")];
-  if (small.length) {
-    const moves = small.flatMap((d) => (d.moveUsd == null ? [] : [d.moveUsd]));
-    lines.push({
-      id: "small", kind: "small", name: "Small coins", value: 0, move: null,
-      valueUsd: small.reduce((a, d) => a + d.valueUsd, 0),
-      moveUsd: moves.length ? moves.reduce((a, b) => a + b, 0) : null,
-      parts: small.flatMap((d) => d.parts ?? []),
-    });
-  }
   if (cash.accounts.length || brokerageCash) {
     lines.push({ id: "cash", kind: "cash", name: "Cash", value: 0, move: null, valueUsd: cashUsd, moveUsd: null });
   }
-  lines.push(...rest);
+  lines.push(...shown("stables"), ...shown("bot"), ...shown("debt"));
 
   const rows: DeskRow[] = lines.map(({ valueUsd, moveUsd, ...d }) => ({
     ...d,

@@ -66,7 +66,7 @@ it("opens each thing in the one place it lives", () => {
   expect(home({ kind: "asset", market: "stock", id: "stock:VOO", chartable: true })).toBe("buy&symbol=VOO");
   expect(home({ kind: "asset", market: "stock", id: "stock:A BOND", chartable: false })).toBe("orders");
   expect(home({ kind: "asset", market: "crypto", id: "crypto:ETH", chartable: true })).toBe("crypto&a=crypto%3AETH");
-  expect((["cash", "bot", "small", "debt"] as const).map((kind) => home({ kind }))).toEqual(["cash", "bot", "crypto", "crypto"]);
+  expect((["cash", "bot", "debt"] as const).map((kind) => home({ kind }))).toEqual(["cash", "bot", "crypto"]);
   expect(home({ kind: "stables", id: "crypto:USDC" })).toBe("crypto&a=crypto%3AUSDC");
 });
 
@@ -80,9 +80,9 @@ it("works out what an order changes", () => {
 it("lists what is owned in the owner's order, and leaves nothing out", () => {
   const r = (id: string, kind: string, value: number, o: object = {}) => ({ id, kind, name: id, value, move: null, movePct: null, ...o }) as unknown as DeskRow;
   const stock = (symbol: string, value: number, etf: boolean) => r(symbol, "asset", value, { market: "stock", symbol, etf });
-  const rows = [stock("BIG", 90, true), r("ETH", "asset", 50, { market: "crypto" }), stock("CO", 20, false), stock("AAA", 5, true), r("Small coins", "small", 3), r("Cash", "cash", 9), r("USDC", "stables", 7), r("USDT", "stables", 2), r("Trading bot", "bot", 8), r("Loans", "debt", -4)];
+  const rows = [stock("BIG", 90, true), r("ETH", "asset", 50, { market: "crypto" }), stock("CO", 20, false), stock("AAA", 5, true), r("DUST", "asset", 0.01, { market: "crypto" }), r("Cash", "cash", 9), r("USDC", "stables", 7), r("USDT", "stables", 2), r("Trading bot", "bot", 8), r("Loans", "debt", -4)];
   const parts = inParts({ rows, order: { companies: [], etfs: ["AAA"] } });
-  expect(parts.map((p) => [p.title, ...p.rows.map((x) => x.id)])).toEqual([["ETFs", "AAA", "BIG"], ["Stocks", "CO"], ["Crypto", "ETH", "Small coins"], ["Stablecoins", "USDC", "USDT"], ["Cash", "Cash"], ["Trading bot", "Trading bot"], ["Loans", "Loans"]]);
+  expect(parts.map((p) => [p.title, ...p.rows.map((x) => x.id)])).toEqual([["ETFs", "AAA", "BIG"], ["Stocks", "CO"], ["Crypto", "ETH", "DUST"], ["Stablecoins", "USDC", "USDT"], ["Cash", "Cash"], ["Trading bot", "Trading bot"], ["Loans", "Loans"]]);
   expect(parts.reduce((n, p) => n + total(p.rows).value, 0)).toBe(rows.reduce((n, x) => n + x.value, 0));
   expect(inParts({ rows: [], order: { companies: [], etfs: [] } })).toEqual([]);
   expect(total([r("a", "asset", 110, { move: 10 }), r("b", "cash", 100)])).toEqual({ value: 210, movePct: 5 });

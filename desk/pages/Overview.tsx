@@ -17,7 +17,7 @@ export function homeOf(r: DeskRow): string {
     // Schwab holds a few things without a chart or a buy page, like bonds.
     case "asset": return r.market === "stock" && !r.chartable ? href({ page: "orders" }) : assetHref(r.id);
     case "stables": return assetHref(r.id);
-    default: return href({ page: "crypto" }); // small coins and loans
+    default: return href({ page: "crypto" }); // loans
   }
 }
 
@@ -34,7 +34,7 @@ export function inParts(o: Pick<DeskOverview, "rows" | "order">): Part[] {
   return [
     { title: "ETFs", rows: etfs },
     { title: "Stocks", rows: companies },
-    { title: "Crypto", rows: [...of("asset").filter((r) => r.market === "crypto"), ...of("small")] },
+    { title: "Crypto", rows: of("asset").filter((r) => r.market === "crypto") },
     { title: "Stablecoins", rows: of("stables") },
     { title: "Cash", rows: of("cash") },
     { title: "Trading bot", rows: of("bot") },
@@ -57,7 +57,7 @@ function Holdings({ o }: { o: DeskOverview }) {
   const [sort, setSort] = useState<Sort>("mine");
   const by = { mine: null, value: (r: DeskRow) => r.value, today: (r: DeskRow) => Math.abs(r.movePct ?? 0) }[sort];
   const sorted = (rows: DeskRow[]) => (by ? [...rows].sort((a, b) => by(b) - by(a)) : rows);
-  const numbers = (value: number, move: number | null) => <><td>{whole(value, o.currency)}</td><td className={tone(move)}>{percent(move)}</td></>;
+  const numbers = (value: number, move: number | null) => <><td>{Math.abs(value) < 10 ? money(value, o.currency) : whole(value, o.currency)}</td><td className={tone(move)}>{percent(move)}</td></>;
   // A second click goes back to the owner's order.
   const head = (k: Sort, text: string) => (
     <th scope="col" aria-sort={sort === k ? "descending" : "none"}><button type="button" className="dk-sort" onClick={() => setSort(sort === k ? "mine" : k)}>{text}</button></th>
