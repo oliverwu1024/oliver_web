@@ -1,6 +1,7 @@
 //! Messages to the owner's Telegram, and only ever to the owner.
 
 use regex::{Captures, Regex};
+use reqwest::multipart::{Form, Part};
 use serde_json::{Value, json};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -39,7 +40,37 @@ impl Telegram {
         ok.then(|| Self { http, token, owner, host: "https://api.telegram.org".into() })
     }
 
-    async fn call(&self, method: &'static str, body: &Value) -> Result<(), TelegramError> {
+    pub fn owner(&self) -> &str {
+        &self.owner
+    }
+
+    /// Shows "typing…" for as long as it runs. Telegram clears it after five seconds.
+    pub async fn typing(&self) {
+        loop {
+            let _ = self.call("sendChatAction", &json!({ "chat_id": self.owner, "action": "typing" })).await;
+            tokio::time::sleep(Duration::from_millis(4_500)).await;
+        }
+    }
+
+    pub async fn send_file(&self, name: &str, content: String, caption: &str) -> Result<(), TelegramError> {
+        const METHOD: &str = "sendDocument";
+        let network = |_| TelegramError::Network { method: METHOD };
+        let file = Part::text(content).file_name(name.to_owned()).mime_str("application/json").map_err(network)?;
+        let form = Form::new()
+            .text("chat_id", self.owner.clone())
+            .text("caption", caption.to_owned())
+            .text("disable_notification", "true")
+            .part("document", file);
+        let url = format!("{}/bot{}/{METHOD}", self.host, self.token);
+        let request = self.http.post(url).multipart(form).timeout(Duration::from_secs(60));
+        let reply = request.send().await.map_err(network)?;
+        if reply.status().is_success() {
+            return Ok(());
+        }
+        Err(TelegramError::Refused { code: reply.status().as_u16(), reason: "the file wasn't accepted".into() })
+    }
+
+    pub async fn call(&self, method: &'static str, body: &Value) -> Result<(), TelegramError> {
         let url = format!("{}/bot{}/{method}", self.host, self.token);
         let request = self.http.post(url).json(body).timeout(Duration::from_secs(15));
         let reply = request.send().await.map_err(|_| TelegramError::Network { method })?;

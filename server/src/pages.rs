@@ -493,8 +493,7 @@ pub async fn ideas(app: &App) -> Vec<Idea> {
 }
 
 async fn followed(app: &App) -> Vec<Followed> {
-    let rows = insights::load(app, RECENT_MS).await.rows;
-    rows.into_iter().map(|r| Followed { market: r.market, symbol: r.symbol, name: r.name }).collect()
+    insights::followed(&insights::load(app, RECENT_MS).await.rows)
 }
 
 const THREE_DAYS: i64 = 72;

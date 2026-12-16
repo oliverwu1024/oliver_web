@@ -150,7 +150,7 @@ pub fn parse_positions(body: &Value) -> Result<Vec<Position>, BotError> {
     Ok(out)
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Fill {
     pub id: String,
@@ -192,7 +192,7 @@ pub fn parse_fills(body: &Value) -> Result<Vec<Fill>, BotError> {
         .collect()
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Trade {
     pub coin: String,
@@ -285,7 +285,7 @@ pub fn trades_from(fills: &[Fill]) -> Vec<Trade> {
     out
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CoinStats {
     coin: String,
@@ -294,13 +294,13 @@ pub struct CoinStats {
     net_usd: f64,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Stats {
-    count: usize,
-    win_rate_pct: Option<f64>,
+    pub count: usize,
+    pub win_rate_pct: Option<f64>,
     /// Dollars won for each dollar lost.
-    profit_factor: Option<f64>,
+    pub profit_factor: Option<f64>,
     avg_win_usd: Option<f64>,
     avg_loss_usd: Option<f64>,
     net_usd: f64,
@@ -339,7 +339,7 @@ pub fn stats(trades: &[Trade]) -> Stats {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Order {
     id: String,
@@ -419,23 +419,23 @@ pub async fn snapshot(net: &Net, w: &Wallet) -> Result<Snapshot, BotError> {
     Ok(Snapshot { account_usd: total(&performance), performance, positions: parse_positions(&state)? })
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Bot {
     label: String,
     /// The last 4 characters, enough to recognise the wallet.
     address_end: String,
-    account_usd: f64,
-    performance: Periods,
-    positions: Vec<Position>,
+    pub account_usd: f64,
+    pub performance: Periods,
+    pub positions: Vec<Position>,
     orders: Vec<Order>,
     fills: Vec<Fill>,
     trades: Vec<Trade>,
-    stats: Stats,
+    pub stats: Stats,
     funding_usd: f64,
     /// There is more history than they share.
     truncated: bool,
-    unused: bool,
+    pub unused: bool,
 }
 
 pub async fn bot(net: &Net, w: &Wallet) -> Result<Bot, BotError> {

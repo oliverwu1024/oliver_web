@@ -17,7 +17,7 @@ import { technicals } from "@/lib/market/technicals";
 import { normalizeSymbol, type Market } from "@/lib/market/types";
 import { fmtMoney, fmtPct, fmtPrice } from "@/lib/portfolio/format";
 import { assetsOf, getNews } from "@/lib/news/load";
-import { fairShare } from "@/lib/news/rss";
+import { fairShare, type NewsItem } from "@/lib/news/rss";
 import { melbourneDate } from "@/lib/portfolio/snapshots";
 import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
 import { isOpenOrder, ORDER_TYPE_LABEL } from "@/lib/schwab/order";
@@ -108,9 +108,13 @@ async function newsText(args: string[]): Promise<string> {
     assets = [{ market: found.market, symbol }];
   } else assets = assetsOf((await loadInsights({ maxAgeMs: MAX_AGE })).radar);
   const items = fairShare(await getNews(assets, args.length ? 24 * 7 : 72), 10);
+  return newsLines(items, args.length > 0);
+}
+
+export function newsLines(items: NewsItem[], single: boolean): string {
   if (!items.length) return "No recent headlines.";
   return items
-    .map((n) => `- [${n.title.replace(/[[\]]/g, "")}](${n.url.replace(/\(/g, "%28").replace(/\)/g, "%29")}) (${n.source}${args.length ? "" : `, ${n.assets.join(", ")}`})`)
+    .map((n) => `- [${n.title.replace(/[[\]]/g, "")}](${n.url.replace(/\(/g, "%28").replace(/\)/g, "%29")}) (${n.source}${single ? "" : `, ${n.assets.join(", ")}`})`)
     .join("\n\n");
 }
 

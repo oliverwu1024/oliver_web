@@ -4,6 +4,7 @@ import { addAccount, deleteAccount, updateAccount } from "@/app/portfolio/cash/a
 import { askClaude, updateTargets } from "@/app/portfolio/insights/actions";
 import { deleteBuy, saveBuy, unwatch, watch } from "@/app/portfolio/journal/actions";
 import { disconnectSchwab, finishSignIn } from "@/app/portfolio/stocks/actions";
+import { changeInRust } from "@/lib/desk/rust-jobs";
 import { toForm } from "@/lib/desk/form";
 import { respondToPost } from "@/lib/desk/respond";
 import type { ChatTurn } from "@/lib/ai/chat";
@@ -48,5 +49,5 @@ export const POST = (req: Request, { params }: { params: Promise<{ name: string 
     const act = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : null;
     if (!act) return null;
     const body: unknown = await req.json().catch(() => null);
-    return act(toForm(body), body);
+    return (await changeInRust(name, body)) ?? act(toForm(body), body);
   });

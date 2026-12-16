@@ -11,6 +11,7 @@ use crate::daily::daily_all;
 use crate::holdings::{BOT, Copy, Kind, Portfolio, Range, Saved, portfolio};
 use crate::market::Candle;
 use crate::names::{chart_symbol, is_stablecoin};
+use crate::news::Followed;
 use crate::radar::{Radar, radar};
 use crate::risk;
 use crate::schwab::{Brokerage, brokerage};
@@ -27,7 +28,7 @@ const MIN_USD: f64 = 10.0;
 const CORE: [&str; 5] = ["BTC", "ETH", "SOL", "AVAX", "HYPE"];
 
 /// One day's saved net worth, in US dollars.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
     /// In Melbourne, like 2026-12-16.
     pub date: String,
@@ -154,6 +155,8 @@ pub struct Insights {
     pub unscored: Vec<Unscored>,
     pub risk: risk::Report,
     pub targets: BTreeMap<String, f64>,
+    /// The same, in the order they were typed.
+    pub target_list: Targets,
     pub total_usd: f64,
     pub cash_usd: f64,
     pub debt_usd: f64,
@@ -368,7 +371,8 @@ impl Plan {
             stables: self.stables.into_iter().filter(|(_, v, _)| *v >= MIN_USD).map(|(s, _, p)| (s, p)).collect(),
             sign_in_expires: self.inputs.brokerage.sign_in_expires,
             stocks: self.inputs.brokerage.data.map(|a| a.positions),
-            targets: self.inputs.targets.into_iter().collect(),
+            targets: self.inputs.targets.iter().cloned().collect(),
+            target_list: self.inputs.targets,
             cash_usd: self.cash_usd,
             debt_usd: self.debt_usd,
         }
@@ -398,6 +402,11 @@ async fn merge(app: &App, name: &str, new: HashMap<String, Copy>) {
     if let Err(e) = app.store.write(name, &all).await {
         eprintln!("[{name}] {e}");
     }
+}
+
+/// Everything scored, as things there can be news about.
+pub fn followed(rows: &[Row]) -> Vec<Followed> {
+    rows.iter().map(|r| Followed { market: r.market, symbol: r.symbol.clone(), name: r.name.clone() }).collect()
 }
 
 /// Earlier copies of the wallets, for when a source refuses to answer.

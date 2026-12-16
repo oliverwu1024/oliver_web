@@ -449,9 +449,20 @@ it("only orders the owner confirmed can reach the code that buys", () => {
   expect(using(/schwab\/scheduled"/)).toEqual(["app/api/jobs/[job]/route.ts"]);
   expect(using(/order-actions"/)).toEqual(["app/api/desk/orders/route.ts", "app/portfolio/stocks/OrderLists.tsx", "app/portfolio/stocks/buy/BuyScreen.tsx"]);
   expect(using(/\("orders", \{/)).toEqual(["desk/pages/Buy.tsx", "desk/pages/Orders.tsx"]); // the only screens that send orders or cancel them
-  expect(using(/\/api\/desk\//)).toEqual(["app/api/desk/check/route.ts", "desk/store.ts"]); // no job, bot or AI code calls the desk's addresses
+  expect(using(/\/api\/desk\//)).toEqual(["app/api/desk/check/route.ts", "desk/store.ts", "lib/desk/rust-jobs.ts"]); // no job, bot or AI code calls the desk's addresses
   const check = all.find((x) => x.f === "app/api/desk/check/route.ts")!.src; // compares answers: it may only read, and never orders
   expect(check).not.toMatch(/orders|\/act/);
   expect([...check.matchAll(/`[^`]*`, \{ method: "\w+"/g)].map((m) => m[0])).toEqual(['`${rust.url}/api/desk/refresh`, { method: "POST"']); // only clears remembered prices
   expect(using(/"SELL"/)).toEqual([]);
+
+  // Work is handed to the Rust server at three addresses. Orders aren't among them, and names outside the list go nowhere.
+  const handed = all.find((x) => x.f === "lib/desk/rust-jobs.ts")!.src;
+  expect([...handed.matchAll(/`?["`](\/api\/[^"`]*)/g)].map((m) => m[1])).toEqual(["/api/jobs/${job}", "/api/desk/act/${name}", "/api/telegram/handle"]);
+  expect(handed.match(/const CHANGES = \[(.*)\];/)![1]).not.toMatch(/order|schwab|buy|cancel/i);
+  // And Rust has no way to order: it only ever reads from Schwab, in one place, and has no address for orders.
+  const rust = readdirSync("server/src").map((f) => ({ f, src: readFileSync(join("server/src", f), "utf8") }));
+  const inRust = (re: RegExp) => rust.filter((x) => re.test(x.src)).map((x) => x.f).sort();
+  expect(inRust(/api\.schwabapi\.com/)).toEqual(["schwab.rs"]);
+  expect(rust.find((x) => x.f === "schwab.rs")!.src).not.toMatch(/\.(post|put|delete|patch|request)\(/);
+  expect(inRust(/orderLegCollection|accountNumbers|\/orders["/?]|"SELL"|"BUY"/)).toEqual([]);
 });
