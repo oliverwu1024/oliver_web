@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { PositionRow } from "@/app/portfolio/stocks/PositionsTable";
+import { arrange, type StockOrder } from "@/lib/desk/stock-order";
 import type { DeskStocks } from "@/lib/desk/types";
 import { fmtMoney, fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { ORDER_TYPE_LABEL, type OrderStatus } from "@/lib/schwab/order";
@@ -84,9 +85,36 @@ function Account({ s }: { s: DeskStocks }) {
 type Key = "symbol" | "qty" | "price" | "priceChange" | "value" | "dayChange" | "cost" | "gain";
 const COLUMNS: [Key, string][] = [["symbol", "Stock"], ["qty", "Shares"], ["price", "Price"], ["priceChange", "Price change"], ["value", "Value"], ["dayChange", "Day change"], ["cost", "Cost"], ["gain", "Gain or loss"]];
 
-function Positions({ rows, currency, perUsd }: { rows: PositionRow[]; currency: string; perUsd: number }) {
-  const [sort, setSort] = useState<{ key: Key; up: boolean }>({ key: "value", up: false });
-  const sorted = [...rows].sort((a, b) => {
+/** The owner types or pastes the order they want. */
+function ChangeOrder({ order, close }: { order: StockOrder; close: () => void }) {
+  const [companies, setCompanies] = useState(order.companies.join("\n"));
+  const [etfs, setEtfs] = useState(order.etfs.join("\n"));
+  const [note, setNote] = useState("");
+  return (
+    <form className="dk-stack" onSubmit={async (e) => {
+      e.preventDefault();
+      setNote("Saving…");
+      const r = after(await send("act/stock-order", { companies, etfs }));
+      if (r.ok) close();
+      else setNote(r.message ?? "That didn't save.");
+    }}>
+      <p className="dk-soft">One ticker per line, in the order you want. Anything you leave out goes at the end of its list, largest first.</p>
+      <div className="dk-lists">
+        <label>Stocks<textarea rows={10} value={companies} onChange={(e) => setCompanies(e.target.value)} autoComplete="off" spellCheck={false} /></label>
+        <label>ETFs<textarea rows={10} value={etfs} onChange={(e) => setEtfs(e.target.value)} autoComplete="off" spellCheck={false} /></label>
+      </div>
+      <div className="dk-choice"><button className="dk-option">Save order</button><button type="button" className="dk-option" onClick={close}>Cancel</button></div>
+      <p role="status">{note}</p>
+    </form>
+  );
+}
+
+function Positions({ rows, order, currency, perUsd }: { rows: PositionRow[]; order: StockOrder; currency: string; perUsd: number }) {
+  // Null is the owner's own order. A third click on a column goes back to it.
+  const [sort, setSort] = useState<{ key: Key; up: boolean } | null>(null);
+  const [changing, setChanging] = useState(false);
+  const { companies, etfs } = arrange(rows, order);
+  const sorted = (part: PositionRow[]) => !sort ? part : [...part].sort((a, b) => {
     const x = a[sort.key];
     const y = b[sort.key];
     if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; // unknowns last either way
@@ -94,17 +122,26 @@ function Positions({ rows, currency, perUsd }: { rows: PositionRow[]; currency: 
     return sort.up ? c : -c;
   });
   const change = (v: number | null, p: number | null, rate = perUsd, ccy = currency) => <td className={tone(v)}>{v == null ? "Unknown" : signed(v * rate, ccy)}{p != null && <small>{fmtPct(p, true)}</small>}</td>;
+  const click = (key: Key) => {
+    const first = key === "symbol";
+    setSort(sort?.key !== key ? { key, up: first } : sort.up === first ? { key, up: !first } : null);
+  };
+  const groups = ([["Stocks", companies], ["ETFs", etfs]] as const).filter(([, part]) => part.length > 0);
   return (
     <section>
-      <h2>Positions</h2>
+      <div className="dk-between"><h2>Positions</h2>{!changing && <button type="button" className="dk-link" onClick={() => setChanging(true)}>Change order</button>}</div>
+      {changing && <ChangeOrder order={order} close={() => setChanging(false)} />}
       <div className="dk-scroll">
         <table className="dk-table dk-numbers">
           <thead><tr>{COLUMNS.map(([key, label]) => (
-            <th key={key} scope="col" aria-sort={sort.key !== key ? "none" : sort.up ? "ascending" : "descending"}>
-              <button type="button" className="dk-sort" onClick={() => setSort({ key, up: sort.key === key ? !sort.up : key === "symbol" })}>{label}</button>
+            <th key={key} scope="col" aria-sort={sort?.key !== key ? "none" : sort.up ? "ascending" : "descending"}>
+              <button type="button" className="dk-sort" onClick={() => click(key)}>{label}</button>
             </th>
           ))}</tr></thead>
-          <tbody>{sorted.map((r) => (
+          {groups.map(([title, part]) => (
+          <tbody key={title}>
+            <tr className="dk-group"><th scope="rowgroup" colSpan={COLUMNS.length}>{title} <span className="dk-soft">{money(part.reduce((n, r) => n + r.value, 0) * perUsd, currency)}</span></th></tr>
+            {sorted(part).map((r) => (
             <tr key={r.symbol}>
               <th scope="row">{r.chartable ? <Go to={href({ a: `stock:${r.symbol}` })}>{r.symbol}</Go> : r.symbol}<small>{r.name}</small></th>
               <td>{fmtQty(r.qty)}</td>
@@ -115,7 +152,9 @@ function Positions({ rows, currency, perUsd }: { rows: PositionRow[]; currency: 
               <td>{r.cost == null ? "Unknown" : money(r.cost * perUsd, currency)}</td>
               {change(r.gain, r.gainPct)}
             </tr>
-          ))}</tbody>
+            ))}
+          </tbody>
+          ))}
         </table>
       </div>
       <p className="dk-soft dk-small">Share prices are in US dollars. They can include trading before and after hours, so they may differ from Schwab&apos;s site while the market is closed.</p>
@@ -170,7 +209,7 @@ export default function Orders() {
             <>
               {s.status !== "ok" && <SignIn s={s} />}
               {s.account && <Account s={s} />}
-              {s.positions.length > 0 && <Positions rows={s.positions} currency={s.currency} perUsd={s.perUsd} />}
+              {s.positions.length > 0 && <Positions rows={s.positions} order={s.order} currency={s.currency} perUsd={s.perUsd} />}
               {(s.status === "ok" || s.account) && (
                 <div className="dk-item">
                   <div className="dk-soft">{s.status === "ok" && <>{s.signInExpires && `Signed in until ${when(s.signInExpires)}. `}<a href={CONNECT}>Renew now</a></>}</div>

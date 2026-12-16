@@ -79,7 +79,8 @@ pub async fn take_snapshot(app: &App) -> Result<Taken, Problem> {
 }
 
 /// What can't be rebuilt. Sign-ins, remembered prices and chats are left out on purpose.
-const BACKED_UP: [&str; 8] = ["cash", "snapshots", "journal", "briefs", "orders", "targets", "watchlist", "alerts"];
+const BACKED_UP: [&str; 9] =
+    ["cash", "snapshots", "journal", "briefs", "orders", "targets", "watchlist", "alerts", "stock-order"];
 
 /// Sends the saved documents, still encrypted, to the owner's Telegram: a copy that survives
 /// losing the database. `scripts/open-backup.mjs` opens it.

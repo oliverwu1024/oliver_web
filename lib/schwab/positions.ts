@@ -1,5 +1,6 @@
 import "server-only";
 import type { PositionRow } from "@/app/portfolio/stocks/PositionsTable";
+import { isEtf } from "@/lib/news/weights";
 import { schwabGet } from "./oauth";
 import type { Brokerage } from "./parse";
 import { parseQuotes, type PriceInfo } from "./quotes";
@@ -24,6 +25,7 @@ export function positionRows(d: Brokerage | null, quotes: Record<string, PriceIn
       symbol: p.symbol,
       name: p.name,
       chartable: p.chartable,
+      etf: isEtf(p),
       qty: p.qty,
       price,
       lastUsd: quote?.lastUsd ?? null,

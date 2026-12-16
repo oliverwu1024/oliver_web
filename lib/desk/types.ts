@@ -1,3 +1,4 @@
+import type { StockOrder } from "./stock-order";
 import type { AlertSettings } from "@/lib/alerts/rules";
 import type { BotData } from "@/lib/hyperliquid/load";
 import type { Buy, CostRow } from "@/lib/journal/journal";
@@ -165,6 +166,8 @@ export interface DeskStocks {
   pasteToFinish: boolean;
   account: { totalUsd: number; cashUsd: number } | null;
   positions: PositionRow[];
+  /** How the owner wants them listed. */
+  order: StockOrder;
   orders: OrderRecord[];
   scheduled: Scheduled[];
   buying: {

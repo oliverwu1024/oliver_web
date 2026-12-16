@@ -1,7 +1,9 @@
 import { loadWatchlist } from "@/lib/journal/store";
 import { localStamp } from "@/lib/market/zoned";
 import { respond } from "@/lib/desk/respond";
+import { NO_ORDER, type StockOrder } from "@/lib/desk/stock-order";
 import type { DeskStocks } from "@/lib/desk/types";
+import { readEncrypted } from "@/lib/portfolio/secure-store";
 import { getDisplayFx } from "@/lib/portfolio/fx";
 import { getBrokerage } from "@/lib/schwab/brokerage";
 import { nextSession } from "@/lib/schwab/checks";
@@ -19,9 +21,9 @@ const MINUTE = 60_000;
 /** The Schwab account: positions, orders, and what the buy page needs to know. */
 export const GET = () =>
   respond(async () => {
-    const [fx, b, orders, scheduled, watchlist] = await Promise.all([
+    const [fx, b, orders, scheduled, watchlist, order] = await Promise.all([
       getDisplayFx(),
-      getBrokerage(), syncOrders().catch(() => []), loadScheduled().catch(() => []), loadWatchlist().catch(() => []),
+      getBrokerage(), syncOrders().catch(() => []), loadScheduled().catch(() => []), loadWatchlist().catch(() => []), readEncrypted<StockOrder>("stock-order").catch(() => null),
     ]);
     const now = Date.now();
     const live = b.status === "ok" && !!b.data;
@@ -41,6 +43,7 @@ export const GET = () =>
       pasteToFinish: !callbackIsOurs(),
       account: b.data && { totalUsd: b.data.totalUsd, cashUsd: b.data.cashUsd },
       positions: positionRows(b.data, quotes),
+      order: order ?? NO_ORDER,
       orders: orders.slice(0, 30),
       scheduled,
       buying: {
