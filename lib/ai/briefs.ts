@@ -84,7 +84,10 @@ export async function generateBrief(
   let brief: Brief;
   try {
     await assertCanSpend(); // skip the news fetch when we already know we can't call
-    const assets = ctx.radar.map((r) => ({ market: r.market, symbol: r.asset, name: r.name }));
+    const assets = [
+      ...ctx.radar.map((r) => ({ market: r.market, symbol: r.asset, name: r.name })),
+      ...ctx.stablecoins.map((s) => ({ market: "crypto" as const, symbol: s.asset, name: s.asset })),
+    ];
     const news = headlinesForAi(
       await getNews(assets, kind === "weekly" || kind === "monthly" || kind === "preview" ? 24 * 7 : 36),
       stockShareFor(kind),

@@ -4,9 +4,9 @@
 
 use crate::candles::Market;
 use crate::hyperliquid::{self, Side};
-use crate::insights::{CASH, Insights, Snapshot};
+use crate::insights::{CASH, Insights, Snapshot, Stable};
 use crate::journal::{Buy, cost_basis};
-use crate::names::is_etf;
+use crate::names::{coin_of, is_etf};
 use crate::text::fixed;
 use serde::{Serialize, Serializer};
 use std::collections::HashMap;
@@ -49,6 +49,8 @@ pub struct Context {
     pub net_worth: NetWorth,
     pub allocation: Vec<Share>,
     pub stock_positions: Vec<Stock>,
+    /// One entry for each coin, whatever network it is on.
+    pub stablecoins: Vec<Dollar>,
     pub trading_bot: Option<Bot>,
     pub defi_loans: Vec<Loan>,
     pub radar: Vec<Scored>,
@@ -92,6 +94,30 @@ pub struct Stock {
     avg_cost_usd: Option<Num>,
     pub value_usd: Num,
     pnl_pct: Option<Num>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Dollar {
+    pub asset: String,
+    value_usd: Num,
+    price_usd: Option<Num>,
+}
+
+fn dollars(stables: &[Stable]) -> Vec<Dollar> {
+    let mut coins: Vec<(String, f64, Option<f64>)> = Vec::new();
+    for s in stables {
+        let coin = coin_of(&s.symbol);
+        match coins.iter_mut().find(|(c, ..)| *c == coin) {
+            Some((_, value, price)) => {
+                *value += s.value_usd;
+                *price = price.or(s.price);
+            }
+            None => coins.push((coin, s.value_usd, s.price)),
+        }
+    }
+    let one = |(asset, value, price)| Dollar { asset, value_usd: round(value, 0), price_usd: maybe(price, 4) };
+    coins.into_iter().map(one).collect()
 }
 
 #[derive(Serialize)]
@@ -325,6 +351,9 @@ pub fn shape(
     if bot.is_some() {
         notes.push("The trading bot (BOT in the allocation) runs its own strategy with leverage. Report how it is doing and any real danger; don't suggest trades for it or apply the long-only rules to it.".into());
     }
+    if !d.stables.is_empty() {
+        notes.push("Stablecoins are holdings too. Give them a line in the crypto part only when one has slipped from its dollar or there is real news about it, its issuer or stablecoin rules.".into());
+    }
     notes.push(
         "The journal holds only the buys the investor logged, so it may not cover everything they own.".to_owned(),
     );
@@ -346,6 +375,7 @@ pub fn shape(
         },
         allocation: shares(d),
         stock_positions: held.iter().map(stock).collect(),
+        stablecoins: dollars(&d.stables),
         trading_bot: bot.map(|b| Bot {
             account_usd: round(b.account_usd, 0),
             pnl24h_usd: round(b.performance.day.pnl_usd, 0),

@@ -8,11 +8,13 @@ let brokerage: object;
 let extra: object[] = [];
 let targets: Record<string, number> = {};
 let watch: object[] = [];
+let order: object | null = null;
 const candles = vi.fn();
 vi.mock("@/lib/portfolio", () => ({
   getPortfolio: async () => ({ holdings: [holding("BTC", 1000, 100), holding("COIN", 50, 100), ...extra], sources: [], demo: false }),
 }));
 vi.mock("@/lib/portfolio/cached", () => ({ getCachedPortfolio: vi.fn() }));
+vi.mock("@/lib/portfolio/secure-store", () => ({ readEncrypted: async () => order }));
 vi.mock("@/lib/portfolio/cash", () => ({ getCash: async () => ({ totalUsd: 200 }) }));
 vi.mock("@/lib/portfolio/snapshots", () => ({ loadSnapshots: async () => [] }));
 vi.mock("@/lib/journal/store", () => ({ loadWatchlist: async () => watch }));
@@ -35,6 +37,7 @@ beforeEach(() => {
   targets = {};
   extra = [];
   watch = [];
+  order = null;
   brokerage = { data: { positions: [stock("VOO", 2000), stock("COIN", 300), stock("BOND 5%", 100, false)], cashUsd: 400, totalUsd: 2800 }, status: "ok", signInExpires: 9 };
 });
 
@@ -68,4 +71,20 @@ it("counts the trading bot's balance without pricing it, scoring it or calling i
   expect(d.totalUsd).toBe(4550);
   expect(asked().join()).not.toContain("BOT");
   expect(d.risk.perAsset.map((p) => p.key)).not.toContain("BOT");
+});
+
+it("counts every stock however little, but not dust coins", async () => {
+  brokerage = { data: { positions: [stock("TINY", 3), stock("VOO", 2000)], cashUsd: 0, totalUsd: 2003 }, status: "ok", signInExpires: 9 };
+  extra = [holding("JUNK", 3, 1)];
+  const d = await loadInsights();
+  expect(asked()).toContain("stock:TINY");
+  expect(asked().join()).not.toContain("JUNK");
+  expect(d.radar.find((r) => r.key === "TINY")).toMatchObject({ held: true, market: "stock" });
+});
+
+it("still knows a stock by its target after it was sold", async () => {
+  targets = { QQQ: 40, SOLDCO: 30, LINK: 30 };
+  order = { companies: ["SOLDCO"], etfs: [] };
+  await loadInsights();
+  expect(asked().filter((a) => /QQQ|SOLDCO|LINK/.test(a))).toEqual(["crypto:LINK", "stock:QQQ", "stock:SOLDCO"]);
 });

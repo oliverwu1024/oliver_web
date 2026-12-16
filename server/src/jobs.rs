@@ -46,7 +46,7 @@ fn scored(d: &Insights) -> Vec<Scored> {
 async fn check(app: &App, settings: &Settings, before: &State, now: i64) -> (Outcome, bool) {
     let d = insights::load(app, HOLDINGS_MAX_AGE_MS).await;
     let mut stable_prices = Vec::new();
-    for (symbol, price) in &d.stables {
+    for insights::Stable { symbol, price, .. } in &d.stables {
         let price = last_price(app, Market::Crypto, symbol).await.or(*price);
         stable_prices.extend(price.map(|p| (symbol.clone(), p)));
     }

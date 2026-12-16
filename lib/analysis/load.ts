@@ -7,6 +7,9 @@ import { getCash } from "@/lib/portfolio/cash";
 import { loadSnapshots } from "@/lib/portfolio/snapshots";
 import { loadWatchlist } from "@/lib/journal/store";
 import { getDailyCandles } from "@/lib/market/daily";
+import type { StockOrder } from "@/lib/desk/stock-order";
+import { POPULAR } from "@/lib/market/popular-names";
+import { readEncrypted } from "@/lib/portfolio/secure-store";
 import { chartSymbol, isStablecoin } from "@/lib/market/symbols";
 import type { Candle, Market } from "@/lib/market/types";
 import { CASH_KEY, type AllocationPosition, type Targets } from "./allocation";
@@ -57,6 +60,8 @@ const MIN_VALUE_USD = 10;
 /** Always scored, reported in briefs and covered in news, however little of them is held. */
 export const CORE_COINS = ["BTC", "ETH", "SOL", "AVAX", "HYPE"];
 
+const KNOWN_STOCKS = new Set(POPULAR.stock.flatMap((g) => g.items.map((i) => i.symbol)));
+
 /** Run `fn` over items with at most `limit` in flight (Coinbase allows ~10 req/s; each asset is 4 requests). */
 async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
   const out: PromiseSettledResult<R>[] = new Array(items.length);
@@ -77,13 +82,14 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R
 
 /** `maxAgeMs` lets background jobs reuse stored holdings (see cached.ts); prices are still live. */
 export async function loadInsights(opts: { maxAgeMs?: number } = {}): Promise<InsightsData> {
-  const [crypto, cash, targets, snapshots, watchlist, brokerage] = await Promise.all([
+  const [crypto, cash, targets, snapshots, watchlist, brokerage, order] = await Promise.all([
     opts.maxAgeMs ? getCachedPortfolio(opts.maxAgeMs) : getPortfolio("1d", { history: false }),
     getCash(),
     loadTargets().catch(() => ({}) as Targets),
     loadSnapshots().catch(() => []),
     loadWatchlist().catch(() => []),
     getBrokerage(),
+    readEncrypted<StockOrder>("stock-order").catch(() => null),
   ]);
 
   const value = new Map<string, number>();
@@ -133,14 +139,18 @@ export async function loadInsights(opts: { maxAgeMs?: number } = {}): Promise<In
     else unchartable.add(key);
   }
 
-  // Score everything held (above dust), every targeted asset, and the watchlist.
-  const scored = [...value.entries()].filter(([k, v]) => v >= MIN_VALUE_USD && !unchartable.has(k)).map(([k]) => k);
+  // Coins under this are dust, or junk someone sent. Stocks were all bought on purpose, however little.
+  const counts = (key: string, v: number) => v >= (stockKeys.has(key) ? 0 : MIN_VALUE_USD);
+  // Score everything held, every targeted asset, and the watchlist.
+  const scored = [...value.entries()].filter(([k, v]) => counts(k, v) && !unchartable.has(k)).map(([k]) => k);
   for (const k of Object.keys(targets)) if (k !== CASH_KEY && !scored.includes(k)) scored.push(k);
 
+  // A target can outlive its holding. These say whether such a ticker was a stock.
+  const soldStock = (key: string) => KNOWN_STOCKS.has(key) || !!order && [...order.companies, ...order.etfs].includes(key);
   const watched = new Set(watchlist.map((w) => `${w.market}:${w.symbol}`));
   const assets: { market: Market; key: string }[] = [
     ...new Set([...scored, ...CORE_COINS, ...watchlist.filter((w) => w.market === "crypto").map((w) => w.symbol)]),
-  ].map((key) => ({ market: stockKeys.has(key) ? "stock" : "crypto", key }));
+  ].map((key) => ({ market: stockKeys.has(key) || (!value.has(key) && soldStock(key)) ? "stock" : "crypto", key }));
   const heldStocks = new Set(stockKeys.values());
   for (const w of watchlist) {
     if (w.market !== "stock" || heldStocks.has(w.symbol)) continue;
@@ -188,7 +198,7 @@ export async function loadInsights(opts: { maxAgeMs?: number } = {}): Promise<In
       name: info?.name ?? key,
       iconUrl: info?.iconUrl,
       valueUsd: v,
-      held: v >= MIN_VALUE_USD,
+      held: v > 0 && counts(key, v),
       watched: watched.has(`${market}:${symbol}`) || (market === "crypto" && CORE_COINS.includes(symbol)),
     });
   });

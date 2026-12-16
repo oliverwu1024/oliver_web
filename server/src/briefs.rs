@@ -179,7 +179,9 @@ pub async fn around(app: &App, d: &insights::Insights, now: i64) -> Context {
 async fn write(app: &App, name: &str, kind: &Kind, c: &Context) -> Result<(Parts, Vec<Source>, f64), Unavailable> {
     ai::can_spend(app).await?; // before fetching news that nobody would read
     let follow = |x: &context::Scored| Followed { market: x.market, symbol: x.asset.clone(), name: x.name.clone() };
-    let assets: Vec<Followed> = c.radar.iter().map(follow).collect();
+    let dollar =
+        |s: &context::Dollar| Followed { market: Market::Crypto, symbol: s.asset.clone(), name: s.asset.clone() };
+    let assets: Vec<Followed> = c.radar.iter().map(follow).chain(c.stablecoins.iter().map(dollar)).collect();
     let hours = if ["weekly", "monthly", "preview"].contains(&name) { 24 * 7 } else { 36 };
     let held: Vec<(&str, f64, bool)> =
         c.stock_positions.iter().map(|p| (p.symbol.as_str(), p.value_usd.0, p.r#type == "ETF")).collect();

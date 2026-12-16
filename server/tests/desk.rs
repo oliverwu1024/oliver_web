@@ -55,6 +55,7 @@ fn radar_ideas_and_risk() {
             snapshots: snapshots(&s["snapshots"]),
             watchlist: parse::<Vec<Watched>>(&s["watchlist"]),
             brokerage: parse::<Brokerage>(&s["brokerage"]),
+            listed_stocks: Vec::new(),
         });
         let found = plan
             .wanted()
@@ -253,4 +254,31 @@ fn what_the_telegram_bot_says() {
         let got = chat::technicals(&candles, parse(&row[1]));
         same(&format!("{} {}", row[0], row[1]), &row[2], &json!(got));
     }
+}
+
+/// The same cases as `lib/analysis/load.test.ts`.
+#[test]
+fn every_stock_counts_and_a_sold_one_is_still_a_stock() {
+    let position = |symbol: &str, value: f64| json!({ "symbol": symbol, "name": symbol, "assetType": "EQUITY", "qty": 1, "avgUsd": 1, "valueUsd": value, "dayChangeUsd": 0, "chartable": true });
+    let coin = json!({
+        "id": "", "symbol": "JUNK", "name": "JUNK", "chain": "x", "walletLabel": "w", "kind": "wallet", "quantity": 1,
+        "price": 3, "value": 3, "change24hAbs": null, "change24hPct": null,
+    });
+    let mut crypto: Portfolio = parse(&list(&golden()["scenarios"])[0]["crypto"]);
+    crypto.holdings = vec![parse(&coin)];
+    let account = json!({ "positions": [position("TINY", 3.0)], "cashUsd": 0, "totalUsd": 3 });
+    let plan = Plan::new(insights::Inputs {
+        crypto,
+        cash_usd: 0.0,
+        targets: ["QQQ", "SOLDCO", "LINK"].map(|s| (s.to_owned(), 30.0)).to_vec(),
+        snapshots: Vec::new(),
+        watchlist: Vec::new(),
+        brokerage: parse(&json!({ "data": account, "status": "ok", "signInExpires": null })),
+        listed_stocks: vec!["SOLDCO".into()],
+    });
+    let wanted: Vec<String> = plan.wanted().iter().map(|(m, s)| format!("{}:{s}", m.word())).collect();
+    for want in ["stock:TINY", "stock:QQQ", "stock:SOLDCO", "crypto:LINK"] {
+        assert!(wanted.iter().any(|w| w == want), "{want} in {wanted:?}");
+    }
+    assert!(!wanted.iter().any(|w| w.contains("JUNK")));
 }

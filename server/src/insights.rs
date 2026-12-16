@@ -10,7 +10,7 @@ use crate::candles::{History, Market};
 use crate::daily::daily_all;
 use crate::holdings::{BOT, Copy, Kind, Portfolio, Range, Saved, portfolio};
 use crate::market::Candle;
-use crate::names::{chart_symbol, coin_of, is_stablecoin};
+use crate::names::{chart_symbol, coin_of, is_stablecoin, popular};
 use crate::news::Followed;
 use crate::radar::{Radar, radar};
 use crate::risk;
@@ -24,6 +24,12 @@ use std::sync::Arc;
 
 pub const CASH: &str = "CASH";
 const MIN_USD: f64 = 10.0;
+
+/// Coins under that are dust, or junk someone sent. Stocks were all bought on purpose, however little.
+fn counts(value: f64, stock: bool) -> bool {
+    value >= if stock { 0.0 } else { MIN_USD }
+}
+
 /// Always scored, however little of them is held.
 const CORE: [&str; 5] = ["BTC", "ETH", "SOL", "AVAX", "HYPE"];
 
@@ -121,6 +127,8 @@ pub struct Inputs {
     pub snapshots: Vec<Snapshot>,
     pub watchlist: Vec<Watched>,
     pub brokerage: Brokerage,
+    /// Tickers the owner listed as stocks, held or not.
+    pub listed_stocks: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -148,6 +156,13 @@ pub struct Unscored {
     pub message: String,
 }
 
+pub struct Stable {
+    pub symbol: String,
+    pub value_usd: f64,
+    /// What the wallet source says.
+    pub price: Option<f64>,
+}
+
 pub struct Insights {
     pub positions: Vec<Position>,
     /// The best score first.
@@ -164,8 +179,8 @@ pub struct Insights {
     pub failing: Vec<String>,
     pub demo: bool,
     pub loans: Vec<Loan>,
-    /// Each stablecoin worth holding count of, with the price the wallet source gave.
-    pub stables: Vec<(String, Option<f64>)>,
+    /// Each stablecoin worth keeping count of.
+    pub stables: Vec<Stable>,
     pub sign_in_expires: Option<i64>,
     /// None when no brokerage is connected.
     pub stocks: Option<Vec<crate::schwab::Position>>,
@@ -246,14 +261,20 @@ impl Plan {
             }
         }
 
-        // Score everything held above dust, everything targeted, and the watchlist.
-        let held = value.iter().filter(|(k, v)| *v >= MIN_USD && !unscored.contains(k)).map(|(k, _)| k.as_str());
+        // Score everything held, everything targeted, and the watchlist.
+        let counted = |(k, v): &&(String, f64)| counts(*v, stocks.contains_key(k)) && !unscored.contains(k);
+        let held = value.iter().filter(counted).map(|(k, _)| k.as_str());
+        // A target can outlive its holding. These say whether such a ticker was a stock.
+        let sold_stock = |key: &str| {
+            let known = || popular(Market::Stock).iter().flat_map(|g| &g.items).any(|i| i.symbol == key);
+            !value.iter().any(|(k, _)| k == key) && (inputs.listed_stocks.iter().any(|s| s == key) || known())
+        };
         let targeted = inputs.targets.iter().map(|(k, _)| k.as_str()).filter(|k| *k != CASH);
         let watched = inputs.watchlist.iter().filter(|w| w.market == Market::Crypto).map(|w| w.symbol.as_str());
         let mut assets: Vec<(Market, String)> = Vec::new();
         for key in held.chain(targeted).chain(CORE).chain(watched) {
             if !assets.iter().any(|(_, k)| k == key) {
-                let market = if stocks.contains_key(key) { Market::Stock } else { Market::Crypto };
+                let market = if stocks.contains_key(key) || sold_stock(key) { Market::Stock } else { Market::Crypto };
                 assets.push((market, key.to_owned()));
             }
         }
@@ -324,7 +345,7 @@ impl Plan {
             let listed = self.inputs.watchlist.iter().any(|w| w.market == *market && w.symbol == symbol);
             rows.push(Row {
                 name: self.names.get(key).filter(|_| own).unwrap_or(key).clone(),
-                held: held_value.is_some_and(|v| own && v >= MIN_USD),
+                held: held_value.is_some_and(|v| own && v > 0.0 && counts(v, self.stocks.contains_key(key))),
                 watched: listed || (*market == Market::Crypto && CORE.contains(&symbol.as_str())),
                 market: *market,
                 symbol,
@@ -368,7 +389,12 @@ impl Plan {
             failing: failed.chain(schwab).collect(),
             demo: self.inputs.crypto.demo,
             loans: loans(&self.inputs.crypto.holdings),
-            stables: self.stables.into_iter().filter(|(_, v, _)| *v >= MIN_USD).map(|(s, _, p)| (s, p)).collect(),
+            stables: self
+                .stables
+                .into_iter()
+                .filter(|(_, v, _)| *v >= MIN_USD)
+                .map(|(symbol, value_usd, price)| Stable { symbol, value_usd, price })
+                .collect(),
             sign_in_expires: self.inputs.brokerage.sign_in_expires,
             stocks: self.inputs.brokerage.data.map(|a| a.positions),
             targets: self.inputs.targets.iter().cloned().collect(),
@@ -407,8 +433,8 @@ async fn merge(app: &App, name: &str, new: HashMap<String, Copy>) {
 /// Everything scored, and the stablecoins held, as things there can be news about.
 pub fn followed(d: &Insights) -> Vec<Followed> {
     let mut stables: Vec<String> = Vec::new();
-    for (symbol, _) in &d.stables {
-        let coin = coin_of(symbol);
+    for s in &d.stables {
+        let coin = coin_of(&s.symbol);
         if !stables.contains(&coin) {
             stables.push(coin);
         }
@@ -453,15 +479,21 @@ async fn wallets(app: &App, max_age_ms: i64) -> Portfolio {
 
 pub async fn load(app: &App, max_age_ms: i64) -> Insights {
     let watchlist = async { app.store.read::<Vec<Watched>>("watchlist").await.ok().flatten().unwrap_or_default() };
-    let (crypto, bank, targets, snapshots, watchlist, brokerage) = tokio::join!(
+    let (crypto, bank, targets, snapshots, watchlist, brokerage, order) = tokio::join!(
         wallets(app, max_age_ms),
         crate::pages::bank(app),
         targets(app),
         snapshots(app),
         watchlist,
         brokerage(app),
+        app.store.read::<serde_json::Value>("stock-order"),
     );
-    let plan = Plan::new(Inputs { crypto, cash_usd: bank.total_usd, targets, snapshots, watchlist, brokerage });
+    let order = order.ok().flatten().unwrap_or_default();
+    let tickers = |part: &str| order[part].as_array().cloned().unwrap_or_default();
+    let listed_stocks = [tickers("companies"), tickers("etfs")].concat();
+    let listed_stocks = listed_stocks.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect();
+    let plan =
+        Plan::new(Inputs { crypto, cash_usd: bank.total_usd, targets, snapshots, watchlist, brokerage, listed_stocks });
     let found = daily_all(app, &plan.wanted()).await;
     let found = found.into_iter().map(|f| f.map_err(|e| e.to_string())).collect();
     plan.finish(found, jiff::Timestamp::now().as_millisecond())
