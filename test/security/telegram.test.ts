@@ -5,6 +5,7 @@ const docs = new Map<string, unknown>();
 const isOwner = vi.fn();
 const ask = vi.fn();
 const generateBrief = vi.fn();
+const sendBackup = vi.fn();
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/portfolio/access", () => ({ isOwner: () => isOwner() }));
@@ -12,6 +13,7 @@ vi.mock("@/lib/portfolio/secure-store", () => ({
   readEncrypted: async (k: string) => structuredClone(docs.get(k) ?? null),
   writeEncrypted: async (k: string, v: unknown) => void docs.set(k, structuredClone(v)),
 }));
+vi.mock("@/lib/portfolio/maintenance", () => ({ rotateKeys: vi.fn(), sendBackup: () => sendBackup() }));
 vi.mock("@/lib/analysis/load", () => ({ loadInsights: async () => insights }));
 vi.mock("@/lib/portfolio/snapshots", () => ({ loadSnapshots: async () => [], melbourneDate: () => "2026-12-15" }));
 vi.mock("@/lib/ai/chat", () => ({ MAX_QUESTION: 2000, ask: (...a: unknown[]) => ask(...a) }));
@@ -118,6 +120,16 @@ describe("only the owner gets answers", () => {
     expect(messages()[2].text).toContain("$1,000.00");
     expect(ask).not.toHaveBeenCalled();
   });
+});
+
+it("/backup makes one for the owner only, and says why when it can't", async () => {
+  sendBackup.mockReset().mockResolvedValueOnce("sent").mockResolvedValueOnce("rotate-first");
+  await telegram.POST(post("/api/telegram/handle", update("/backup", 7, { id: 7, type: "private" })));
+  expect(sendBackup).not.toHaveBeenCalled();
+  await telegram.POST(post("/api/telegram/handle", update("/backup")));
+  await telegram.POST(post("/api/telegram/handle", update("/backup")));
+  expect(sendBackup).toHaveBeenCalledTimes(2);
+  expect(messages().map((m) => m.text)).toEqual([expect.stringContaining("Backup sent"), expect.stringContaining("can't make a backup")]);
 });
 
 describe("journal commands", () => {

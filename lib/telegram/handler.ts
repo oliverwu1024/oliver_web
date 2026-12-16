@@ -18,6 +18,7 @@ import { normalizeSymbol, type Market } from "@/lib/market/types";
 import { fmtMoney, fmtPct, fmtPrice } from "@/lib/portfolio/format";
 import { assetsOf, getNews } from "@/lib/news/load";
 import { fairShare, type NewsItem } from "@/lib/news/rss";
+import { sendBackup } from "@/lib/portfolio/maintenance";
 import { melbourneDate } from "@/lib/portfolio/snapshots";
 import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
 import { isOpenOrder, ORDER_TYPE_LABEL } from "@/lib/schwab/order";
@@ -43,6 +44,7 @@ const COMMANDS = [
   { command: "watch", description: "/watch NVDA follows it, /unwatch stops" },
   { command: "networth", description: "Net worth and recent change" },
   { command: "alerts", description: "What I'm watching" },
+  { command: "backup", description: "A locked copy of your saved data" },
   { command: "new", description: "Start a fresh conversation" },
 ];
 
@@ -255,6 +257,14 @@ async function alertsText(): Promise<string> {
   return on.length ? `I check every hour for:\n${on.map((x) => `- ${x}`).join("\n")}` : "All alerts are off.";
 }
 
+/** Said after the file, or instead of it. */
+const BACKUP_TEXT: Record<Awaited<ReturnType<typeof sendBackup>>, string> = {
+  sent: "Backup sent. Keep the file and your DATA_ENCRYPTION_KEY in different places, because you need both to open it.",
+  "nothing-to-save": "There is nothing saved to back up yet.",
+  "rotate-first": "I can't make a backup yet. Some saved data is still locked with the old key.",
+  "no-new-key": "I can't make a backup yet. DATA_ENCRYPTION_KEY isn't set.",
+};
+
 async function chat(text: string): Promise<string> {
   const saved = await readEncrypted<{ t: number; turns: ChatTurn[] }>(CHAT_DOC).catch(() => null);
   const history = saved && Date.now() - saved.t < CHAT_IDLE_MS ? saved.turns : [];
@@ -305,6 +315,8 @@ async function respond(text: string): Promise<void> {
       return sendToOwner(await networthText());
     case "alerts":
       return sendToOwner(await alertsText(), { link: { text: "Change alerts", path: "/desk?page=alerts" } });
+    case "backup":
+      return sendToOwner(BACKUP_TEXT[await sendBackup()]);
     case "new":
       await writeEncrypted(CHAT_DOC, { t: 0, turns: [] });
       return sendToOwner("Fresh start. What would you like to know?");

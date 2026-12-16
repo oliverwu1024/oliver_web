@@ -1,4 +1,4 @@
-//! The day's net worth, and the weekly backup.
+//! The day's net worth, and the backup, weekly or when the owner asks.
 
 use crate::ai::now_ms;
 use crate::context::iso;
@@ -99,7 +99,7 @@ pub async fn send_backup(app: &App) -> Result<&'static str, Problem> {
     }
     let (now, date) = (now_ms(), melbourne_date(now_ms()));
     let file = json!({ "format": "portfolio-backup", "version": 1, "createdAt": iso(now), "documents": documents });
-    let caption = format!("🔒 Weekly backup, {date}. It only opens with your DATA_ENCRYPTION_KEY.");
+    let caption = format!("🔒 Backup, {date}. It only opens with your DATA_ENCRYPTION_KEY.");
     telegram.send_file(&format!("portfolio-backup-{date}.json"), file.to_string(), &caption).await?;
     Ok("sent")
 }
