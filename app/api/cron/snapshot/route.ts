@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { bearerMatches } from "@/lib/bearer";
+import { askRust, rustDoes } from "@/lib/desk/rust-jobs";
 import { takeSnapshot } from "@/lib/portfolio/snapshots";
 
 // Zerion (sequential) + BTC address scan can take a while.
@@ -16,7 +17,7 @@ export async function GET(req: Request) {
     return new Response("Not Found", { status: 404 });
   }
   try {
-    const result = await takeSnapshot();
+    const result = (rustDoes("snapshot") ? await askRust("snapshot") : null) ?? (await takeSnapshot());
     return Response.json(result, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     console.error("[snapshot]", e instanceof Error ? e.message : e);

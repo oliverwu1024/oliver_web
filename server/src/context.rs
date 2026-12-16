@@ -222,7 +222,7 @@ fn shares(d: &Insights) -> Vec<Share> {
 }
 
 /// Like "Wednesday, 16 December 2026 at 10:55 am".
-fn melbourne_time(now: i64) -> String {
+pub fn melbourne_time(now: i64) -> String {
     let zoned = jiff::Timestamp::from_millisecond(now).ok().and_then(|t| t.in_tz("Australia/Melbourne").ok());
     let Some(z) = zoned else { return String::new() };
     let hour = if z.hour() % 12 == 0 { 12 } else { z.hour() % 12 };

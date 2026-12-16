@@ -27,10 +27,15 @@ interface Scenario {
   prices: Record<string, string>;
 }
 let now: Scenario;
+let stored: Record<string, unknown> = {}; // what else is stored while the Telegram bot answers
+let botNow: unknown = null;
+const said: string[] = [];
+vi.mock("@/lib/hyperliquid/load", () => ({ loadBot: async () => botNow, loadBotSnapshot: async () => null, botWallet: () => null }));
+vi.mock("@/lib/telegram/api", () => ({ sendToOwner: async (t: string) => void said.push(t), ownerTelegramId: () => "42", whileTyping: (f: () => unknown) => f(), setCommands: async () => {}, telegramConfigured: () => true }));
 vi.mock("@/lib/portfolio", () => ({ getPortfolio: async () => now.crypto }));
 vi.mock("@/lib/portfolio/cash", () => ({ getCash: async () => now.cash }));
 vi.mock("@/lib/portfolio/secure-store", () => ({
-  readEncrypted: async (doc: string) => ({ targets: now.targets, snapshots: now.snapshots, watchlist: now.watchlist })[doc] ?? null,
+  readEncrypted: async (doc: string) => ({ targets: now.targets, snapshots: now.snapshots, watchlist: now.watchlist, ...stored })[doc] ?? null,
   writeEncrypted: async () => {},
 }));
 vi.mock("@/lib/schwab/brokerage", () => ({
@@ -53,6 +58,10 @@ const { buildOverview } = await import("@/lib/desk/overview");
 const { comingUp } = await import("@/lib/desk/coming");
 const { getNews } = await import("@/lib/news/load");
 const { fairShare } = await import("@/lib/news/rss");
+const { CHAT_SYSTEM, CHAT_TOOLS, toMessages } = await import("@/lib/ai/chat");
+const { latestPrices } = await import("@/lib/journal/store");
+const { technicals } = await import("@/lib/market/technicals");
+const { handleUpdate, newsLines, ownerText } = await import("@/lib/telegram/handler");
 const { userPrompt } = await import("@/lib/ai/briefs");
 const { splitBriefText, templateBrief } = await import("@/lib/ai/briefs-shared");
 const { sourcesOf, textOf } = await import("@/lib/ai/client");
@@ -155,6 +164,22 @@ const BOTS = [
   { label: "tradebot", accountUsd: 0, performance: { day: dayOf(0, null), week: dayOf(0, null), month: dayOf(0, null), allTime: dayOf(0, null) }, positions: [] },
   null,
 ];
+const say = async (text: string) => {
+  said.length = 0;
+  await handleUpdate({ message: { text, from: { id: 42 }, chat: { id: 42, type: "private" } } });
+  return said.join("\n~~~\n");
+};
+const ALERTS = [null, { majorsDipPct: 12.5, depeg: false, levels: [{ id: "a", market: "stock", symbol: "VOO", direction: "below", price: 500 }, { id: "b", market: "crypto", symbol: "ETH", direction: "above", price: 0.5, firedAt: 3 }] }, { buyZone: false, bigDip: false, loan: false, depeg: false, housekeeping: false, botLoss: false, botLiquidation: false }];
+const fullBot = (i: number, o: object = {}) => ({ label: "tradebot", addressEnd: "abcd", orders: [], fills: [], trades: [], fundingUsd: 0, truncated: false, unused: false, ...BOTS[i], stats: { count: 0, winRatePct: null, profitFactor: null, avgWinUsd: null, avgLossUsd: null, netUsd: 0, feesUsd: 0, byCoin: [] }, ...o });
+const FULL_BOTS = [
+  fullBot(0, { positions: [{ ...botAt("long", "ETH", 3, 552.1), pnlUsd: -8.4, liquidationUsd: 990.1, markUsd: 1380.25 }, { ...botAt("short", "BTC", 2.5, 899.5), pnlUsd: 4 }], stats: { count: 7, winRatePct: 57.142, profitFactor: 1.2345, avgWinUsd: 1, avgLossUsd: 1, netUsd: 3, feesUsd: 1, byCoin: [] } }),
+  fullBot(1, { stats: { count: 1, winRatePct: 100, profitFactor: null, avgWinUsd: 1, avgLossUsd: null, netUsd: 3, feesUsd: 1, byCoin: [] } }), fullBot(1), fullBot(1, { unused: true }),
+];
+const from = (o: object) => ({ message: { text: " hi ", from: { id: 42 }, chat: { id: 42, type: "private" }, ...o } });
+const UPDATES: unknown[] = [from({}), from({ from: { id: 43 } }), from({ chat: { id: -42, type: "group" } }), from({ chat: { id: 42, type: "group" } }), from({ from: { id: 42, is_bot: true } }), from({ text: "  " }), from({ text: 5 }), from({ from: undefined }), { edited_message: from({}).message }, {}, null, "hi"];
+const turn = (role: "user" | "assistant", text: string) => ({ role, text });
+const TALKS = [[turn("assistant", "a"), turn("user", " q "), turn("assistant", ""), turn("assistant", "b".repeat(9000)), turn("user", "c".repeat(2500))], Array.from({ length: 15 }, (_, i) => turn(i % 2 ? "assistant" : "user", `${i}`)), [], [turn("assistant", "only")]];
+
 const MARK = "=== TELEGRAM ===";
 const REPLIES = [
   `Let me look.\n# BTC near support\n## Markets\n- up\n${MARK}\n📈 short`, "## Markets\n- **up** `now` #1\n* _x_", `#  ${"Long 🎈".repeat(40)}  \n\nbody ${"y".repeat(1000)}`, `# T\n${MARK}\n${"🎈".repeat(2000)}`, "#\nodd", `#nothing\n${MARK}`, "",
@@ -197,8 +222,13 @@ async function record() {
     }));
     const context = shapeContext(d, await loadSnapshots(), new Date(NOW + scenarios.length * 7 * HOUR), { buys: scenarios.length ? [] : BUYS, prices: PAID }, BOTS[scenarios.length] as Parameters<typeof shapeContext>[4]);
     const asked = userPrompt("asia", context, [{ headline: "h" }] as unknown as Parameters<typeof userPrompt>[2]).replace(/_json>[^]*<\/port/, "_json>…</port");
+    stored = { journal: scenarios.length ? [] : BUYS, alerts: ALERTS[scenarios.length] };
+    const telegram: Record<string, string> = {};
+    for (const c of ["/radar", "/deploy 1000", "/deploy $2,500.50", "/deploy", "/deploy 99999999", "/networth", "/journal", "/alerts", "/price ETH", "/price stock VOO", "/price crypto LINK"]) telegram[c] = await say(c);
+    const journalPrices = await latestPrices(scenarios.length ? [] : BUYS);
+    stored = {};
     scenarios.push({
-      ...s,
+      ...s, telegram, journalPrices, alerts: ALERTS[scenarios.length],
       brief: { context, asked, plain: templateBrief("asia", context, "why") },
       targets: JSON.stringify(s.targets),
       want: {
@@ -225,6 +255,12 @@ async function record() {
       spent: SPENT.map((u) => [u, costUsd(u)]),
       mixes: MIXES.map((m) => { const split = splitStocks(m.held, m.followed); return { ...m, split: { companies: [...split.companies], etfs: [...split.etfs] }, want: headlinesForAi(m.stories, m.share, split) }; }),
     },
+    telegram: {
+      help: await say("/help"), updates: UPDATES.map((u) => [u, ownerText(u)]), talks: TALKS.map((t) => [t, toMessages(t)]),
+      bots: await FULL_BOTS.reduce(async (all, b) => { const out = await all; botNow = b; return [...out, [b, await say("/bot")]]; }, Promise.resolve([] as unknown[])),
+      news: [newsLines(fairShare(news, 10), false), newsLines(news.slice(0, 3).map((n) => ({ ...n, title: "[x] y", url: "https://x.test/(a)" })), true), newsLines([], true)],
+      technicals: (["1h", "1d", "1w"] as const).flatMap((i) => Object.entries(golden.candles).map(([k, c]) => [k, i, technicals(c, i)])),
+    },
     orders: ORDERS.map((draft) => ({ draft })),
     accounts: ACCOUNTS.map((body) => ({ body, parsed: parsed(body) })),
     news: { feeds: FEEDS, followed: FOLLOWED, merged: news, page: buildNews(news, FOLLOWED.map((f) => ({ market: f.market, key: f.symbol }))), shared: fairShare(news, 12) },
@@ -246,4 +282,11 @@ it("the TypeScript pages still give the recorded answers", async () => {
   expect(first.want.insights.positions.map((p: { key: string }) => p.key)).toContain("COIN-STOCK");
   expect(first.want.insights.unscored.map((u: { key: string }) => u.key)).toEqual(expect.arrayContaining(["SOL", "NOPRICE", "LINK"]));
   expect(answers.news.merged.some((n: { displayOnly?: boolean }) => n.displayOnly)).toBe(true);
+});
+
+it("gives Rust the same chat prompt and tools, and all of the tools only read", () => {
+  const all = { system: CHAT_SYSTEM, tools: CHAT_TOOLS };
+  const prompts = "server/data/chat.json";
+  if (process.env.UPDATE_GOLDEN) writeFileSync(prompts, `${JSON.stringify(all, null, 1)}\n`);
+  expect(JSON.parse(readFileSync(prompts, "utf8"))).toEqual(all);
 });

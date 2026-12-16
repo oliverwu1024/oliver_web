@@ -111,7 +111,8 @@ impl Store {
         body.get_mut("result").map(Value::take).ok_or(StoreError::Unreachable)
     }
 
-    async fn sealed(&self, name: &str) -> Result<Option<String>, StoreError> {
+    /// The document as it is stored, still encrypted.
+    pub async fn sealed(&self, name: &str) -> Result<Option<String>, StoreError> {
         let name = fine(name)?;
         match &self.place {
             Place::Folder(dir) => match tokio::fs::read_to_string(dir.join(format!("{name}.json"))).await {

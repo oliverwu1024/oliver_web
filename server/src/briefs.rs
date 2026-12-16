@@ -164,16 +164,16 @@ pub fn prompt(kind: &Kind, c: &Context, news: &[Value]) -> Result<String, serde_
     Ok(parts.join("\n\n"))
 }
 
-async fn context(app: &App, now: i64) -> Context {
+/// Adds what Claude needs to know besides the holdings.
+pub async fn around(app: &App, d: &insights::Insights, now: i64) -> Context {
     let bot = async {
         match app.wallets().bot() {
             Some(w) => hyperliquid::snapshot(&app.net, w).await.ok(),
             None => None,
         }
     };
-    let (d, days, (buys, prices), bot) =
-        tokio::join!(insights::load(app, HOUR), insights::snapshots(app), crate::pages::journal_prices(app), bot,);
-    context::shape(&d, &days, now, &buys, &prices, bot.as_ref())
+    let (days, (buys, prices), bot) = tokio::join!(insights::snapshots(app), crate::pages::journal_prices(app), bot,);
+    context::shape(d, &days, now, &buys, &prices, bot.as_ref())
 }
 
 async fn write(app: &App, name: &str, kind: &Kind, c: &Context) -> Result<(Parts, Vec<Source>, f64), Unavailable> {
@@ -216,11 +216,20 @@ async fn saved(app: &App) -> Result<Vec<Value>, StoreError> {
     Ok(app.store.read("briefs").await?.unwrap_or_default())
 }
 
-/// Writes one and keeps it. It isn't sent yet.
-async fn generate(app: &App, name: &str, kind: &Kind) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
+/// Writes one and keeps it. It isn't sent yet. Hold `app.writing` while calling this.
+pub async fn generate(
+    app: &App,
+    name: &str,
+    kind: &Kind,
+    scheduled: bool,
+) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
     let now = now_ms();
-    let c = context(app, now).await;
-    let mut brief = json!({ "id": id()?, "createdAt": iso(now), "scheduled": true, "kind": name });
+    let holdings_age = if scheduled { HOUR } else { 0 };
+    let c = around(app, &insights::load(app, holdings_age).await, now).await;
+    let mut brief = json!({ "id": id()?, "createdAt": iso(now), "kind": name });
+    if scheduled {
+        brief["scheduled"] = true.into();
+    }
     let (parts, rest) = match write(app, name, kind, &c).await {
         Ok((parts, sources, cost)) => (parts, json!({ "mode": "ai", "sources": sources, "costUsd": cost })),
         Err(why) => (
@@ -240,7 +249,7 @@ async fn generate(app: &App, name: &str, kind: &Kind) -> Result<Value, Box<dyn s
 }
 
 /// A random id, like the website's.
-fn id() -> Result<String, getrandom::Error> {
+pub fn id() -> Result<String, getrandom::Error> {
     let mut b = [0u8; 16];
     getrandom::fill(&mut b)?;
     b[6] = b[6] & 0x0f | 0x40;
@@ -267,7 +276,7 @@ pub async fn run(app: &App, name: &str, kind: &Kind) -> Result<&'static str, Box
     }
     let brief = match before {
         Some(b) => b,
-        None => generate(app, name, kind).await?,
+        None => generate(app, name, kind, true).await?,
     };
     let text = brief["telegram"].as_str().unwrap_or_default();
     // The one before the US market opens lands around midnight in Melbourne.

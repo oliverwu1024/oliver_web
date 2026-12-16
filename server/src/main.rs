@@ -37,6 +37,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         writing: Default::default(),
         wallets: Default::default(),
         telegram_token: setting("TELEGRAM_BOT_TOKEN"),
+        // Only ever on this computer, because messages carry the bot's token.
+        telegram_host: setting("TELEGRAM_TEST_HOST").filter(|h| h.starts_with("http://127.0.0.1:")),
         told: Default::default(),
         secret,
     };

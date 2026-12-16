@@ -5,13 +5,13 @@ mod common;
 
 use common::same;
 use desk_server::ai::{cost_usd, sources_of, text_of};
-use desk_server::briefs;
-use desk_server::candles::History;
+use desk_server::candles::{History, Market};
 use desk_server::context::shape;
 use desk_server::fx::Display;
 use desk_server::holdings::Portfolio;
 use desk_server::hyperliquid;
 use desk_server::insights::{self, Plan, Snapshot, Watched, parse_targets};
+use desk_server::market::Candle;
 use desk_server::news::{
     Followed, Story, Topic, fair_share, headlines_for_ai, merge, page, parse_google, parse_rss, split_stocks,
 };
@@ -20,6 +20,7 @@ use desk_server::pages::{Bank, ideas_from, radar_page};
 use desk_server::schedule::{Waiting, coming_up};
 use desk_server::schwab::{Brokerage, parse_accounts};
 use desk_server::text;
+use desk_server::{alerts, briefs, chat, commands};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -65,12 +66,32 @@ fn radar_ideas_and_risk() {
             })
             .collect();
         let d = plan.finish(found, g["now"].as_i64().expect("time"));
+        let said = &s["telegram"];
+        assert_eq!(said["/radar"], commands::radar_text(&d));
+        for typed in ["1000", "$2,500.50", "", "99999999"] {
+            assert_eq!(said[format!("/deploy {typed}").trim()], commands::deploy_text(&d, typed), "{i} {typed}");
+        }
+        assert_eq!(said["/alerts"], commands::alerts_text(&alerts::clean(&s["alerts"])));
+        for (command, id, market) in [
+            ("/price ETH", "crypto:ETH", Market::Crypto),
+            ("/price stock VOO", "stock:VOO", Market::Stock),
+            ("/price crypto LINK", "crypto:LINK", Market::Crypto),
+        ] {
+            let symbol = id.split_once(':').expect("a pair").1;
+            let series = s["prices"][id].as_str().map(|n| parse::<Vec<Candle>>(&bars["candles"][n]));
+            let got = series.and_then(|c| commands::price_text(symbol, market, &c));
+            assert_eq!(said[command], got.unwrap_or(format!("I couldn't find a price for {symbol}.")), "{i} {command}");
+        }
         let b = &g["briefs"];
         let buys = if i == 0 { parse(&b["buys"]) } else { Vec::new() };
         let bot: Option<hyperliquid::Snapshot> = parse(&b["bots"][i]);
         let now = g["now"].as_i64().expect("time") + i as i64 * 7 * 3_600_000;
         let context = shape(&d, &snapshots(&s["snapshots"]), now, &buys, &parse(&b["paid"]), bot.as_ref());
         same(&format!("{i} context"), &s["brief"]["context"], &json!(context));
+        assert_eq!(said["/journal"], commands::journal_text(&buys, &parse(&s["journalPrices"])));
+        let then = g["now"].as_i64().expect("time");
+        let worth = shape(&d, &snapshots(&s["snapshots"]), then, &buys, &parse(&s["journalPrices"]), None);
+        assert_eq!(said["/networth"], commands::networth_text(&worth));
         let asia = briefs::kind("asia").expect("a brief");
         let plain = briefs::plain(&asia.label, &context);
         for (field, got) in [("title", plain.title), ("body", plain.body), ("telegram", plain.telegram)] {
@@ -199,5 +220,33 @@ fn what_claude_wrote_and_read() {
         same(&format!("{i} headlines"), &m["want"], &json!(got));
         let hidden: Vec<&str> = stories.iter().filter(|s| s.display_only).map(|s| s.url.as_str()).collect();
         assert!(got.iter().all(|h| !hidden.contains(&h["url"].as_str().expect("link"))));
+    }
+}
+
+#[test]
+fn what_the_telegram_bot_says() {
+    let g = golden();
+    let t = &g["telegram"];
+    assert_eq!(t["help"], commands::help());
+    for u in list(&t["updates"]) {
+        assert_eq!(u[1], json!(commands::owner_text(&u[0], "42")), "{}", u[0]);
+    }
+    for talk in list(&t["talks"]) {
+        same("talk", &talk[1], &json!(chat::messages(&parse::<Vec<chat::Turn>>(&talk[0]))));
+    }
+    for b in list(&t["bots"]) {
+        assert_eq!(b[1], commands::bot_text(&parse(&b[0])));
+    }
+    let merged: Vec<Story> = parse(&g["news"]["merged"]);
+    assert_eq!(t["news"][0], commands::news_text(&fair_share(&merged, 10), false));
+    let odd = |s: &Story| Story { title: "[x] y".into(), url: "https://x.test/(a)".into(), ..s.clone() };
+    let odd: Vec<Story> = merged.iter().take(3).map(odd).collect();
+    assert_eq!(t["news"][1], commands::news_text(&odd.iter().collect::<Vec<_>>(), true));
+    assert_eq!(t["news"][2], commands::news_text(&[], true));
+    let bars: Value = serde_json::from_str(include_str!("../fixtures/golden.json")).expect("valid");
+    for row in list(&t["technicals"]) {
+        let candles: Vec<Candle> = parse(&bars["candles"][row[0].as_str().expect("name")]);
+        let got = chat::technicals(&candles, parse(&row[1]));
+        same(&format!("{} {}", row[0], row[1]), &row[2], &json!(got));
     }
 }

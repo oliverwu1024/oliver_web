@@ -174,7 +174,7 @@ pub enum AssetError {
     Empty,
 }
 
-fn word<T: serde::de::DeserializeOwned>(s: &str) -> Option<T> {
+pub fn word<T: serde::de::DeserializeOwned>(s: &str) -> Option<T> {
     serde_json::from_value(serde_json::Value::String(s.to_owned())).ok()
 }
 

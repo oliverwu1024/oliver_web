@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { bearerMatches } from "@/lib/bearer";
-import { handleUpdate } from "@/lib/telegram/handler";
+import { telegramInRust } from "@/lib/desk/rust-jobs";
+import { handleUpdate, ownerText } from "@/lib/telegram/handler";
 
 export const maxDuration = 300;
 
@@ -15,7 +16,8 @@ export async function POST(req: Request) {
     return new Response("Not Found", { status: 404 });
   }
   try {
-    return Response.json({ status: await handleUpdate(await req.json()) });
+    const update: unknown = await req.json();
+    return Response.json((await telegramInRust(update, ownerText(update))) ?? { status: await handleUpdate(update) });
   } catch (e) {
     console.error("[telegram]", e instanceof Error ? e.message : e);
     return Response.json({ status: "error" }, { status: 500 });

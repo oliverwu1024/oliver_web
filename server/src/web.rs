@@ -7,7 +7,7 @@ use crate::holdings;
 use crate::net::Net;
 use crate::store::Store;
 use crate::telegram::Telegram;
-use crate::{briefs, fx, jobs, pages};
+use crate::{briefs, changes, commands, fx, jobs, pages, records};
 use axum::extract::{Path, Request, State, rejection::QueryRejection};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state, map_response};
@@ -30,6 +30,8 @@ pub struct App {
     /// Filled by `load_settings`.
     pub wallets: RwLock<Arc<holdings::Settings>>,
     pub telegram_token: Option<String>,
+    /// A pretend Telegram, for trying things out.
+    pub telegram_host: Option<String>,
     /// Filled by `load_settings`.
     pub told: RwLock<Told>,
     /// What a caller must present. Signing in with GitHub moves here in a later step.
@@ -50,9 +52,8 @@ impl App {
     pub fn telegram(&self) -> Option<Telegram> {
         let owner = self.told.read().unwrap_or_else(PoisonError::into_inner).telegram_owner.clone();
         let mut telegram = Telegram::new(self.net.http.clone(), self.telegram_token.clone()?, owner?)?;
-        // For trying things out: a pretend Telegram, on this computer and nowhere else.
-        if let Some(host) = setting("TELEGRAM_TEST_HOST").filter(|h| h.starts_with("http://127.0.0.1:")) {
-            telegram.host = host;
+        if let Some(host) = &self.telegram_host {
+            telegram.host = host.clone();
         }
         Some(telegram)
     }
@@ -233,11 +234,73 @@ async fn would_alert(State(app): State<Shared>) -> Response {
     answer(jobs::would_alert(&app, jiff::Timestamp::now().as_millisecond()).await)
 }
 
+/// For the schedule, and for the button on the page.
+async fn snapshot(app: &App) -> Result<(serde_json::Value, serde_json::Value), changes::Problem> {
+    Ok(match records::take_snapshot(app).await? {
+        records::Taken::Saved { partial } => {
+            let message = if partial { "Saved, but some sources were missing" } else { "Saved" };
+            (json!({ "status": "saved", "partial": partial }), json!({ "ok": true, "message": message }))
+        }
+        records::Taken::Skipped(why) => {
+            (json!({ "status": "skipped", "reason": why }), json!({ "ok": false, "message": why }))
+        }
+    })
+}
+
+fn not_ready() -> Response {
+    (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "status": "not-ready" }))).into_response()
+}
+
+/// A change made on a page. The site has already checked that it came from the owner.
+async fn act(State(app): State<Shared>, Path(name): Path<String>, body: Option<Json<serde_json::Value>>) -> Response {
+    let body = body.map(|Json(b)| b).unwrap_or_default();
+    let needs_claude = ["brief", "ask"].contains(&name.as_str());
+    let saves = app.store.writable() || app.store.check_writable().await;
+    if !saves || (needs_claude && app.claude.is_none()) {
+        return not_ready();
+    }
+    let done = match name.as_str() {
+        "snapshot" => snapshot(&app).await.map(|(_, answer)| Some(answer)),
+        _ => changes::act(&app, &name, &body).await,
+    };
+    match done {
+        Ok(Some(answer)) => {
+            println!("[change:{name}] done");
+            Json(answer).into_response()
+        }
+        Ok(None) => not_found(),
+        Err(e) => {
+            eprintln!("[change:{name}] {e}");
+            let why = "That didn't work. Check whether it was saved before trying again.";
+            problem(StatusCode::INTERNAL_SERVER_ERROR, why.into())
+        }
+    }
+}
+
+/// One Telegram message, passed on by the site. The answer goes to Telegram.
+async fn telegram(State(app): State<Shared>, Json(update): Json<serde_json::Value>) -> Response {
+    let saves = app.store.writable() || app.store.check_writable().await;
+    if !saves || app.telegram().is_none() || app.claude.is_none() {
+        eprintln!("[telegram] not ready: it needs TELEGRAM_BOT_TOKEN, ANTHROPIC_API_KEY and a token that can save");
+        return not_ready();
+    }
+    match commands::handle(&app, &update).await {
+        Ok(status) => {
+            println!("[telegram] {status}");
+            Json(json!({ "status": status })).into_response()
+        }
+        Err(e) => {
+            eprintln!("[telegram] {e}");
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "status": "error" }))).into_response()
+        }
+    }
+}
+
 /// Replies with a status only, never with portfolio data.
 async fn job(State(app): State<Shared>, Path(name): Path<String>) -> Response {
     let reply = |code: StatusCode, body: serde_json::Value| (code, Json(body)).into_response();
     let brief = briefs::kind(&name);
-    if brief.is_none() && !["alerts", "bot"].contains(&name.as_str()) {
+    if brief.is_none() && !["alerts", "bot", "snapshot", "backup"].contains(&name.as_str()) {
         return not_found();
     }
     // A job that can't save what it sent would send it again next time, so it doesn't start.
@@ -261,6 +324,8 @@ async fn job(State(app): State<Shared>, Path(name): Path<String>) -> Response {
     let now = jiff::Timestamp::now().as_millisecond();
     let done = match name.as_str() {
         _ if let Some(kind) = brief => briefs::run(&app, &name, kind).await.map(|s| json!({ "status": s })),
+        "snapshot" => snapshot(&app).await.map(|(body, _)| body),
+        "backup" => records::send_backup(&app).await.map(|s| json!({ "status": s })),
         "alerts" => jobs::run_alerts(&app, now).await.map(|n| json!({ "status": "ok", "alerts": n })),
         _ => jobs::run_bot(&app, now).await.map(|n| json!({ "status": if n > 0 { "sent" } else { "idle" } })),
     };
@@ -293,6 +358,8 @@ pub fn router(app: App) -> Router {
         .route("/api/desk/bot", get(bot))
         .route("/api/desk/briefs", get(briefs))
         .route("/api/desk/would-alert", get(would_alert))
+        .route("/api/desk/act/{name}", axum::routing::post(act))
+        .route("/api/telegram/handle", axum::routing::post(telegram))
         .route("/api/jobs/{name}", axum::routing::post(job))
         .fallback(|| async { not_found() })
         .layer(from_fn_with_state(app.clone(), owner_only))
