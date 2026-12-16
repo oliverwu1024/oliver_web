@@ -41,10 +41,9 @@ export default function NetWorth({ o, sentence }: { o: DeskOverview; sentence: s
         {points.length < 2 ? (
           <p className="dk-soft">The line appears after a second day is saved. One is saved every day.</p>
         ) : (
-          <>
-            <Line points={points} base={points[0].v} onPoint={setAt} label={`Net worth went from ${money(points[0].v, o.currency)} to ${money(o.net, o.currency)}`} />
+          <Line points={points} base={points[0].v} currency={o.currency} onPoint={setAt} label={`Net worth went from ${money(points[0].v, o.currency)} to ${money(o.net, o.currency)}`}>
             <div className="dk-ends dk-soft"><span>{recordedDay(points[0].t)}</span><span className={tone(change)}>{signed(change, o.currency)}</span><span>Now</span></div>
-          </>
+          </Line>
         )}
       </section>
     </>

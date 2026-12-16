@@ -31,7 +31,7 @@ function Table({ title, head, rows, empty }: { title: string; head: string[]; ro
   );
 }
 
-function Performance({ b, cash, change }: { b: BotData; cash: (v: number) => string; change: (v: number) => string }) {
+function Performance({ b, d, cash, change }: { b: BotData; d: DeskBot; cash: (v: number) => string; change: (v: number) => string }) {
   const [period, setPeriod] = useState<Period>("month");
   const [show, setShow] = useState<"pnl" | "value">("pnl");
   const [at, setAt] = useState<number | null>(null);
@@ -46,7 +46,7 @@ function Performance({ b, cash, change }: { b: BotData; cash: (v: number) => str
         <Choice label="What to show" value={show} options={[["pnl", "Profit"], ["value", "Balance"]]} onPick={(x) => { setShow(x); setAt(null); }} />
       </div>
       <p>{here ? <><b>{text(here.v)}</b> <span className="dk-soft">{when(here.t)}</span></> : <><b className={tone(p.pnlUsd)}>{change(p.pnlUsd)}</b> <span className="dk-soft">{DURING[period]}</span></>}</p>
-      {points.length < 2 ? <p className="dk-soft">The line starts once there is some history.</p> : <Line points={points} base={show === "pnl" ? 0 : points[0].v} onPoint={setAt} label={show === "pnl" ? "Profit over time" : "Balance over time"} />}
+      {points.length < 2 ? <p className="dk-soft">The line starts once there is some history.</p> : <Line points={points.map((x) => ({ t: x.t, v: x.v * d.perUsd }))} base={show === "pnl" ? 0 : points[0].v * d.perUsd} currency={d.currency} onPoint={setAt} label={show === "pnl" ? "Profit over time" : "Balance over time"} />}
       <dl className="dk-held dk-plain">
         <div><dt>Return</dt><dd className={tone(p.returnPct)}>{p.returnPct == null ? "None yet" : fmtPct(p.returnPct, true)}</dd></div>
         <div><dt>Worst drop</dt><dd>{p.maxDrawdownPct == null ? "None yet" : fmtPct(p.maxDrawdownPct, true)}</dd></div>
@@ -74,7 +74,7 @@ function Account({ b, d }: { b: BotData; d: DeskBot }) {
         <p className="dk-soft dk-small">{b.label} on Hyperliquid, wallet ending {b.addressEnd}. This page can only read it.</p>
       </div>
       {b.unused && <p className="dk-note">Nothing has happened on this account yet. This page fills in by itself once the bot has money on Hyperliquid and starts trading. If it&apos;s already running, check that it trades from this wallet.</p>}
-      <Performance b={b} cash={cash} change={change} />
+      <Performance b={b} d={d} cash={cash} change={change} />
       </div>
       <div className="dk-beside-side">
         <section>
