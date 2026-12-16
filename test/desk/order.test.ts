@@ -18,7 +18,7 @@ describe("the order sentence", () => {
   });
   it("mentions the time and the cap for later", () => {
     const t = Date.UTC(2030, 0, 2, 14, 35);
-    expect(say({ when: "later", maxPrice: "700" }, t)).toMatch(/market price, sent .*1:35.* It's skipped if the price is above \$700\.00\.$/);
+    expect(say({ when: "later", maxPrice: "700" }, t)).toMatch(/market price, sent .*9:35.*New York time\..* It's skipped if the price is above \$700\.00\.$/);
     expect(say({ when: "later" })).toContain("at a time you choose");
   });
   it("asks for what is missing instead of guessing", () => {

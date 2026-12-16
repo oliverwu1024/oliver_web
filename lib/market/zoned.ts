@@ -1,5 +1,8 @@
 /** Wall-clock time in a timezone ↔ a moment. Pure. */
 
+/** Orders are timed on the market's own clock, so the opening hours are the same wherever the owner is. */
+export const ORDER_TZ = "America/New_York";
+
 export function localStamp(t: number, tz: string): string {
   const p = Object.fromEntries(
     new Intl.DateTimeFormat("en-CA", {

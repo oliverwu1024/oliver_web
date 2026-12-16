@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
-import { zonedToUtc } from "@/lib/market/zoned";
+import { ORDER_TZ, zonedToUtc } from "@/lib/market/zoned";
 import { positionRows } from "@/lib/schwab/positions";
 import { parseQuotes } from "@/lib/schwab/quotes";
 import { parseAccounts } from "@/lib/schwab/parse";
@@ -69,7 +69,7 @@ const ACCOUNTS = [{ securitiesAccount: { currentBalances: { liquidationValue: 10
   held("VOO", 0.2, 600, 128.2, -1.5, "ETF"), held("BRK/B", 0.1, 400, 50, 0.4), held("P123", 5, null, 20, null, "FIXED_INCOME", "A BOND"), held("ZZZ", 2, 10, 30, 30), held("FUND", 1, 5, 6, 0, "EQUITY", "SOME ETF TRUST"),
 ] } }];
 const QUOTES = { VOO: { quote: { lastPrice: 641, netChange: -7.5, tradeTime: 1797390000000, askPrice: 641.02 }, regular: { regularMarketLastPrice: 640, regularMarketTradeTime: 1797380000000 } }, "BRK/B": { quote: { lastPrice: 500, netChange: 4, tradeTime: 1, askPrice: 0 } }, NONE: { quote: { askPrice: -1 } } };
-const STAMPS = ["2026-12-17T01:35", "2026-10-04T02:30", "2026-10-04T03:00", "2026-04-05T02:30", "soon", "2026-13-01T00:00", "2026-12-17", ""];
+const STAMPS = ["2026-12-17T01:35", "2026-03-08T02:30", "2026-03-08T03:00", "2026-11-01T01:30", "soon", "2026-13-01T00:00", "2026-12-17", ""];
 
 const recorded = JSON.parse(JSON.stringify({
   now: T,
@@ -86,7 +86,7 @@ const recorded = JSON.parse(JSON.stringify({
   orders: ORDERS, spent: [T, T - 864e5, T + 864e5].map((t) => [t, spentToday(ORDERS, t)]), reserved: reservedUsd(ORDERS),
   quotes: QUOTES, prices: ["VOO", "BRK.B", "NONE", "GONE"].map((s) => [s, tried(() => askPrice(QUOTES, s))]),
   accounts: ACCOUNTS, rows: positionRows(parseAccounts(ACCOUNTS), parseQuotes(QUOTES)),
-  stamps: STAMPS.map((s) => [s, zonedToUtc(s, "Australia/Melbourne")]),
+  stamps: STAMPS.map((s) => [s, zonedToUtc(s, ORDER_TZ)]),
 }));
 
 it("the recording for Rust is up to date", () => {

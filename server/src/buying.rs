@@ -495,7 +495,7 @@ async fn try_confirm(app: &App, id: &str, now: i64) -> Result<Value, Problem> {
             return stop(format!("You can have up to {MOST_SCHEDULED} scheduled orders."));
         }
         let when = local_stamp(at).replace('T', " at ");
-        let said = format!("Scheduled for {when} Melbourne time. You'll get a Telegram message either way.");
+        let said = format!("Scheduled for {when} New York time. You'll get a Telegram message either way.");
         return Ok(answer(true, true, said));
     }
     let c = match check(app, &t.draft, false, now).await? {

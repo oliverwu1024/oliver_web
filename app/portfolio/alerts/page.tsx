@@ -25,7 +25,7 @@ export default async function AlertsPage() {
         <h2 className={heading}>Telegram</h2>
         <p className="mt-2 mb-4 text-sm text-muted">
           {connected
-            ? "Your bot is set up. Alerts are checked every hour (the trading bot every 5 minutes), and quiet ones arrive without a sound between 10pm and 7am Melbourne time."
+            ? "Your bot is set up. Alerts are checked every hour (the trading bot every 5 minutes)."
             : "Add TELEGRAM_BOT_TOKEN and ALLOWED_TELEGRAM_USER_ID to connect your bot."}
         </p>
         <TestButton enabled={connected} />

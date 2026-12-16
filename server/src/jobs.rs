@@ -6,7 +6,7 @@ use crate::candles::{Interval, Market};
 use crate::daily::daily;
 use crate::hyperliquid;
 use crate::insights::{self, Insights};
-use crate::schedule::{melbourne_date, melbourne_hour};
+use crate::schedule::melbourne_date;
 use crate::telegram::Link;
 use crate::web::App;
 use serde_json::{Value, json};
@@ -87,11 +87,9 @@ pub async fn run_alerts(app: &App, now: i64) -> Result<usize, Problem> {
     let before = app.store.read::<State>("alert-state").await?.unwrap_or_default();
     let (Outcome { alerts, state, fired }, demo) = check(app, &settings, &before, now).await;
     if !alerts.is_empty() {
-        let hour = melbourne_hour(now);
-        let silent = !(7..22).contains(&hour) && !alerts.iter().any(|a| a.urgent);
         let text = alerts.iter().map(|a| a.text.as_str()).collect::<Vec<_>>().join("\n\n");
         let text = if demo { format!("(Demo holdings)\n\n{text}") } else { text };
-        telegram.send(&text, silent, Some(Link { text: "Open radar", path: "/desk?page=radar" })).await?;
+        telegram.send(&text, false, Some(Link { text: "Open radar", path: "/desk?page=radar" })).await?;
     }
     // Only after the message is out: if sending failed, the next check tries again.
     app.store.write("alert-state", &state).await?;

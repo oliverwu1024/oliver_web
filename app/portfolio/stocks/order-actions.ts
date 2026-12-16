@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { loadInsights } from "@/lib/analysis/load";
 import { radar, type BuyLevel, type RadarFlag, type RadarLabel } from "@/lib/analysis/radar";
 import { getDailyCandles } from "@/lib/market/daily";
-import { localStamp, zonedToUtc } from "@/lib/market/zoned";
+import { localStamp, zonedToUtc, ORDER_TZ } from "@/lib/market/zoned";
 import { isOwner } from "@/lib/portfolio/access";
 import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
 import { getBrokerage } from "@/lib/schwab/brokerage";
@@ -27,7 +27,6 @@ import { submitOrder } from "@/lib/schwab/submit";
 const TICKET_DOC = "order-ticket";
 const TICKET_MS = 90_000;
 const MAX_PRICE_RISE = 1.005;
-const TZ = "Australia/Melbourne";
 
 interface Ticket {
   id: string;
@@ -55,7 +54,7 @@ export async function reviewBuy(_: ReviewState, fd: FormData): Promise<ReviewSta
   try {
     let runAt: number | null = null;
     if (fd.get("when") === "later") {
-      runAt = zonedToUtc(String(fd.get("runAt") ?? "").slice(0, 16), TZ);
+      runAt = zonedToUtc(String(fd.get("runAt") ?? "").slice(0, 16), ORDER_TZ);
       if (runAt == null) return stop("Pick a date and time.");
     }
     const draft = parseDraft(Object.fromEntries(FIELDS.map((k) => [k, String(fd.get(k) ?? "").slice(0, 1000)])), runAt);
@@ -94,7 +93,7 @@ export async function confirmBuy(ticketId: string): Promise<ConfirmState> {
         return stop(`You can have up to ${MAX_SCHEDULED} scheduled orders.`);
       }
       revalidatePath("/portfolio", "layout");
-      return { done: true, ok: true, message: `Scheduled for ${localStamp(t.draft.runAt, TZ).replace("T", " at ")} Melbourne time. You'll get a Telegram message either way.` };
+      return { done: true, ok: true, message: `Scheduled for ${localStamp(t.draft.runAt, ORDER_TZ).replace("T", " at ")} New York time. You'll get a Telegram message either way.` };
     }
 
     const c = await checkDraft(t.draft);

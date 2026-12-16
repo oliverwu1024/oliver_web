@@ -18,9 +18,9 @@ use std::time::Duration;
 
 /// Tuesday 11:00 in New York, Wednesday 03:00 in Melbourne.
 const T: i64 = 1_797_350_400_000;
-/// Wednesday 9:35 in New York, and how that is typed in Melbourne.
+/// Wednesday 9:35 in New York, and how that is typed.
 const DUE: i64 = 1_797_431_700_000;
-const LATER: &str = "2026-12-17T01:35";
+const LATER: &str = "2026-12-16T09:35";
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
 
@@ -474,12 +474,12 @@ async fn scheduled_orders_are_skipped_for_the_right_reasons_only() {
 async fn times_that_cannot_be_used() {
     let s = setup("times").await;
     for (what, run_at) in [
-        ("the past", "2026-12-16T02:00"),
-        ("before the open", "2026-12-17T01:00"),
-        ("after the close", "2026-12-17T08:30"),
-        ("a holiday", "2026-12-18T02:00"),
-        ("a weekend", "2026-12-20T02:00"),
-        ("too far ahead", "2026-12-29T02:00"),
+        ("the past", "2026-12-15T10:00"),
+        ("before the open", "2026-12-16T09:00"),
+        ("after the close", "2026-12-16T16:30"),
+        ("a holiday", "2026-12-17T10:00"),
+        ("a weekend", "2026-12-19T10:00"),
+        ("too far ahead", "2026-12-28T10:00"),
         ("nonsense", "soon"),
     ] {
         let r = s.review(json!({ "when": "later", "runAt": run_at })).await;
@@ -568,7 +568,7 @@ async fn the_page_and_the_telegram_list_show_orders() {
     let text = stocks::orders_text(&list, &s.orders().await);
     assert_eq!(
         text,
-        "**Scheduled**\n- $50.00 of VOO, market order, Thu 17 Dec, 1:35 am\n\n**Recent**\n- ✅ 1 VOO at $49.90, Wed 16 Dec, 3:00 am"
+        "**Scheduled**\n- $50.00 of VOO, market order, Wed 16 Dec, 9:35 am New York time\n\n**Recent**\n- ✅ 1 VOO at $49.90, Wed 16 Dec, 3:00 am"
     );
     assert_eq!(at("2026-12-15T16:00:00Z"), T);
 }

@@ -48,7 +48,7 @@ export default function OrderLists({ orders, scheduled }: { orders: OrderRecord[
                     {d.limitUsd != null && ` at ${fmtPrice(d.limitUsd)}`}
                     {d.maxPriceUsd != null && `, only up to ${fmtPrice(d.maxPriceUsd)}`}
                   </span>
-                  <span className="block text-xs text-muted">{when(d.runAt)} Melbourne time</span>
+                  <span className="block text-xs text-muted">{new Date(d.runAt).toLocaleString("en-AU", { timeZone: "America/New_York", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} New York time</span>
                 </span>
                 <CancelButton label={`Cancel scheduled ${d.symbol} order`} run={() => cancelScheduled(id)} />
               </li>

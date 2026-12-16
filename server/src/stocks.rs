@@ -18,20 +18,22 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 
 const MELBOURNE: &str = "Australia/Melbourne";
+/// Orders are timed on the market's own clock, so the opening hours are the same wherever the owner is.
+const NEW_YORK: &str = "America/New_York";
 const MINUTE: i64 = 60_000;
 
-/// The clock in Melbourne, as a date-time field wants it: 2026-12-17T01:35.
+/// The clock in New York, as a date-time field wants it: 2026-12-16T09:35.
 pub fn local_stamp(t: i64) -> String {
-    let zoned = jiff::Timestamp::from_millisecond(t).ok().and_then(|t| t.in_tz(MELBOURNE).ok());
+    let zoned = jiff::Timestamp::from_millisecond(t).ok().and_then(|t| t.in_tz(NEW_YORK).ok());
     zoned.map(|z| z.strftime("%Y-%m-%dT%H:%M").to_string()).unwrap_or_default()
 }
 
 /// The other way. None if it is malformed, or a time that a clock change skips.
 pub fn zoned(stamp: &str) -> Option<i64> {
     let at: DateTime = (stamp.len() == 16 && stamp.as_bytes()[10] == b'T').then(|| stamp.parse().ok())??;
-    // When clocks go back, 2:30 happens twice. Like the website, take the second.
-    let zone = jiff::tz::TimeZone::get(MELBOURNE).ok()?;
-    let t = zone.to_ambiguous_zoned_datetime(at).later().ok()?.timestamp().as_millisecond();
+    // When clocks go back, 1:30 happens twice. Like the website, take the first.
+    let zone = jiff::tz::TimeZone::get(NEW_YORK).ok()?;
+    let t = zone.to_ambiguous_zoned_datetime(at).earlier().ok()?.timestamp().as_millisecond();
     (local_stamp(t) == stamp).then_some(t)
 }
 
@@ -188,9 +190,9 @@ pub async fn lookup(app: &App, typed: &str) -> Value {
     })
 }
 
-/// Like "Wed 16 Dec, 1:35 am", in Melbourne.
-fn when(t: i64) -> String {
-    let zoned = jiff::Timestamp::from_millisecond(t).ok().and_then(|t| t.in_tz(MELBOURNE).ok());
+/// Like "Wed 16 Dec, 1:35 am".
+fn when(t: i64, zone: &str) -> String {
+    let zoned = jiff::Timestamp::from_millisecond(t).ok().and_then(|t| t.in_tz(zone).ok());
     let half = |h: i8| if h < 12 { "am" } else { "pm" };
     zoned.map(|z| format!("{} {}", z.strftime("%a %-d %b, %-I:%M"), half(z.hour()))).unwrap_or_default()
 }
@@ -200,15 +202,15 @@ pub fn orders_text(scheduled: &[Scheduled], orders: &[Record]) -> String {
     let list =
         |title: &str, lines: Vec<String>| (!lines.is_empty()).then(|| format!("**{title}**\n{}", lines.join("\n")));
     let later = scheduled.iter().map(|Scheduled { draft: d, .. }| {
-        let at = d.run_at.map(when).unwrap_or_default();
-        format!("- {}, {} order, {at}", order::describe(d), d.r#type.label().to_lowercase())
+        let at = d.run_at.map(|t| when(t, NEW_YORK)).unwrap_or_default();
+        format!("- {}, {} order, {at} New York time", order::describe(d), d.r#type.label().to_lowercase())
     });
     let waiting = orders.iter().filter(|o| o.is_open()).map(|o| {
         let unsure = if o.status == Status::Unknown { " ⚠️ unconfirmed, check Schwab" } else { "" };
         format!("- {} {} at {}{unsure}", crate::text::count(o.shares), o.symbol, price(o.price()))
     });
     let done = orders.iter().filter(|o| !o.is_open()).take(5).map(|o| {
-        let at = when(o.placed_at);
+        let at = when(o.placed_at, MELBOURNE);
         if o.filled_shares > 0.0 {
             format!("- ✅ {} {} at {}, {at}", crate::text::count(o.filled_shares), o.symbol, price(o.price()))
         } else {
