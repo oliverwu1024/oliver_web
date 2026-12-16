@@ -141,6 +141,7 @@ const FEEDS: [string, string][] = [
   ["theblock.co", item(`${"Very long 🎈 ".repeat(30)}`, "https://a.test/long", 3, `<description>${"ETH and more. ".repeat(40)}</description>`) + item("&lt;script&gt;alert(1)&lt;/script&gt; hi", "http://a.test/s", 4) + item("Etherscan servers breached", "https://a.test/e", 5)],
   ["id=10000664", item("Nvidia drops", "https://b.test/n", 5) + item("Stocks rise while bitcoin sleeps", "https://b.test/r", 6)],
   ["dowjones", item("NVIDIA Drops!", "https://c.test/n", 4) + Array.from({ length: 70 }, (_, i) => item(`Market story ${i}`, `https://c.test/${i}`, 7 + i / 10)).join("")],
+  ["federalreserve", item("New rules for stablecoins", "https://f.test/1", 6) + item("Circle opens a bank", "https://f.test/2", 7) + item("Tethered balloons", "https://f.test/3", 8)],
   ["s=NVDA", item("Nvidia: drops", "https://d.test/n", 3) + Array.from({ length: 55 }, (_, i) => item(`Chip story ${i}`, `https://d.test/${i}`, 20 + i / 10)).join("")],
   ["s=BRK-B", item("Berkshire buys", "https://d.test/b", 8)],
   ["s=BTC-USD", item("SOL, ETH fall", "https://d.test/f", 9)],
@@ -151,7 +152,7 @@ const FEEDS: [string, string][] = [
     item("No publisher here", "https://news.google.com/4", 2),
   ].join("")],
 ];
-const FOLLOWED = [{ market: "crypto", symbol: "BTC", name: "Bitcoin" }, { market: "stock", symbol: "NVDA", name: "NVDA" }, { market: "crypto", symbol: "OP", name: "Optimism" }, { market: "stock", symbol: "BRK.B", name: "x" }, { market: "crypto", symbol: "SOL", name: "Solana" }, { market: "crypto", symbol: "ETH", name: "x" }, { market: "crypto", symbol: "HYPE", name: "Hyperliquid" }, { market: "crypto", symbol: "ODD", name: "a+b)" }] as const;
+const FOLLOWED = [{ market: "crypto", symbol: "BTC", name: "Bitcoin" }, { market: "stock", symbol: "NVDA", name: "NVDA" }, { market: "crypto", symbol: "OP", name: "Optimism" }, { market: "stock", symbol: "BRK.B", name: "x" }, { market: "crypto", symbol: "SOL", name: "Solana" }, { market: "crypto", symbol: "ETH", name: "x" }, { market: "crypto", symbol: "HYPE", name: "Hyperliquid" }, { market: "crypto", symbol: "ODD", name: "a+b)" }, { market: "crypto", symbol: "USDC", name: "USDC" }, { market: "crypto", symbol: "USDT", name: "USDT" }] as const;
 
 // --- Briefs ---
 const bought = (market: "crypto" | "stock", symbol: string, date: string, qty: number, price: number, usdRate: number, thesis: string) => ({ id: date, date, market, symbol, qty, price, fees: 1.5, currency: "AUD", usdRate, thesis, createdAt: 1 });
@@ -218,6 +219,7 @@ async function record() {
     const d = await loadInsights();
     const overview = (currency: string, perUsd: number) => loadSnapshots().then((snapshots) => buildOverview({
       ...s, snapshots, currency, perUsd, today: "2026-12-15", yesterday: "2026-12-14",
+      order: { companies: ["KO"], etfs: ["VOO"] },
       coming: comingUp({ now: NOW, orders: ORDERS.map((o) => ({ t: o.runAt, text: `Buy ${describeDraft(o)}` })), signInExpires: s.brokerage.signInExpires }),
     }));
     const context = shapeContext(d, await loadSnapshots(), new Date(NOW + scenarios.length * 7 * HOUR), { buys: scenarios.length ? [] : BUYS, prices: PAID }, BOTS[scenarios.length] as Parameters<typeof shapeContext>[4]);
@@ -263,7 +265,7 @@ async function record() {
     },
     orders: ORDERS.map((draft) => ({ draft })),
     accounts: ACCOUNTS.map((body) => ({ body, parsed: parsed(body) })),
-    news: { feeds: FEEDS, followed: FOLLOWED, merged: news, page: buildNews(news, FOLLOWED.map((f) => ({ market: f.market, key: f.symbol }))), shared: fairShare(news, 12) },
+    news: { feeds: FEEDS, followed: FOLLOWED, merged: news, page: buildNews(news, FOLLOWED), shared: fairShare(news, 12) },
     money: MONEY.map((v) => [v, fmtMoney(v)]),
     prices: PRICES.map((v) => [v, fmtPrice(v)]),
     fixed: [0.05, 0.25, 0.35, 1.25, 12.45, 7, 33.333].map((v) => [v, v.toFixed(1)]),

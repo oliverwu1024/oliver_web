@@ -356,16 +356,18 @@ pub async fn bot(app: &App, currency: &str) -> Result<BotPage, hyperliquid::BotE
 pub async fn overview(app: &App, currency: &str) -> Overview {
     const DAY_MS: i64 = 86_400_000;
     let waiting = async { app.store.read::<Vec<Waiting>>("scheduled-orders").await.ok().flatten().unwrap_or_default() };
-    let (crypto, bank, shown, snapshots, brokerage, waiting) = tokio::join!(
+    let (crypto, bank, shown, snapshots, brokerage, waiting, order) = tokio::join!(
         insights::read_wallets(app, Range::Day, false),
         bank(app),
         display(&app.net, currency),
         insights::snapshots(app),
         schwab::brokerage(app),
         waiting,
+        app.store.read::<Value>("stock-order"),
     );
     let now = now_ms();
     overview::build(overview::Inputs {
+        order: crate::stocks::listed(order),
         coming: coming_up(now, &waiting, brokerage.sign_in_expires),
         today: melbourne_date(now),
         yesterday: melbourne_date(now - DAY_MS),
@@ -493,7 +495,7 @@ pub async fn ideas(app: &App) -> Vec<Idea> {
 }
 
 async fn followed(app: &App) -> Vec<Followed> {
-    insights::followed(&insights::load(app, RECENT_MS).await.rows)
+    insights::followed(&insights::load(app, RECENT_MS).await)
 }
 
 const THREE_DAYS: i64 = 72;

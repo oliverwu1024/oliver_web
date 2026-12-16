@@ -1,5 +1,6 @@
 import "server-only";
 import { cachedFor } from "@/lib/market/cache";
+import { coinOf, isStablecoin } from "@/lib/market/symbols";
 import type { RadarRow } from "@/lib/analysis/load";
 import type { StockSplit } from "./weights";
 import { fairShare, mergeNews, parseGoogleNews, parseRss, weightedShare, type NewsAsset, type NewsItem } from "./rss";
@@ -20,6 +21,7 @@ const FEEDS: [source: string, url: string, topic: NewsItem["topic"]][] = [
 const YAHOO_COINS = new Set(["BTC", "ETH", "SOL"]);
 /** Followed coins that the sites above rarely cover, and how to search for them. */
 const SEARCHED: Record<string, string> = { AVAX: "Avalanche AVAX crypto", HYPE: "Hyperliquid HYPE" };
+const searchFor = (a: NewsAsset) => (a.market !== "crypto" ? undefined : (SEARCHED[a.symbol] ?? (isStablecoin(a.symbol) ? `${a.symbol} stablecoin` : undefined)));
 const MAX_TICKER_FEEDS = 60; // far above any real account; a guard, not a limit
 const AT_ONCE = 8;
 
@@ -56,14 +58,14 @@ async function inBatches<T>(jobs: (() => Promise<T>)[]): Promise<T[]> {
 
 export async function getNews(assets: NewsAsset[], maxAgeHours = 72, now = Date.now()): Promise<NewsItem[]> {
   const tickers = assets.filter((a) => a.market === "stock" || YAHOO_COINS.has(a.symbol)).slice(0, MAX_TICKER_FEEDS);
-  const searched = assets.filter((a) => a.market === "crypto" && SEARCHED[a.symbol]);
+  const searched = assets.filter(searchFor);
   const feeds = await inBatches([
     ...FEEDS.map(([s, u, t]) => () => feed(s, u, t)),
     ...tickers.map((a) => () => feed("Yahoo Finance", tickerUrl(a), a.market === "stock" ? "markets" : "crypto", a.symbol)),
     ...searched.map((a) => () =>
       feed(
         "Google News",
-        `https://news.google.com/rss/search?q=${encodeURIComponent(`${SEARCHED[a.symbol]} when:3d`)}&hl=en-US&gl=US&ceid=US:en`,
+        `https://news.google.com/rss/search?q=${encodeURIComponent(`${searchFor(a)} when:3d`)}&hl=en-US&gl=US&ceid=US:en`,
         "crypto", a.symbol, (xml) => parseGoogleNews(xml, a.symbol),
       ),
     ),
@@ -71,8 +73,11 @@ export async function getNews(assets: NewsAsset[], maxAgeHours = 72, now = Date.
   return mergeNews(feeds, assets, now, maxAgeHours);
 }
 
-export const assetsOf = (radar: Pick<RadarRow, "market" | "key" | "name">[]): NewsAsset[] =>
-  radar.map((r) => ({ market: r.market, symbol: r.key, name: r.name }));
+/** Everything scored, and the stablecoins held, as things there can be news about. */
+export const assetsOf = (d: { radar: Pick<RadarRow, "market" | "key" | "name">[]; stables: { symbol: string }[] }): NewsAsset[] => [
+  ...d.radar.map((r) => ({ market: r.market, symbol: r.key, name: r.name })),
+  ...[...new Set(d.stables.map((s) => coinOf(s.symbol)))].map((symbol) => ({ market: "crypto" as const, symbol, name: symbol })),
+];
 
 /**
  * A compact mix for Claude: stories about the investor's assets, sharing room

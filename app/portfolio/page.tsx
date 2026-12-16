@@ -50,7 +50,7 @@ function SectionCard({
 async function YourNews() {
   const now = new Date().getTime();
   const { radar } = await loadInsights();
-  const news = await getNews(assetsOf(radar));
+  const news = await getNews(assetsOf({ radar, stables: [] }));
   return <NewsCard title="News on your assets" href="/portfolio/news" now={now} items={fairShare(news, 6)} />;
 }
 

@@ -29,6 +29,7 @@ struct Names {
     stock: Vec<Group>,
     stablecoins: HashSet<String>,
     aliases: HashMap<String, String>,
+    stable_aliases: HashMap<String, String>,
     in_news: HashMap<String, Vec<String>>,
 }
 
@@ -56,6 +57,12 @@ pub fn is_stablecoin(symbol: &str) -> bool {
 pub fn chart_symbol(symbol: &str) -> Option<String> {
     let s = symbol.to_uppercase();
     if NAMES.stablecoins.contains(&s) { None } else { Some(NAMES.aliases.get(&s).cloned().unwrap_or(s)) }
+}
+
+/// The coin a held token belongs to, stablecoins included. It names the coin's page and its news.
+pub fn coin_of(symbol: &str) -> String {
+    let s = symbol.to_uppercase();
+    NAMES.stable_aliases.get(&s).cloned().or_else(|| chart_symbol(&s)).unwrap_or(s)
 }
 
 /// What headlines call a coin instead of its ticker.

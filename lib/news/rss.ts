@@ -1,5 +1,7 @@
 /** RSS parsing and matching headlines to assets. Pure; feed text is untrusted and only ever becomes plain strings. */
 
+import { STABLECOINS } from "@/lib/market/symbols";
+
 export interface NewsItem {
   title: string;
   url: string;
@@ -54,11 +56,19 @@ export function parseRss(xml: string, source: string, topic: NewsItem["topic"]):
 }
 
 /** Names headlines use instead of the ticker. */
-export const COIN_NAMES: Record<string, string[]> = {
+const COINS: Record<string, string[]> = {
   BTC: ["Bitcoin"], ETH: ["Ethereum", "Ether"], SOL: ["Solana"], XRP: ["Ripple"], DOGE: ["Dogecoin"], ADA: ["Cardano"],
   ARB: ["Arbitrum"], OP: ["Optimism"], LINK: ["Chainlink"], AVAX: ["Avalanche"], AERO: ["Aerodrome"], JUP: ["Jupiter"],
   UNI: ["Uniswap"], AAVE: ["Aave"], POL: ["Polygon"], BNB: ["Binance Coin"], HYPE: ["Hyperliquid"], SUI: ["Sui"],
 };
+/** Who is behind a stablecoin is as much its news as the coin itself. */
+const ISSUERS: Record<string, string[]> = {
+  USDC: ["USD Coin", "Circle"], USDT: ["Tether"], DAI: ["MakerDAO"], USDS: ["MakerDAO", "Sky Protocol"], SUSDS: ["Sky Protocol"], USDE: ["Ethena"], SUSDE: ["Ethena"],
+  PYUSD: ["PayPal USD"], FDUSD: ["First Digital"], RLUSD: ["Ripple USD"], FRAX: ["Frax Finance"], EURC: ["Circle"],
+};
+/** Rules and worries about stablecoins in general concern every one of them. */
+const ABOUT_ALL = ["stablecoin", "stablecoins", "Stablecoin", "Stablecoins"];
+export const COIN_NAMES: Record<string, string[]> = { ...COINS, ...Object.fromEntries([...STABLECOINS].map((s) => [s, [...(ISSUERS[s] ?? []), ...ABOUT_ALL]])) };
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

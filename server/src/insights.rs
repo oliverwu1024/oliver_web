@@ -10,7 +10,7 @@ use crate::candles::{History, Market};
 use crate::daily::daily_all;
 use crate::holdings::{BOT, Copy, Kind, Portfolio, Range, Saved, portfolio};
 use crate::market::Candle;
-use crate::names::{chart_symbol, is_stablecoin};
+use crate::names::{chart_symbol, coin_of, is_stablecoin};
 use crate::news::Followed;
 use crate::radar::{Radar, radar};
 use crate::risk;
@@ -404,9 +404,17 @@ async fn merge(app: &App, name: &str, new: HashMap<String, Copy>) {
     }
 }
 
-/// Everything scored, as things there can be news about.
-pub fn followed(rows: &[Row]) -> Vec<Followed> {
-    rows.iter().map(|r| Followed { market: r.market, symbol: r.symbol.clone(), name: r.name.clone() }).collect()
+/// Everything scored, and the stablecoins held, as things there can be news about.
+pub fn followed(d: &Insights) -> Vec<Followed> {
+    let mut stables: Vec<String> = Vec::new();
+    for (symbol, _) in &d.stables {
+        let coin = coin_of(symbol);
+        if !stables.contains(&coin) {
+            stables.push(coin);
+        }
+    }
+    let scored = d.rows.iter().map(|r| Followed { market: r.market, symbol: r.symbol.clone(), name: r.name.clone() });
+    scored.chain(stables.into_iter().map(|s| Followed { market: Market::Crypto, name: s.clone(), symbol: s })).collect()
 }
 
 /// Earlier copies of the wallets, for when a source refuses to answer.

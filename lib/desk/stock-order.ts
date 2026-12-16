@@ -21,12 +21,16 @@ interface Row {
   etf: boolean;
 }
 
-/** The place of a row in a list, by ticker or by a longer word from its name, like "ACME". -1 when it isn't there. */
+/**
+ * The place of a row in a list: by ticker, by a long word from its name, or by a
+ * name its ticker starts, like ACM for "ACMEWORKS". -1 when it isn't there.
+ */
 function place(list: string[], r: { symbol: string; name: string }): number {
   const exact = list.indexOf(r.symbol.toUpperCase());
   if (exact >= 0) return exact;
   const words = r.name.toUpperCase().split(/[^A-Z0-9]+/);
-  return list.findIndex((s) => s.length > 5 && words.includes(s));
+  const ticker = r.symbol.toUpperCase();
+  return list.findIndex((s) => s.length > 6 && (words.includes(s) || (ticker.length >= 3 && s.startsWith(ticker))));
 }
 
 /** Companies and ETFs, each in the owner's order, and then the rest by value. */

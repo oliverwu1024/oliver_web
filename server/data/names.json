@@ -238,6 +238,10 @@
   "WAVAX": "AVAX",
   "WBNB": "BNB"
  },
+ "stableAliases": {
+  "USDC.E": "USDC",
+  "USDT0": "USDT"
+ },
  "inNews": {
   "BTC": [
    "Bitcoin"
@@ -293,6 +297,140 @@
   ],
   "SUI": [
    "Sui"
+  ],
+  "USDC": [
+   "USD Coin",
+   "Circle",
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "USDT": [
+   "Tether",
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "DAI": [
+   "MakerDAO",
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "USDE": [
+   "Ethena",
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "SUSDE": [
+   "Ethena",
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "PYUSD": [
+   "PayPal USD",
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "FDUSD": [
+   "First Digital",
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "USDS": [
+   "MakerDAO",
+   "Sky Protocol",
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "SUSDS": [
+   "Sky Protocol",
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "GHO": [
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "FRAX": [
+   "Frax Finance",
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "LUSD": [
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "TUSD": [
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "USDB": [
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "USD0": [
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "USDC.E": [
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "USDT0": [
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "CRVUSD": [
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "RLUSD": [
+   "Ripple USD",
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
+  ],
+  "EURC": [
+   "Circle",
+   "stablecoin",
+   "stablecoins",
+   "Stablecoin",
+   "Stablecoins"
   ]
  }
 }

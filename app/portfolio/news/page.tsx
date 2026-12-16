@@ -24,7 +24,7 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
 
   const now = new Date().getTime();
   const { radar } = await loadInsights();
-  const news = await getNews(assetsOf(radar));
+  const news = await getNews(assetsOf({ radar, stables: [] }));
   const mine = news.filter((n) => n.assets.length > 0);
   const count = (a: string) => mine.filter((n) => n.assets.includes(a)).length;
   const assets = [...new Map(radar.map((r) => [r.key, r])).values()]

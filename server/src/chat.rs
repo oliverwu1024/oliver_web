@@ -153,7 +153,7 @@ async fn run(app: &App, d: &mut Option<Insights>, age: i64, name: &str, input: &
             Ok(json!({ "amountUsd": amount, "plan": split_money(d, amount, lean) }))
         }
         "get_headlines" => {
-            let assets = insights::followed(&loaded?.rows);
+            let assets = insights::followed(loaded?);
             // Half stocks and half coins here, with everything in equal turns.
             let names = assets.iter().filter(|a| a.market == Market::Stock).map(|a| a.symbol.as_str()).collect();
             let even = Split { companies: names, etfs: Vec::new() };

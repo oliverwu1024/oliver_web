@@ -42,6 +42,8 @@ export interface DeskRow {
   iconUrl?: string;
   /** False for options, bonds and the like. */
   chartable?: boolean;
+  /** Stocks only. */
+  etf?: boolean;
   /** Null when wrapped and staked versions are mixed, so one count would mislead. */
   qty?: number | null;
   avgUsd?: number | null;
@@ -89,6 +91,8 @@ export interface DeskOverview {
   since: { label: string; change: number; pct: number | null; partial: boolean } | null;
   classes: DeskClass[];
   rows: DeskRow[];
+  /** How the owner wants stocks and ETFs listed. */
+  order: StockOrder;
   history: DeskPoint[];
   cash: DeskCashAccount[];
   /** Things that make the numbers incomplete, in plain words. */

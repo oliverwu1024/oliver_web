@@ -15,9 +15,9 @@ export const GET = (req: Request) =>
   respond(async () => {
     const q = new URL(req.url).searchParams;
     if (!q.has("symbol")) {
-      const { radar } = await loadInsights({ maxAgeMs: 10 * 60_000 });
-      if (q.has("all")) return buildNews(await getNews(assetsOf(radar)), radar);
-      return slim(fairShare(await getNews(assetsOf(radar)), 6));
+      const assets = assetsOf(await loadInsights({ maxAgeMs: 10 * 60_000 }));
+      if (q.has("all")) return buildNews(await getNews(assets), assets);
+      return slim(fairShare(await getNews(assets), 6));
     }
     const market = q.get("market");
     const symbol = normalizeSymbol(q.get("symbol")!);

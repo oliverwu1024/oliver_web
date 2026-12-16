@@ -7,7 +7,7 @@ import { riskReport } from "@/lib/analysis/risk";
 import { cleanSettings } from "@/lib/alerts/rules";
 import { nextBriefs } from "@/lib/desk/coming";
 import { parseQuotes } from "@/lib/schwab/quotes";
-import { ALIASES, STABLECOINS } from "@/lib/market/symbols";
+import { ALIASES, STABLE_ALIASES, STABLECOINS } from "@/lib/market/symbols";
 import { COIN_NAMES } from "@/lib/news/rss";
 import { POPULAR } from "@/lib/market/popular-names";
 import { costBasis, type Buy } from "@/lib/journal/journal";
@@ -124,7 +124,7 @@ it("the TypeScript maths still gives the recorded answers", () => {
 });
 
 it("gives Rust the same names for things", () => {
-  const all = { ...POPULAR, stablecoins: [...STABLECOINS], aliases: ALIASES, inNews: COIN_NAMES };
+  const all = { ...POPULAR, stablecoins: [...STABLECOINS], aliases: ALIASES, stableAliases: STABLE_ALIASES, inNews: COIN_NAMES };
   const names = "server/data/names.json";
   if (process.env.UPDATE_GOLDEN) writeFileSync(names, `${JSON.stringify(all, null, 1)}\n`);
   expect(JSON.parse(readFileSync(names, "utf8"))).toEqual(all);
