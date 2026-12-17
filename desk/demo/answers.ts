@@ -1,23 +1,25 @@
 import type { StockInfo } from "@/app/portfolio/stocks/order-actions";
 import { CASH_KEY, type AllocationPosition, type Targets } from "@/lib/analysis/allocation";
-import { radar, type RadarResult } from "@/lib/analysis/radar";
+import { LABEL_TEXT, radar, type RadarResult } from "@/lib/analysis/radar";
 import { riskReport } from "@/lib/analysis/risk";
 import type { RadarRow } from "@/lib/analysis/load";
 import { comingUp, nextBriefs } from "@/lib/desk/coming";
 import { toDip } from "@/lib/desk/dip";
 import { buildIdeas } from "@/lib/desk/ideas";
 import { buildOverview } from "@/lib/desk/overview";
-import type { DeskAsset, DeskBriefs, DeskCrypto, DeskRadar, DeskStocks } from "@/lib/desk/types";
+import type { DeskAsset, DeskBot, DeskBriefs, DeskCash, DeskCrypto, DeskJournal, DeskMarkets, DeskRadar, DeskStocks } from "@/lib/desk/types";
 import { coinOf, isStablecoin } from "@/lib/market/symbols";
 import { technicals } from "@/lib/market/technicals";
 import { isChartRange, isInterval, isMarket, RANGE_INTERVAL, rangeStart, type Market } from "@/lib/market/types";
 import { localStamp, ORDER_TZ, zonedToUtc } from "@/lib/market/zoned";
-import { isRange, RANGE_DAYS, type Holding, type PositionKind } from "@/lib/portfolio/types";
+import { BOT_SYMBOL, isRange, RANGE_DAYS, type Holding, type PositionKind } from "@/lib/portfolio/types";
 import { cryptoTotals } from "@/lib/portfolio/totals";
+import { costBasis } from "@/lib/journal/journal";
 import type { Snapshot } from "@/lib/portfolio/snapshot-shared";
 import type { Brokerage } from "@/lib/schwab/parse";
-import { parseDraft, sizeOrder } from "@/lib/schwab/order";
-import { ASSETS, assetOf, pricesOf, type Prices } from "./prices";
+import { parseDraft, reservedUsd, sizeOrder, type OrderStatus } from "@/lib/schwab/order";
+import { alertsOf, botOf, cashAccounts, groupsOf, journalBuys, newsPage } from "./more";
+import { ASSETS, assetOf, hours, pricesOf, type Prices } from "./prices";
 import { answerTo, briefsFor, newsFor } from "./words";
 
 /**
@@ -40,19 +42,17 @@ const COINS: { symbol: string; name: string; chain: string; wallet: string; kind
   { symbol: "USDC", name: "USD Coin", chain: "base", wallet: "Everyday wallet", kind: "wallet", qty: 3100 },
   { symbol: "USDC", name: "USD Coin", chain: "ethereum", wallet: "Everyday wallet", kind: "loan", protocol: "Aave V3", qty: 900 },
 ];
-const BANK_USD = 6400;
 const BROKERAGE_CASH_USD = 1850;
 const LIMIT_USD = 1000;
-const WATCHING = ["crypto:LINK"];
+/** Orders on the Stocks page: shares, and how many days ago. The filled ones are in the journal too. */
+const PLACED: [string, number, number, OrderStatus][] = [["TDWL", 3, 4, "working"], ["HRBR", 8, 16, "filled"], ["WSHR", 20, 75, "filled"]];
+const WATCHING = ["crypto:LINK", "stock:NRTH"];
 const TARGETS: Targets = { WSHR: 32, TCHF: 12, HRBR: 9, QRRY: 7, TDWL: 8, BTC: 12, ETH: 10, SOL: 4, [CASH_KEY]: 6 };
-/** Coins with logged buys: average cost, and how many days ago each buy was. */
-const COIN_BUYS: Record<string, { avgUsd: number; daysAgo: number[] }> = {
-  BTC: { avgUsd: 71300, daysAgo: [410, 265, 48] }, ETH: { avgUsd: 3015, daysAgo: [330, 35] }, SOL: { avgUsd: 139.6, daysAgo: [290, 120] },
-};
-
 const id = (market: Market, symbol: string) => `${market}:${symbol}`;
 
 function build(now: number) {
+  const accounts = cashAccounts(now);
+  const BANK_USD = accounts.reduce((n, a) => n + a.valueUsd!, 0);
   const prices = new Map<string, Prices>(ASSETS.map((a) => [id(a.market, a.symbol), pricesOf(a, now)]));
   const of = (market: Market, symbol: string) => prices.get(id(market, symbol))!;
   const last = (market: Market, symbol: string) => {
@@ -82,10 +82,17 @@ function build(now: number) {
     };
   });
 
+  const bot = botOf(of, now);
+  const today = bot.data.performance.day;
+  holdings.push({
+    id: "demo-bot", symbol: BOT_SYMBOL, name: "Trading bot account", chain: "hyperliquid", walletLabel: bot.data.label, kind: "deposit", protocol: "Hyperliquid",
+    quantity: 1, price: bot.data.accountUsd, value: bot.data.accountUsd, change24hAbs: today.pnlUsd, change24hPct: today.returnPct,
+  });
+
   // What the same portfolio was worth before, when there was a little less of everything.
   const worth = (t: number) => {
     const had = 1 - 0.28 * Math.min(1, (now - t) / (540 * DAY));
-    const crypto = COINS.reduce((n, c) => n + of("crypto", coinOf(c.symbol)).at(t) * (c.worth ?? 1) * c.qty * (c.kind === "loan" ? -1 : 1), 0) * had;
+    const crypto = COINS.reduce((n, c) => n + of("crypto", coinOf(c.symbol)).at(t) * (c.worth ?? 1) * c.qty * (c.kind === "loan" ? -1 : 1), 0) * had + bot.worthAt(t);
     const stocks = SHARES.reduce((n, [s, qty]) => n + of("stock", s).at(t) * qty, BROKERAGE_CASH_USD) * had;
     return { crypto, stocks, cash: BANK_USD * had };
   };
@@ -104,33 +111,37 @@ function build(now: number) {
   const times = ([["Just after the open", session.start + 5 * 60_000], ["An hour after the open", session.start + 36e5], ["Before the close", session.end - 30 * 60_000]] as const)
     .filter(([, t]) => t > now + 120_000).map(([label, t]) => ({ label, t, stamp: localStamp(t, ORDER_TZ) }));
 
+  const later = sessions.at(-1)!.start + 5 * 60_000;
+
   const overview = buildOverview({
     crypto: { holdings, history: [], range: "1m", sources: [], demo: false, updatedAt: now },
-    cash: { accounts: [{ id: "demo-bank", bank: "Example Bank", name: "Savings", type: "Savings", note: "", currency: "USD", amount: BANK_USD, updatedAt: now, valueUsd: BANK_USD }], totalUsd: BANK_USD, storage: null },
+    cash: { accounts, totalUsd: BANK_USD, storage: null },
     brokerage: { data: brokerage, status: "ok", updatedAt: now, signInExpires: null },
     snapshots, currency: "USD", perUsd: 1,
     today: localStamp(now, "Australia/Melbourne").slice(0, 10), yesterday: localStamp(now - DAY, "Australia/Melbourne").slice(0, 10),
-    coming: comingUp({ now, orders: [{ t: sessions.at(-1)!.start + 5 * 60_000, text: "Buy $100 of WSHR" }], signInExpires: null }),
+    coming: comingUp({ now, orders: [{ t: later, text: "Buy $100 of WSHR" }], signInExpires: null }),
     order: { etfs: ["WSHR", "TCHF"], companies: ["HRBR", "QRRY", "TDWL"] },
   });
 
   const valueOf = (market: Market, symbol: string) => overview.rows.find((r) => r.id === id(market, symbol))?.value ?? 0;
-  const rows: RadarRow[] = ASSETS.filter((a) => !isStablecoin(a.symbol)).map((a) => {
+  const scored: RadarRow[] = ASSETS.filter((a) => !isStablecoin(a.symbol)).map((a) => {
     const r: RadarResult = radar(of(a.market, a.symbol).daily)!;
     const valueUsd = valueOf(a.market, a.symbol);
     return { ...r, key: a.symbol, market: a.market, name: a.name, valueUsd, held: valueUsd > 0, watched: WATCHING.includes(id(a.market, a.symbol)) };
   }).sort((a, b) => b.score - a.score);
 
+  const rows = scored.filter((r) => r.held || r.watched);
+
   const cashUsd = BANK_USD + BROKERAGE_CASH_USD + valueOf("crypto", "USDC");
-  const positions: AllocationPosition[] = [...rows.filter((r) => r.held).map((r) => ({ key: r.key, valueUsd: r.valueUsd, dipScore: r.score })), { key: CASH_KEY, valueUsd: cashUsd }];
+  const positions: AllocationPosition[] = [...rows.filter((r) => r.held).map((r) => ({ key: r.key, valueUsd: r.valueUsd, dipScore: r.score })), { key: BOT_SYMBOL, valueUsd: bot.data.accountUsd }, { key: CASH_KEY, valueUsd: cashUsd }];
   const peak = Math.max(...snapshots.map((s) => s.total), overview.net);
   const radarPage: DeskRadar = {
     currency: "USD", perUsd: 1,
     scores: rows.map((r) => ({ ...toDip(r), market: r.market, symbol: r.key, name: r.name, priceUsd: r.price, held: r.held, watched: r.watched })),
     unscored: [], positions, targets: TARGETS,
-    risk: riskReport(positions.map((p) => ({ key: p.key, valueUsd: p.valueUsd, daily: ASSETS.filter((a) => a.symbol === p.key).map((a) => of(a.market, a.symbol).daily)[0] })), 365, now),
+    risk: riskReport(positions.filter((p) => p.key !== BOT_SYMBOL).map((p) => ({ key: p.key, valueUsd: p.valueUsd, daily: ASSETS.filter((a) => a.symbol === p.key).map((a) => of(a.market, a.symbol).daily)[0] })), 365, now),
     totalUsd: positions.reduce((n, p) => n + p.valueUsd, 0), cashUsd, debtUsd: holdings.reduce((n, h) => n + Math.min(h.value, 0), 0),
-    vsPeakPct: (overview.net / peak - 1) * 100, hasBot: false, notices: [], ai: true,
+    vsPeakPct: (overview.net / peak - 1) * 100, hasBot: true, notices: [], ai: true,
   };
 
   const stocks: DeskStocks = {
@@ -145,11 +156,32 @@ function build(now: number) {
         cost, gain: p.valueUsd - cost, gainPct: (p.valueUsd / cost - 1) * 100,
       };
     }),
-    order: overview.order, orders: [], scheduled: [],
+    order: overview.order, orders: PLACED.map(([symbol, shares, daysAgo, status], i) => {
+      const bar = of("stock", symbol).daily.findLast((c) => c.t * 1000 <= now - daysAgo * DAY)!;
+      const type = status === "working" ? "LIMIT" : "MARKET";
+      const each = type === "LIMIT" ? Math.round(last("stock", symbol).price * 95) / 100 : bar.c;
+      return {
+        id: `demo-${i}`, schwabId: `demo-${i}`, symbol, type, duration: type === "LIMIT" ? "GTC" : "DAY", shares, amountUsd: shares * each, estPriceUsd: each, reason: "",
+        placedAt: hours("stock", bar.t)[0] * 1000 + 5 * 60_000, status, filledShares: status === "filled" ? shares : 0, fillPriceUsd: status === "filled" ? each : null,
+      };
+    }),
+    scheduled: [{ id: "demo", createdAt: now - 2 * DAY, draft: { symbol: "WSHR", type: "MARKET", by: "usd", size: 100, limitUsd: null, stopUsd: null, duration: "DAY", runAt: later, maxPriceUsd: null, reason: "" } }],
     buying: { enabled: true, watching: [], freeUsd: BROKERAGE_CASH_USD, limitUsd: LIMIT_USD, leftTodayUsd: LIMIT_USD, marketOpen: session.start <= now, times },
   };
 
-  return { now, of, last, brokerage, holdings, snapshots, overview, rows, radarPage, stocks, briefs: briefsFor(rows, overview, now) };
+  stocks.buying.freeUsd -= reservedUsd(stocks.orders); // promised to the order that is waiting
+
+  const buys = journalBuys(of, now);
+  const paid = Object.fromEntries(buys.map((b) => [id(b.market, b.symbol), last(b.market, b.symbol).price]));
+  const journal: DeskJournal = { currency: "USD", perUsd: 1, buys, prices: paid, costs: costBasis(buys, paid), today: localStamp(now, "Australia/Melbourne").slice(0, 10) };
+  const cash: DeskCash = { currency: "USD", perUsd: 1, accounts, totalUsd: BANK_USD, problem: null };
+  const botPage: DeskBot = { currency: "USD", perUsd: 1, bot: bot.data };
+  const markets: DeskMarkets = {
+    watching: rows.filter((r) => r.watched).map((r) => ({ market: r.market, symbol: r.key, name: r.name, priceUsd: r.price, score: r.score, zone: LABEL_TEXT[r.label] })),
+    groups: groupsOf(last),
+  };
+
+  return { journal, cash, botPage, markets, scored, now, of, last, brokerage, holdings, snapshots, overview, rows, radarPage, stocks, briefs: briefsFor(rows, overview, now) };
 }
 
 type World = ReturnType<typeof build>;
@@ -157,7 +189,7 @@ let world: World | null = null;
 /** Made once and kept for a while, so every page agrees with the others. */
 const current = () => (world && Date.now() - world.now < 10 * 60_000 ? world : (world = build(Date.now())));
 
-const missing = () => new Error(`The demo only knows ${ASSETS.map((a) => a.symbol).join(", ")}`);
+const missing = () => new Error("The demo only knows the names on its Markets page");
 
 function asset(w: World, q: URLSearchParams): DeskAsset {
   const market = q.get("market");
@@ -170,15 +202,15 @@ function asset(w: World, q: URLSearchParams): DeskAsset {
   const from = rangeStart(range, w.now);
   const shown = candles.filter((c) => from == null || c.t >= from);
   const price = p.daily[p.daily.length - 1].c;
-  const r = radar(p.daily);
+  const r = w.scored.find((x) => x.market === market && x.key === symbol) ?? null;
   const t = technicals(p.daily, "1d");
-  const bought = market === "crypto" ? COIN_BUYS[symbol] : undefined;
+  const bought = w.journal.costs.find((c) => c.id === id(market, symbol));
   return {
     market, symbol, range, interval, source: "sample data", from, candles, priceUsd: price,
     rangePct: shown.length ? (price / shown[0].o - 1) * 100 : null,
     more: { vs50Pct: t?.vsSma50Pct ?? null, dailyMovePct: t?.atrPct ?? null, support: t?.support ?? null, resistance: t?.resistance ?? null },
     dip: r && toDip(r),
-    journal: bought ? { qty: w.overview.rows.find((x) => x.id === id(market, symbol))?.qty ?? 0, avgUsd: bought.avgUsd, buys: bought.daysAgo.map((d) => Math.floor((w.now - d * DAY) / DAY) * 86_400) } : null,
+    journal: bought ? { qty: bought.qty, avgUsd: bought.avgUsd, buys: w.journal.buys.filter((b) => b.market === market && b.symbol === symbol).map((b) => Date.parse(b.date) / 1000) } : null,
     watched: WATCHING.includes(id(market, symbol)),
   };
 }
@@ -188,7 +220,7 @@ function stock(w: World, symbol: string): StockInfo | { error: string } {
   if (!a) return { error: `${missing().message}.` };
   const { price, pct } = w.last("stock", symbol);
   const p = w.brokerage.positions.find((x) => x.symbol === symbol);
-  const r = w.rows.find((x) => x.key === symbol)!;
+  const r = w.scored.find((x) => x.key === symbol)!;
   return {
     symbol, name: a.name, priceUsd: price, changePct: pct, closes: [], dip: { score: r.score, label: r.label, flags: r.flags, levels: r.levels },
     held: p ? { shares: p.qty, avgUsd: p.avgUsd, valueUsd: p.valueUsd } : null,
@@ -216,7 +248,12 @@ export function answer(key: string): unknown {
     case "asset": return asset(w, q);
     case "crypto": return crypto(w, q.get("range"));
     case "orders": return stock(w, q.get("symbol") ?? "");
-    case "news": return newsFor(q.get("symbol"), w.now);
+    case "cash": return w.cash;
+    case "journal": return w.journal;
+    case "bot": return w.botPage;
+    case "alerts": return alertsOf(w.now);
+    case "markets": return w.markets;
+    case "news": return q.has("all") ? newsPage(w.now) : newsFor(q.get("symbol"), w.now);
     case "briefs": {
       const one = q.get("id");
       if (one) {

@@ -6,6 +6,7 @@ import { arrange, type StockOrder } from "@/lib/desk/stock-order";
 import type { DeskStocks } from "@/lib/desk/types";
 import { fmtMoney, fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { ORDER_TYPE_LABEL, type OrderStatus } from "@/lib/schwab/order";
+import { inDemo } from "../demo/mode";
 import { assetHref, href, refresh, send, useData, useQuery, type Answer } from "../store";
 import { Ask, Go, money, Show, signed, tone, when, whenInNewYork } from "../ui";
 
@@ -212,7 +213,7 @@ export default function Orders() {
               {s.positions.length > 0 && <Positions rows={s.positions} order={s.order} currency={s.currency} perUsd={s.perUsd} />}
               {(s.status === "ok" || s.account) && (
                 <div className="dk-item">
-                  <div className="dk-soft">{s.status === "ok" && <>{s.signInExpires && `Signed in until ${when(s.signInExpires)}. `}<a href={CONNECT}>Renew now</a></>}</div>
+                  <div className="dk-soft">{s.status === "ok" && !inDemo() && <>{s.signInExpires && `Signed in until ${when(s.signInExpires)}. `}<a href={CONNECT}>Renew now</a></>}</div>
                   <Ask what="Disconnect Schwab" label="Disconnect" yes="Yes, disconnect" run={async () => after(await send("act/schwab-disconnect"))} />
                 </div>
               )}

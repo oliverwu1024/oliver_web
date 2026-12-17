@@ -2,6 +2,7 @@ import type { RadarRow } from "@/lib/analysis/load";
 import type { Brief } from "@/lib/ai/briefs-shared";
 import { planDeploy } from "@/lib/analysis/allocation";
 import type { DeskNews, DeskOverview, DeskRadar } from "@/lib/desk/types";
+import type { NewsItem } from "@/lib/news/rss";
 import { fmtMoney, fmtPct, fmtPrice } from "@/lib/portfolio/format";
 
 /**
@@ -11,26 +12,36 @@ import { fmtMoney, fmtPct, fmtPrice } from "@/lib/portfolio/format";
 
 const HOUR = 36e5;
 
-/** Asset, hours ago, headline. Nothing here should read as real news about a real coin. */
-const HEADLINES: [string[], number, string][] = [
-  [["HRBR"], 2, "Harbour Cloud slips after trimming its outlook for next quarter"],
-  [["QRRY"], 5, "Quarry Semiconductor says its new plant is ahead of schedule"],
-  [["BTC"], 7, "Sample story: a quiet day for Bitcoin"],
-  [["TDWL"], 11, "Tidewell Health opens its twentieth clinic"],
-  [["ETH"], 14, "Sample story: what staking Ether means for long-term holders"],
-  [["WSHR", "TCHF"], 20, "Made-up fund managers expect a calmer month"],
-  [["QRRY", "TCHF"], 27, "Chip makers lead an imaginary rally in technology shares"],
-  [["SOL"], 31, "Sample story: how Solana staking rewards are paid"],
-  [["HRBR"], 38, "Three analysts who don't exist disagree about Harbour Cloud"],
-  [["LINK"], 44, "Sample story: what an oracle network does"],
-  [["TDWL"], 52, "Tidewell Health keeps its dividend unchanged"],
-  [["BTC"], 60, "Sample story: the four-year cycle, explained"],
+/** Assets (none for the market as a whole), topic, hours ago, headline, summary. Nothing here should read as real news about a real coin. */
+const HEADLINES: [string[], NewsItem["topic"], number, string, string?][] = [
+  [["HRBR"], "markets", 2, "Harbour Cloud slips after trimming its outlook for next quarter", "The made-up company expects slower growth while two large customers renew their contracts. It left its full-year plans alone."],
+  [["QRRY"], "markets", 5, "Quarry Semiconductor says its new plant is ahead of schedule", "Production could start a quarter early in this invented story, which would ease a shortage that doesn't exist."],
+  [["BTC"], "crypto", 7, "Sample story: a quiet day for Bitcoin", "A placeholder for the kind of story this page shows about a coin you own, with a short summary under the headline."],
+  [[], "markets", 9, "Imaginary markets close a little higher"],
+  [["TDWL"], "markets", 11, "Tidewell Health opens its twentieth clinic", "The clinic is as fictional as the company."],
+  [["ETH"], "crypto", 14, "Sample story: what staking Ether means for long-term holders", "Staked coins earn rewards for helping to run the network, and can take time to withdraw."],
+  [[], "crypto", 16, "Sample story: how to read a price chart without losing a weekend"],
+  [["WSHR", "TCHF"], "markets", 20, "Made-up fund managers expect a calmer month"],
+  [["NRTH"], "markets", 23, "Northgate Rail orders forty new locomotives"],
+  [["QRRY", "TCHF"], "markets", 27, "Chip makers lead an imaginary rally in technology shares"],
+  [["SOL"], "crypto", 31, "Sample story: how Solana staking rewards are paid"],
+  [[], "markets", 34, "A central bank that doesn't exist leaves rates unchanged"],
+  [["HRBR"], "markets", 38, "Three analysts who don't exist disagree about Harbour Cloud"],
+  [[], "crypto", 41, "Sample story: why wallets have recovery phrases"],
+  [["LINK"], "crypto", 44, "Sample story: what an oracle network does"],
+  [["USDC"], "crypto", 48, "Sample story: how a stablecoin keeps to a dollar"],
+  [["TDWL"], "markets", 52, "Tidewell Health keeps its dividend unchanged"],
+  [["WSHR"], "markets", 57, "Sample story: why broad funds suit patient people"],
+  [["BTC"], "crypto", 60, "Sample story: the four-year cycle, explained"],
 ];
 
+/** Newest first. The links go to a page set aside for examples. */
+export const STORIES = (now: number): NewsItem[] =>
+  HEADLINES.map(([assets, topic, hours, title, summary = ""], i) => ({ title, assets, topic, summary, time: now - hours * HOUR, source: "Sample news", url: `https://example.com/?story=${i + 1}` }));
+
 export const newsFor = (symbol: string | null, now: number): DeskNews[] =>
-  HEADLINES.map(([assets, hours, title], i) => ({ title, assets, time: now - hours * HOUR, source: "Sample news", url: `https://example.com/?story=${i + 1}` }))
-    .filter((n) => !symbol || n.assets.includes(symbol.toUpperCase()))
-    .slice(0, symbol ? 5 : 6);
+  STORIES(now).filter((n) => (symbol ? n.assets.includes(symbol.toUpperCase()) : n.assets.length > 0)).slice(0, 6)
+    .map(({ title, assets, time, source, url }) => ({ title, assets, time, source, url }));
 
 const pct = (v: number | null | undefined) => (v == null ? "unchanged" : fmtPct(v, true));
 const level = (r: RadarRow) => (r.levels[0] ? `first buying level ${fmtPrice(r.levels[0].price)}, ${Math.abs(r.levels[0].distancePct).toFixed(1)}% below` : "no clear buying level below the price");

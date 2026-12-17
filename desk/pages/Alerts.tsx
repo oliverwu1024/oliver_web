@@ -72,7 +72,7 @@ export default function Alerts() {
             </section>
             <section>
               <h2>Telegram</h2>
-              <p className="dk-soft">{d.telegram ? "Your bot is connected. Alerts are checked every hour, and the trading bot every 5 minutes. Between 10 pm and 7 am they arrive without a sound." : "Your bot isn't connected yet."}</p>
+              <p className="dk-soft">{d.telegram ? "Your bot is connected. Alerts are checked every hour, and the trading bot every 5 minutes." : "Your bot isn't connected yet."}</p>
               {d.telegram && <Save to="alert-test" button="Send a test message" onSaved={() => {}}>{null}</Save>}
             </section>
           </>

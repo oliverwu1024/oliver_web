@@ -27,10 +27,21 @@ export const ASSETS: DemoAsset[] = [
   { symbol: "HRBR", name: "Harbour Cloud", market: "stock", price: 142.6, swing: 0.019, follows: 0.65, shape: [[2200, 0.4], [1300, 0.85], [700, 0.95], [250, 1.72], [90, 1.5], [26, 1.32], [-6, 0.97]] },
   { symbol: "QRRY", name: "Quarry Semiconductor", market: "stock", price: 318.9, swing: 0.024, follows: 0.7, shape: [[2200, 0.16], [1300, 0.3], [700, 0.5], [250, 0.72], [40, 0.93], [0, 1]] },
   { symbol: "TDWL", name: "Tidewell Health", market: "stock", price: 64.28, swing: 0.013, follows: 0.35, shape: [[2200, 0.9], [1300, 1.1], [700, 1.02], [300, 1.14], [80, 1.1], [15, 1.04], [-8, 0.985]] },
+  // Not owned. They fill the Markets page.
+  { symbol: "BNDF", name: "Bond Fund ETF", market: "stock", price: 51.3, swing: 0.003, follows: 0.1, shape: [[2200, 1.06], [1300, 0.94], [700, 0.97], [0, 1]] },
+  { symbol: "SMLF", name: "Small Companies ETF", market: "stock", price: 88.75, swing: 0.012, follows: 0.8, shape: [[2200, 0.6], [1300, 0.82], [700, 0.8], [200, 1.04], [0, 1]] },
+  { symbol: "NRTH", name: "Northgate Rail", market: "stock", price: 97.1, swing: 0.013, follows: 0.5, shape: [[2200, 0.7], [1300, 0.95], [500, 1.2], [200, 1.28], [40, 1.14], [-6, 0.98]] },
+  { symbol: "BRTE", name: "Brightfield Energy", market: "stock", price: 41.85, swing: 0.02, follows: 0.45, shape: [[2200, 1.4], [1300, 0.8], [700, 0.9], [250, 0.85], [0, 1]] },
+  { symbol: "PXML", name: "Pixelmill Games", market: "stock", price: 73.4, swing: 0.022, follows: 0.5, shape: [[2200, 0.5], [1300, 1.3], [700, 0.75], [250, 0.9], [0, 1]] },
+  { symbol: "ORCF", name: "Orchard Foods", market: "stock", price: 56.2, swing: 0.009, follows: 0.3, shape: [[2200, 0.75], [1300, 0.9], [700, 0.98], [0, 1]] },
   { symbol: "BTC", name: "Bitcoin", market: "crypto", price: 84200, swing: 0.022, follows: 0.6, shape: [[2200, 0.2], [1500, 0.55], [1100, 0.28], [600, 0.7], [220, 1.25], [60, 1.07], [0, 1]] },
   { symbol: "ETH", name: "Ethereum", market: "crypto", price: 2860, swing: 0.03, follows: 0.62, shape: [[2200, 0.15], [1500, 1.2], [1100, 0.6], [600, 1.05], [220, 1.5], [60, 1.3], [22, 1.2], [-6, 0.97]] },
   { symbol: "SOL", name: "Solana", market: "crypto", price: 152.4, swing: 0.036, follows: 0.6, shape: [[1900, 0.05], [1500, 0.9], [1100, 0.16], [600, 0.85], [220, 1.3], [60, 0.94], [0, 1]] },
   { symbol: "LINK", name: "Chainlink", market: "crypto", price: 14.85, swing: 0.034, follows: 0.55, shape: [[2200, 0.5], [1500, 1.7], [1100, 0.5], [600, 1], [220, 1.5], [60, 1.16], [18, 1.1], [-8, 0.98]] },
+  { symbol: "AVAX", name: "Avalanche", market: "crypto", price: 21.6, swing: 0.037, follows: 0.6, shape: [[2000, 0.4], [1500, 3.4], [1100, 0.6], [600, 1.5], [220, 1.4], [0, 1]] },
+  { symbol: "ADA", name: "Cardano", market: "crypto", price: 0.512, swing: 0.034, follows: 0.6, shape: [[2200, 0.3], [1500, 3.2], [1100, 0.7], [600, 1.1], [220, 1.5], [0, 1]] },
+  { symbol: "UNI", name: "Uniswap", market: "crypto", price: 7.35, swing: 0.036, follows: 0.55, shape: [[2100, 0.9], [1500, 3], [1100, 0.8], [600, 1.1], [220, 1.3], [0, 1]] },
+  { symbol: "AAVE", name: "Aave", market: "crypto", price: 188.2, swing: 0.037, follows: 0.55, shape: [[2100, 0.4], [1500, 1.6], [1100, 0.4], [600, 0.8], [220, 1.3], [0, 1]] },
   { symbol: "USDC", name: "USD Coin", market: "crypto", price: 1, swing: 0.0003, follows: 0, shape: [[2200, 1], [0, 1]] },
 ];
 
@@ -42,7 +53,7 @@ const INTRADAY_DAYS = 60;
 const QUARTER = 900;
 
 /** Random numbers that come out the same every time. */
-function dice(seed: string) {
+export function dice(seed: string) {
   let s = 2166136261;
   for (const ch of seed) s = Math.imul(s ^ ch.charCodeAt(0), 16777619);
   const next = () => {
@@ -68,7 +79,7 @@ const round = (v: number) => Number(v.toPrecision(6));
 
 const opens = (t: number) => zonedToUtc(`${new Date(t * 1000).toISOString().slice(0, 10)}T09:30`, ORDER_TZ)! / 1000;
 /** When a day's trading starts and stops, in unix seconds. */
-const hours = (market: Market, t: number): [number, number] => (market === "crypto" ? [t, t + DAY] : [opens(t), opens(t) + 6.5 * 3600]);
+export const hours = (market: Market, t: number): [number, number] => (market === "crypto" ? [t, t + DAY] : [opens(t), opens(t) + 6.5 * 3600]);
 
 export interface Prices {
   daily: Candle[];
@@ -99,7 +110,8 @@ export function pricesOf(a: DemoAsset, now: number): Prices {
   for (let ago = oldest; ago >= 0; ago--) {
     const t = today - ago * DAY;
     const reach = [Math.abs(own()), Math.abs(own()), Math.abs(own())];
-    if (a.market === "stock" && ([0, 6].includes(new Date(t * 1000).getUTCDay()) || hours("stock", t)[0] >= nowS)) continue;
+    // Weekends, and today until the market opens. Opening times are slow to work out, so only for today.
+    if (a.market === "stock" && ([0, 6].includes(new Date(t * 1000).getUTCDay()) || (ago === 0 && hours("stock", t)[0] >= nowS))) continue;
     const c = close(ago);
     daily.push({
       t, o: round(before), c: round(c),

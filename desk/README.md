@@ -16,7 +16,8 @@ have dipped and by how much, writes market briefs, and places buy orders.
 - **Crypto:** wallets on several networks, DeFi deposits and loans, and whether stablecoins are holding their dollar.
 - **Telegram:** price alerts, the briefs, and questions answered in the chat.
 
-The demo has the first five. Cash, the journal, alerts and the rest are only in the real one.
+There are also pages for positions and orders, cash, a trading bot, markets, news and a buying journal. The demo has all twelve.
+Nothing you change there is saved.
 
 | Buying a dip | Dip scores |
 |---|---|

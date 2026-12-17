@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { change, read } from "@/desk/source";
 import { assetHref, href, send } from "@/desk/store";
 import { BRIEF_KINDS } from "@/lib/ai/briefs-shared";
-import type { DeskAsset, DeskBriefs, DeskCrypto, DeskOverview, DeskRadar, DeskStocks } from "@/lib/desk/types";
+import type { DeskAsset, DeskBot, DeskBriefs, DeskCash, DeskCrypto, DeskJournal, DeskMarkets, DeskOverview, DeskRadar, DeskStocks } from "@/lib/desk/types";
 import { CHART_RANGES, INTERVALS } from "@/lib/market/types";
 
 const at = (pathname: string) => vi.stubGlobal("window", { location: { pathname } });
@@ -16,12 +16,12 @@ beforeEach(() => {
 });
 afterEach(() => void vi.useRealTimers());
 
-const SYMBOLS = ["stock:WSHR", "stock:TCHF", "stock:HRBR", "stock:QRRY", "stock:TDWL", "crypto:BTC", "crypto:ETH", "crypto:SOL", "crypto:LINK", "crypto:USDC"].map((s) => s.split(":"));
+const SYMBOLS = ["stock:WSHR", "stock:TCHF", "stock:HRBR", "stock:QRRY", "stock:TDWL", "crypto:BTC", "crypto:ETH", "crypto:SOL", "crypto:LINK", "crypto:USDC", "stock:BNDF", "stock:NRTH", "crypto:ADA"].map((s) => s.split(":"));
 const order = { symbol: "WSHR", type: "MARKET", by: "usd", size: "50", limit: "", stop: "", duration: "GTC", when: "now", runAt: "", maxPrice: "", reason: "" };
 
 describe("the public demo never asks for real data", () => {
   it("answers every page without a request", async () => {
-    const keys = ["overview", "ideas", "news", "radar", "stocks", "briefs", "briefs?id=demo-1", ...["1w", "1m", "3m", "1y"].map((r) => `crypto?range=${r}`)];
+    const keys = ["overview", "ideas", "news", "radar", "stocks", "briefs", "briefs?id=demo-1", "cash", "journal", "alerts", "bot", "markets", "news?all=1", ...["1w", "1m", "3m", "1y"].map((r) => `crypto?range=${r}`)];
     for (const [market, symbol] of SYMBOLS) {
       keys.push(`news?market=${market}&symbol=${symbol}`, `orders?symbol=${symbol}`);
       for (const range of CHART_RANGES) keys.push(`asset?market=${market}&symbol=${symbol}&range=${range}`);
@@ -32,7 +32,7 @@ describe("the public demo never asks for real data", () => {
   });
 
   it("shows an error for anything it doesn't have, and still asks nobody", async () => {
-    for (const k of ["cash", "journal", "alerts", "bot", "markets", "check", "briefs?id=x", "asset?market=stock&symbol=VOO", ""]) await expect(read(k), k).rejects.toThrow();
+    for (const k of ["check", "would-alert", "snapshot", "briefs?id=x", "asset?market=stock&symbol=VOO", ""]) await expect(read(k), k).rejects.toThrow();
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -88,6 +88,19 @@ describe("the sample portfolio adds up", () => {
     // The line arrives at today's total without a jump.
     expect(Math.abs(o.history.at(-1)!.total / o.net - 1)).toBeLessThan(0.04);
     expect(s.buying.times.length).toBeGreaterThan(0);
+    const bot = (answer("bot") as DeskBot).bot!;
+    const cash = answer("cash") as DeskCash;
+    const journal = answer("journal") as DeskJournal;
+    const markets = answer("markets") as DeskMarkets;
+    expect(o.rows.find((x) => x.kind === "bot")!.value).toBeCloseTo(bot.accountUsd, 6);
+    expect(o.rows.find((x) => x.kind === "cash")!.value).toBeCloseTo(cash.totalUsd + s.account!.cashUsd, 6);
+    expect(bot.stats.count).toBeGreaterThan(10);
+    expect(bot.accountUsd).toBeGreaterThan(500);
+    expect(journal.buys.every((x) => x.date <= journal.today)).toBe(true);
+    // Nobody sells, so nothing can be logged beyond what is held.
+    for (const x of journal.costs) if (x.market === "stock") expect(x.qty, x.symbol).toBeLessThanOrEqual(s.positions.find((p) => p.symbol === x.symbol)!.qty);
+    expect(s.orders.every((x) => x.placedAt < Date.parse(now))).toBe(true);
+    for (const g of markets.groups) for (const i of g.items) expect(answer(`asset?market=${g.market}&symbol=${i.symbol}`), i.symbol).toBeTruthy();
     expect(b.list.every((x) => BRIEF_KINDS.includes(x.kind))).toBe(true);
     expect(r.risk.volatilityPct).toBeGreaterThan(5);
 
