@@ -1,6 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { home } from "./demo/mode";
+import { change, read, SignedOut, type Answer } from "./source";
+
+export type { Answer };
 
 /**
  * Data and addresses for the desk. Answers are kept in memory, so going back
@@ -16,8 +20,6 @@ interface Entry {
   /** Goes up when the data is thrown away, so a late answer to an old request is ignored. */
   turn: number;
 }
-
-export class SignedOut extends Error {}
 
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
@@ -37,13 +39,6 @@ function set(key: string, next: Entry) {
   listeners.forEach((l) => l());
 }
 
-async function readJson(res: Response): Promise<unknown> {
-  if (res.status === 404) throw new SignedOut("Your sign-in has run out");
-  const body = (await res.json().catch(() => null)) as { error?: string } | null;
-  if (!res.ok || body === null) throw new Error(body?.error ?? "The server didn't answer");
-  return body;
-}
-
 async function load(key: string) {
   const was = entries.get(key) ?? EMPTY;
   if (was.loading) return;
@@ -53,7 +48,7 @@ async function load(key: string) {
     if (now.turn === was.turn) set(key, { ...now, ...next, loading: false, at: Date.now() });
   };
   try {
-    finish({ data: await readJson(await fetch(`/api/desk/${key}`)), error: undefined });
+    finish({ data: await read(key), error: undefined });
   } catch (e) {
     finish({ error: e instanceof SignedOut ? "signed-out" : e instanceof Error ? e.message : "Could not load this" });
   }
@@ -71,7 +66,7 @@ export interface Loaded<T> {
   reload: () => void;
 }
 
-/** Data from /api/desk/<key>. Null key: nothing to load yet. `every` refreshes it while the page is visible. */
+/** The server's answer to a key, like "overview". Null key: nothing to load yet. `every` refreshes it while the page is visible. */
 export function useData<T>(key: string | null, every?: number): Loaded<T> {
   const entry = useSyncExternalStore(subscribe, () => (key ? (entries.get(key) ?? EMPTY) : EMPTY), () => EMPTY);
   const { turn } = entry;
@@ -117,24 +112,16 @@ export function refresh(...prefixes: string[]) {
   listeners.forEach((l) => l());
 }
 
-export interface Answer {
-  ok: boolean;
-  message?: string;
-}
-
 /** Send a change. Problems come back as a message, never as a thrown error. */
 export async function send<T extends Answer = Answer>(path: string, body: unknown = {}): Promise<T | Answer> {
   try {
-    const res = await fetch(path.startsWith("/") ? path : `/api/desk/${path}`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-    });
-    return (await readJson(res)) as T;
+    return (await change(path, body)) as T;
   } catch (e) {
     return { ok: false, message: e instanceof SignedOut ? "Your sign-in has run out. Reload the page to sign in." : e instanceof Error ? e.message : "That didn't work" };
   }
 }
 
-// ---- addresses: /desk?page=crypto&a=crypto:BTC
+// ---- addresses: /desk?page=crypto&a=crypto:BTC, or /demo?… in the public demo
 
 const MOVED = "desk:moved";
 const onMove = (l: () => void) => {
@@ -151,7 +138,7 @@ export const useQuery = (): URLSearchParams =>
 
 export const href = (q: Record<string, string | undefined>) => {
   const s = new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => !!e[1])).toString();
-  return s ? `/desk?${s}` : "/desk";
+  return s ? `${home()}?${s}` : home();
 };
 
 /** "crypto:BTC" names any asset, owned or not. */
@@ -163,7 +150,7 @@ export function parseAsset(id: string | null | undefined) {
 /** Every asset has one home: stocks open in Buy, coins in Crypto. */
 export function assetHref(id: string): string {
   const a = parseAsset(id);
-  if (!a) return "/desk";
+  if (!a) return home();
   return href(a.market === "stock" ? { page: "buy", symbol: a.symbol } : { page: "crypto", a: `crypto:${a.symbol}` });
 }
 

@@ -14,24 +14,38 @@ import News from "./pages/News";
 import Orders from "./pages/Orders";
 import Overview from "./pages/Overview";
 import Radar from "./pages/Radar";
+import { inDemo } from "./demo/mode";
 import { assetHref, go, href, refresh, send, useQuery } from "./store";
 import { Go } from "./ui";
 
 /** In menu order. Phones list them behind the menu button. */
-const PAGES = [
-  { name: "Overview", show: Overview },
-  { name: "Buy", page: "buy", show: Buy },
-  { name: "Radar", page: "radar", show: Radar },
-  { name: "Briefs", page: "briefs", show: Briefs },
+const ALL_PAGES = [
+  { name: "Overview", show: Overview, demo: true },
+  { name: "Buy", page: "buy", show: Buy, demo: true },
+  { name: "Radar", page: "radar", show: Radar, demo: true },
+  { name: "Briefs", page: "briefs", show: Briefs, demo: true },
   { name: "Stocks", page: "orders", show: Orders }, // the address stays: Telegram messages link to it
-  { name: "Crypto", page: "crypto", show: Crypto },
+  { name: "Crypto", page: "crypto", show: Crypto, demo: true },
   { name: "Cash", page: "cash", show: Cash },
   { name: "Bot", page: "bot", show: Bot },
   { name: "Markets", page: "markets", show: Markets },
   { name: "News", page: "news", show: News },
   { name: "Journal", page: "journal", show: Journal },
   { name: "Alerts", page: "alerts", show: Alerts },
-] as { name: string; page?: string; show: () => ReactNode }[];
+] as { name: string; page?: string; show: () => ReactNode; /** Part of the public demo. */ demo?: boolean }[];
+
+/** For links that lead out of the demo, like setting an alert. */
+function OnlyInTheRealOne({ name }: { name: string }) {
+  return (
+    <div className="dk-body dk-one">
+      <main className="dk-main">
+        <h1 className="dk-say">{name} isn&apos;t part of the demo.</h1>
+        <p className="dk-lead">It exists in the real dashboard, but it&apos;s mostly about saving things, which the demo doesn&apos;t do.</p>
+        <Go to={href({})} className="dk-option dk-back">Back to the overview</Go>
+      </main>
+    </div>
+  );
+}
 
 function setCurrency(v: string) {
   const secure = location.protocol === "https:" ? "; secure" : "";
@@ -42,6 +56,14 @@ function setCurrency(v: string) {
 
 function Settings({ ccy, setCcy, signOut }: { ccy: string; setCcy: (c: string) => void; signOut: () => Promise<void> }) {
   const [note, setNote] = useState("");
+  const theme = (
+        <button type="button" className="dk-option" onClick={() => {
+          const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+          document.documentElement.setAttribute("data-theme", next);
+          localStorage.setItem("theme", next);
+        }}>Light or dark</button>
+  );
+  if (inDemo()) return <div className="dk-settings">{theme}</div>;
   return (
       <div className="dk-settings">
         <label>
@@ -62,11 +84,7 @@ function Settings({ ccy, setCcy, signOut }: { ccy: string; setCcy: (c: string) =
           setNote(r.message ?? "");
           if (r.ok) refresh("overview");
         }}>Save net worth now</button>
-        <button type="button" className="dk-option" onClick={() => {
-          const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
-          document.documentElement.setAttribute("data-theme", next);
-          localStorage.setItem("theme", next);
-        }}>Light or dark</button>
+        {theme}
         <a className="dk-option" href="/portfolio?old=1">Old site</a>
         <button type="button" className="dk-option" onClick={() => void signOut()}>Sign out</button>
         <p role="status" className="dk-soft">{note}</p>
@@ -105,8 +123,10 @@ export default function App({ currency, signOut }: { currency: string; signOut: 
       document.removeEventListener("keydown", key);
     };
   }, []);
+  const demo = inDemo();
+  const PAGES = demo ? ALL_PAGES.filter((p) => p.demo) : ALL_PAGES;
   const link = (p: (typeof PAGES)[number]) => <Go key={p.name} to={href({ page: p.page })} current={p.page === page}>{p.name}</Go>;
-  const { name, show: Page } = PAGES.find((p) => p.page === page) ?? PAGES[0];
+  const { name, show: Page } = ALL_PAGES.find((p) => p.page === page) ?? ALL_PAGES[0];
   return (
     <div className="desk" data-desk>
       <header className="dk-top" ref={top}>
@@ -124,7 +144,14 @@ export default function App({ currency, signOut }: { currency: string; signOut: 
           <div className="dk-menu-body"><Settings ccy={ccy} setCcy={setCcy} signOut={signOut} /></div>
         </details>
       </header>
-      <Page />
+      {demo && !PAGES.some((p) => p.name === name) ? <OnlyInTheRealOne name={name} /> : <Page />}
+      {demo && (
+        <p className="dk-demo">
+          <span><b>Sample data.</b> The holdings, prices, news and briefs are all made up.</span>
+          {/* Plain links on purpose: they leave this app. */}
+          <span className="dk-links"><a href="https://github.com/oliverwu1024/oliver_web/tree/main/desk">See the code</a><a href="/#projects">Back to the site</a></span>
+        </p>
+      )}
     </div>
   );
 }

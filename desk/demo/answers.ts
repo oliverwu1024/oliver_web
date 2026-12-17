@@ -1,0 +1,263 @@
+import type { StockInfo } from "@/app/portfolio/stocks/order-actions";
+import { CASH_KEY, type AllocationPosition, type Targets } from "@/lib/analysis/allocation";
+import { radar, type RadarResult } from "@/lib/analysis/radar";
+import { riskReport } from "@/lib/analysis/risk";
+import type { RadarRow } from "@/lib/analysis/load";
+import { comingUp, nextBriefs } from "@/lib/desk/coming";
+import { toDip } from "@/lib/desk/dip";
+import { buildIdeas } from "@/lib/desk/ideas";
+import { buildOverview } from "@/lib/desk/overview";
+import type { DeskAsset, DeskBriefs, DeskCrypto, DeskRadar, DeskStocks } from "@/lib/desk/types";
+import { coinOf, isStablecoin } from "@/lib/market/symbols";
+import { technicals } from "@/lib/market/technicals";
+import { isChartRange, isInterval, isMarket, RANGE_INTERVAL, rangeStart, type Market } from "@/lib/market/types";
+import { localStamp, ORDER_TZ, zonedToUtc } from "@/lib/market/zoned";
+import { isRange, RANGE_DAYS, type Holding, type PositionKind } from "@/lib/portfolio/types";
+import { cryptoTotals } from "@/lib/portfolio/totals";
+import type { Snapshot } from "@/lib/portfolio/snapshot-shared";
+import type { Brokerage } from "@/lib/schwab/parse";
+import { parseDraft, sizeOrder } from "@/lib/schwab/order";
+import { ASSETS, assetOf, pricesOf, type Prices } from "./prices";
+import { answerTo, briefsFor, newsFor } from "./words";
+
+/**
+ * Everything the public demo shows. The portfolio is invented, but the numbers
+ * worked out from it (dip scores, buying levels, risk, the overview) come from
+ * the same code the real one uses.
+ */
+
+const DAY = 864e5;
+const SIX_HOURS = DAY / 4;
+
+/** Symbol, shares, average cost. */
+const SHARES: [string, number, number][] = [["WSHR", 176, 96.4], ["TCHF", 46, 171.2], ["HRBR", 38, 155.9], ["QRRY", 21, 204.5], ["TDWL", 74, 66.1]];
+const COINS: { symbol: string; name: string; chain: string; wallet: string; kind: PositionKind; protocol?: string; qty: number; /** Compared with its coin. */ worth?: number }[] = [
+  { symbol: "BTC", name: "Bitcoin", chain: "bitcoin", wallet: "Savings wallet", kind: "wallet", qty: 0.11 },
+  { symbol: "ETH", name: "Ethereum", chain: "ethereum", wallet: "Everyday wallet", kind: "wallet", qty: 0.9 },
+  { symbol: "wstETH", name: "Wrapped staked Ether", chain: "ethereum", wallet: "Everyday wallet", kind: "deposit", protocol: "Aave V3", qty: 1.2, worth: 1.21 },
+  { symbol: "SOL", name: "Solana", chain: "solana", wallet: "Solana wallet", kind: "wallet", qty: 14 },
+  { symbol: "SOL", name: "Solana", chain: "solana", wallet: "Solana wallet", kind: "staked", protocol: "Native staking", qty: 10 },
+  { symbol: "USDC", name: "USD Coin", chain: "base", wallet: "Everyday wallet", kind: "wallet", qty: 3100 },
+  { symbol: "USDC", name: "USD Coin", chain: "ethereum", wallet: "Everyday wallet", kind: "loan", protocol: "Aave V3", qty: 900 },
+];
+const BANK_USD = 6400;
+const BROKERAGE_CASH_USD = 1850;
+const LIMIT_USD = 1000;
+const WATCHING = ["crypto:LINK"];
+const TARGETS: Targets = { WSHR: 32, TCHF: 12, HRBR: 9, QRRY: 7, TDWL: 8, BTC: 12, ETH: 10, SOL: 4, [CASH_KEY]: 6 };
+/** Coins with logged buys: average cost, and how many days ago each buy was. */
+const COIN_BUYS: Record<string, { avgUsd: number; daysAgo: number[] }> = {
+  BTC: { avgUsd: 71300, daysAgo: [410, 265, 48] }, ETH: { avgUsd: 3015, daysAgo: [330, 35] }, SOL: { avgUsd: 139.6, daysAgo: [290, 120] },
+};
+
+const id = (market: Market, symbol: string) => `${market}:${symbol}`;
+
+function build(now: number) {
+  const prices = new Map<string, Prices>(ASSETS.map((a) => [id(a.market, a.symbol), pricesOf(a, now)]));
+  const of = (market: Market, symbol: string) => prices.get(id(market, symbol))!;
+  const last = (market: Market, symbol: string) => {
+    const [before, today] = of(market, symbol).daily.slice(-2);
+    return { price: today.c, pct: (today.c / before.c - 1) * 100 };
+  };
+
+  const brokerage: Brokerage = {
+    positions: SHARES.map(([symbol, qty, avgUsd]) => {
+      const a = assetOf("stock", symbol)!;
+      const { price, pct } = last("stock", symbol);
+      const valueUsd = price * qty;
+      return { symbol, name: a.name, assetType: a.name.endsWith("ETF") ? "ETF" : "EQUITY", qty, avgUsd, valueUsd, dayChangeUsd: valueUsd - valueUsd / (1 + pct / 100), chartable: true };
+    }),
+    cashUsd: BROKERAGE_CASH_USD,
+    totalUsd: 0,
+  };
+  brokerage.totalUsd = brokerage.cashUsd + brokerage.positions.reduce((n, p) => n + p.valueUsd, 0);
+
+  const holdings: Holding[] = COINS.map((c, i) => {
+    const { price, pct } = last("crypto", coinOf(c.symbol));
+    const each = price * (c.worth ?? 1);
+    const value = each * c.qty * (c.kind === "loan" ? -1 : 1);
+    return {
+      id: `demo-${i}`, symbol: c.symbol, name: c.name, chain: c.chain, walletLabel: c.wallet, kind: c.kind, protocol: c.protocol,
+      quantity: c.qty, price: each, value, change24hPct: pct, change24hAbs: value - value / (1 + pct / 100),
+    };
+  });
+
+  // What the same portfolio was worth before, when there was a little less of everything.
+  const worth = (t: number) => {
+    const had = 1 - 0.28 * Math.min(1, (now - t) / (540 * DAY));
+    const crypto = COINS.reduce((n, c) => n + of("crypto", coinOf(c.symbol)).at(t) * (c.worth ?? 1) * c.qty * (c.kind === "loan" ? -1 : 1), 0) * had;
+    const stocks = SHARES.reduce((n, [s, qty]) => n + of("stock", s).at(t) * qty, BROKERAGE_CASH_USD) * had;
+    return { crypto, stocks, cash: BANK_USD * had };
+  };
+  const snapshots: Snapshot[] = [];
+  const slot = Math.floor(now / SIX_HOURS) * SIX_HOURS;
+  for (let t = slot - 540 * DAY; t < now - 60_000; t += now - t > 92 * DAY ? DAY : SIX_HOURS) {
+    const w = worth(t);
+    snapshots.push({ date: localStamp(t, "Australia/Melbourne").slice(0, 10), t, ...w, total: w.crypto + w.stocks + w.cash, partial: false, rates: { USD: 1 } });
+  }
+
+  // The next time the US market is open, or now.
+  const sessions = Array.from({ length: 6 }, (_, i) => localStamp(now + i * DAY, ORDER_TZ).slice(0, 10))
+    .filter((d) => ![0, 6].includes(new Date(`${d}T12:00Z`).getUTCDay()))
+    .map((d) => ({ start: zonedToUtc(`${d}T09:30`, ORDER_TZ)!, end: zonedToUtc(`${d}T16:00`, ORDER_TZ)! }));
+  const session = sessions.find((s) => s.end > now)!;
+  const times = ([["Just after the open", session.start + 5 * 60_000], ["An hour after the open", session.start + 36e5], ["Before the close", session.end - 30 * 60_000]] as const)
+    .filter(([, t]) => t > now + 120_000).map(([label, t]) => ({ label, t, stamp: localStamp(t, ORDER_TZ) }));
+
+  const overview = buildOverview({
+    crypto: { holdings, history: [], range: "1m", sources: [], demo: false, updatedAt: now },
+    cash: { accounts: [{ id: "demo-bank", bank: "Example Bank", name: "Savings", type: "Savings", note: "", currency: "USD", amount: BANK_USD, updatedAt: now, valueUsd: BANK_USD }], totalUsd: BANK_USD, storage: null },
+    brokerage: { data: brokerage, status: "ok", updatedAt: now, signInExpires: null },
+    snapshots, currency: "USD", perUsd: 1,
+    today: localStamp(now, "Australia/Melbourne").slice(0, 10), yesterday: localStamp(now - DAY, "Australia/Melbourne").slice(0, 10),
+    coming: comingUp({ now, orders: [{ t: sessions.at(-1)!.start + 5 * 60_000, text: "Buy $100 of WSHR" }], signInExpires: null }),
+    order: { etfs: ["WSHR", "TCHF"], companies: ["HRBR", "QRRY", "TDWL"] },
+  });
+
+  const valueOf = (market: Market, symbol: string) => overview.rows.find((r) => r.id === id(market, symbol))?.value ?? 0;
+  const rows: RadarRow[] = ASSETS.filter((a) => !isStablecoin(a.symbol)).map((a) => {
+    const r: RadarResult = radar(of(a.market, a.symbol).daily)!;
+    const valueUsd = valueOf(a.market, a.symbol);
+    return { ...r, key: a.symbol, market: a.market, name: a.name, valueUsd, held: valueUsd > 0, watched: WATCHING.includes(id(a.market, a.symbol)) };
+  }).sort((a, b) => b.score - a.score);
+
+  const cashUsd = BANK_USD + BROKERAGE_CASH_USD + valueOf("crypto", "USDC");
+  const positions: AllocationPosition[] = [...rows.filter((r) => r.held).map((r) => ({ key: r.key, valueUsd: r.valueUsd, dipScore: r.score })), { key: CASH_KEY, valueUsd: cashUsd }];
+  const peak = Math.max(...snapshots.map((s) => s.total), overview.net);
+  const radarPage: DeskRadar = {
+    currency: "USD", perUsd: 1,
+    scores: rows.map((r) => ({ ...toDip(r), market: r.market, symbol: r.key, name: r.name, priceUsd: r.price, held: r.held, watched: r.watched })),
+    unscored: [], positions, targets: TARGETS,
+    risk: riskReport(positions.map((p) => ({ key: p.key, valueUsd: p.valueUsd, daily: ASSETS.filter((a) => a.symbol === p.key).map((a) => of(a.market, a.symbol).daily)[0] })), 365, now),
+    totalUsd: positions.reduce((n, p) => n + p.valueUsd, 0), cashUsd, debtUsd: holdings.reduce((n, h) => n + Math.min(h.value, 0), 0),
+    vsPeakPct: (overview.net / peak - 1) * 100, hasBot: false, notices: [], ai: true,
+  };
+
+  const stocks: DeskStocks = {
+    currency: "USD", perUsd: 1, status: "ok", updatedAt: now, signInExpires: null, pasteToFinish: false,
+    account: { totalUsd: brokerage.totalUsd, cashUsd: BROKERAGE_CASH_USD },
+    positions: brokerage.positions.map((p) => {
+      const { price, pct } = last("stock", p.symbol);
+      const cost = p.avgUsd! * p.qty;
+      return {
+        symbol: p.symbol, name: p.name, chartable: true, etf: p.assetType === "ETF", qty: p.qty, price, lastUsd: price, lastAt: now, regularUsd: price,
+        priceChange: price - price / (1 + pct / 100), priceChangePct: pct, value: p.valueUsd, dayChange: p.dayChangeUsd, dayChangePct: pct,
+        cost, gain: p.valueUsd - cost, gainPct: (p.valueUsd / cost - 1) * 100,
+      };
+    }),
+    order: overview.order, orders: [], scheduled: [],
+    buying: { enabled: true, watching: [], freeUsd: BROKERAGE_CASH_USD, limitUsd: LIMIT_USD, leftTodayUsd: LIMIT_USD, marketOpen: session.start <= now, times },
+  };
+
+  return { now, of, last, brokerage, holdings, snapshots, overview, rows, radarPage, stocks, briefs: briefsFor(rows, overview, now) };
+}
+
+type World = ReturnType<typeof build>;
+let world: World | null = null;
+/** Made once and kept for a while, so every page agrees with the others. */
+const current = () => (world && Date.now() - world.now < 10 * 60_000 ? world : (world = build(Date.now())));
+
+const missing = () => new Error(`The demo only knows ${ASSETS.map((a) => a.symbol).join(", ")}`);
+
+function asset(w: World, q: URLSearchParams): DeskAsset {
+  const market = q.get("market");
+  const symbol = (q.get("symbol") ?? "").toUpperCase();
+  if (!isMarket(market) || !assetOf(market, symbol)) throw missing();
+  const range = isChartRange(q.get("range")) ? (q.get("range") as DeskAsset["range"]) : "3m";
+  const interval = isInterval(q.get("bars")) ? (q.get("bars") as DeskAsset["interval"]) : RANGE_INTERVAL[range];
+  const p = w.of(market, symbol);
+  const candles = p.bars(interval);
+  const from = rangeStart(range, w.now);
+  const shown = candles.filter((c) => from == null || c.t >= from);
+  const price = p.daily[p.daily.length - 1].c;
+  const r = radar(p.daily);
+  const t = technicals(p.daily, "1d");
+  const bought = market === "crypto" ? COIN_BUYS[symbol] : undefined;
+  return {
+    market, symbol, range, interval, source: "sample data", from, candles, priceUsd: price,
+    rangePct: shown.length ? (price / shown[0].o - 1) * 100 : null,
+    more: { vs50Pct: t?.vsSma50Pct ?? null, dailyMovePct: t?.atrPct ?? null, support: t?.support ?? null, resistance: t?.resistance ?? null },
+    dip: r && toDip(r),
+    journal: bought ? { qty: w.overview.rows.find((x) => x.id === id(market, symbol))?.qty ?? 0, avgUsd: bought.avgUsd, buys: bought.daysAgo.map((d) => Math.floor((w.now - d * DAY) / DAY) * 86_400) } : null,
+    watched: WATCHING.includes(id(market, symbol)),
+  };
+}
+
+function stock(w: World, symbol: string): StockInfo | { error: string } {
+  const a = assetOf("stock", symbol);
+  if (!a) return { error: `${missing().message}.` };
+  const { price, pct } = w.last("stock", symbol);
+  const p = w.brokerage.positions.find((x) => x.symbol === symbol);
+  const r = w.rows.find((x) => x.key === symbol)!;
+  return {
+    symbol, name: a.name, priceUsd: price, changePct: pct, closes: [], dip: { score: r.score, label: r.label, flags: r.flags, levels: r.levels },
+    held: p ? { shares: p.qty, avgUsd: p.avgUsd, valueUsd: p.valueUsd } : null,
+    portfolioUsd: w.radarPage.totalUsd, targetPct: TARGETS[symbol] ?? null,
+  };
+}
+
+function crypto(w: World, asked: string | null): DeskCrypto {
+  const range = isRange(asked) ? asked : "1m";
+  const first = w.now - RANGE_DAYS[range] * DAY;
+  const history = w.snapshots.filter((s) => s.t >= first).map((s) => ({ t: s.t, v: s.crypto }));
+  return { currency: "USD", updatedAt: w.now, holdings: w.holdings, history: [...history, { t: w.now, v: cryptoTotals(w.holdings).net }], range, notices: [] };
+}
+
+/** What the server would say to the same question, about the sample portfolio. */
+export function answer(key: string): unknown {
+  const w = current();
+  const [page, search] = key.split("?");
+  const q = new URLSearchParams(search);
+  switch (page) {
+    case "overview": return w.overview;
+    case "ideas": return buildIdeas(w.rows);
+    case "radar": return w.radarPage;
+    case "stocks": return w.stocks;
+    case "asset": return asset(w, q);
+    case "crypto": return crypto(w, q.get("range"));
+    case "orders": return stock(w, q.get("symbol") ?? "");
+    case "news": return newsFor(q.get("symbol"), w.now);
+    case "briefs": {
+      const one = q.get("id");
+      if (one) {
+        const found = w.briefs.find((b) => b.id === one);
+        if (!found) throw new Error("That brief isn't in the demo");
+        return found;
+      }
+      return {
+        list: w.briefs.map(({ id, kind, createdAt, title }) => ({ id, kind, createdAt, title })), latest: w.briefs[0],
+        spend: { usd: 12.4, budget: 40, calls: 41 }, next: nextBriefs(w.now), ai: true,
+      } satisfies DeskBriefs;
+    }
+    default: throw new Error("This isn't part of the demo");
+  }
+}
+
+/** Changes: an order can be reviewed, and the rest politely does nothing. */
+export async function pretend(path: string, body: unknown): Promise<unknown> {
+  const w = current();
+  const b = (body ?? {}) as Record<string, unknown>;
+  if (path === "orders" && b.do === "review") {
+    const f = b.order as Record<string, string>;
+    const stop = (message: string) => ({ step: "form", message });
+    const runAt = f.when === "later" ? zonedToUtc(f.runAt.slice(0, 16), ORDER_TZ) : null;
+    if (f.when === "later" && runAt == null) return stop("Pick a date and time.");
+    if (runAt != null && runAt <= Date.now()) return stop("Pick a time in the future.");
+    const draft = parseDraft(f, runAt);
+    if (typeof draft === "string") return stop(draft);
+    if (!assetOf("stock", draft.symbol)) return stop(`${missing().message}.`);
+    const askUsd = w.last("stock", draft.symbol).price;
+    const sized = sizeOrder(draft, askUsd);
+    if (!(sized.shares > 0)) return stop("That's too little for even a small part of a share.");
+    if (sized.amountUsd > LIMIT_USD) return stop(`That's over the limit of $${LIMIT_USD.toLocaleString("en-US")} per order.`);
+    return { step: "review", ticket: { id: "demo", draft, ...sized, askUsd, expires: Date.now() + 90_000 }, notes: ["This is the demo. Going on from here won't send an order."] };
+  }
+  if (path === "orders") return { done: true, ok: true, message: "That's as far as the demo goes. No order was sent, because there is no account behind it." };
+  if (path === "act/ask") {
+    const turns = (b.turns ?? []) as { text: string }[];
+    const text = answerTo(turns.at(-1)?.text ?? "", w.radarPage, w.overview);
+    return text ? { ok: true, text, sources: [] } : { ok: false, message: "Claude isn't connected to the demo. The three example questions have answers written in advance." };
+  }
+  if (path === "act/brief") return { ok: false, message: "Claude isn't connected to the demo, so it can't write a new one. The saved briefs show what they look like." };
+  return { ok: false, message: "This is the demo, so nothing is saved." };
+}

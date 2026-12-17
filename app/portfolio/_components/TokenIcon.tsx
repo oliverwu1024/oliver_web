@@ -2,13 +2,14 @@
 
 /* eslint-disable @next/next/no-img-element */
 import { useState } from "react";
+import { inDemo } from "@/desk/demo/mode";
 import { chainIconUrl } from "@/lib/portfolio/chain-icons";
 import { chainName } from "@/lib/portfolio/format";
 
-/** Icons load through /api/portfolio/icon so icon hosts never see your IP. */
+/** Icons load through /api/portfolio/icon so icon hosts never see your IP. The public demo shows letters, because that address is private. */
 function ProxiedIcon({ src, fallback, className }: { src?: string; fallback: string; className: string }) {
   const [failed, setFailed] = useState(false);
-  if (src && !failed) {
+  if (src && !failed && !inDemo()) {
     return (
       <img
         src={`/api/portfolio/icon?u=${encodeURIComponent(src)}`}
