@@ -17,6 +17,37 @@ interface Project {
 
 const projects: Project[] = [
   {
+    tag: "Full Stack",
+    title: "Portfolio Dashboard",
+    description:
+      "The dashboard I built to run my own investments: stocks, crypto and cash in one place, with dip scores, AI briefs and buying. The demo is the real app on made-up data.",
+    details:
+      "React screens in front of a Rust (Axum) server that reads a Schwab account, crypto wallets and DeFi positions. It scores how far each asset has dipped, measures risk, writes market briefs with Claude, sends Telegram alerts and places buy orders after a separate review step. I moved the back end from TypeScript to Rust one piece at a time, with tests that make both give the same answers. Saved data is encrypted with AES-256-GCM before it is stored.",
+    techs: ["Rust / Axum", "React", "TypeScript", "Claude API"],
+    status: "Done / Updating",
+    link: "/demo",
+    github: "https://github.com/oliverwu1024/oliver_web/tree/main/desk",
+    gradient: "from-purple-500/20 via-violet-500/20 to-amber-500/20",
+    icon: (
+      <svg viewBox="0 0 80 80" fill="none" className="w-full h-full">
+        {/* Window */}
+        <rect x="8" y="12" width="64" height="56" rx="5" fill="rgba(167,139,250,0.08)" stroke="rgba(167,139,250,0.45)" strokeWidth="1.5" />
+        {/* Holdings */}
+        <line x1="26" y1="12" x2="26" y2="68" stroke="rgba(167,139,250,0.3)" strokeWidth="1" />
+        {[22, 30, 38, 46, 54].map((y) => <rect key={y} x="13" y={y} width={y % 4 ? 9 : 7} height="2" rx="1" fill="rgba(167,139,250,0.45)" />)}
+        {/* Net worth */}
+        <rect x="31" y="19" width="20" height="4" rx="1.5" fill="rgba(196,168,255,0.75)" />
+        <path d="M31 50 L38 44 L44 47 L51 37 L58 40 L67 29" stroke="rgba(196,168,255,0.9)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        {/* Buying level */}
+        <line x1="31" y1="54" x2="67" y2="54" stroke="rgba(224,185,108,0.8)" strokeWidth="1.5" strokeDasharray="3 2.5" />
+        {/* Split */}
+        <rect x="31" y="60" width="20" height="3" fill="rgba(63,127,209,0.8)" />
+        <rect x="52" y="60" width="9" height="3" fill="rgba(194,124,30,0.8)" />
+        <rect x="62" y="60" width="5" height="3" fill="rgba(31,160,139,0.8)" />
+      </svg>
+    ),
+  },
+  {
     tag: "E-Commerce",
     title: "ElectroMarket",
     description:
@@ -291,7 +322,7 @@ export default function ProjectCards() {
               {/* Expandable details */}
               <div
                 className="overflow-hidden transition-all duration-500 ease-in-out"
-                style={{ maxHeight: isOpen ? "200px" : "0px", opacity: isOpen ? 1 : 0 }}
+                style={{ maxHeight: isOpen ? "600px" : "0px", opacity: isOpen ? 1 : 0 }}
               >
                 <p className="text-sm text-muted/80 leading-relaxed mb-4 border-t border-foreground/5 pt-4">
                   {project.details}

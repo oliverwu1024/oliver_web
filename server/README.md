@@ -1,9 +1,11 @@
 # Desk server
 
-The portfolio's back end in Rust. It takes over from the TypeScript in `lib/` one piece at a time, behind the same
-addresses (`lib/desk/types.ts`), so the pages in `desk/` don't change.
+The portfolio's back end in Rust. It took over from the TypeScript in `lib/` one piece at a time, behind the same
+addresses (`lib/desk/types.ts`), so the pages in `desk/` didn't change. What the dashboard does, with a live demo, is in
+[`desk/README.md`](../desk/README.md).
 
-**No page is served from here yet.** The site still runs on TypeScript, except for the jobs listed in `RUST_JOBS`.
+**Everything has run from here since 16 December 2026.** The TypeScript version is still in the repo as a way back, and
+will be deleted once this has proved itself.
 
 ## Moving a job over
 
@@ -37,8 +39,8 @@ Upstash token and `TELEGRAM_BOT_TOKEN`. The owner's Telegram id comes from the s
 | 3c | Telegram questions, changes made on the pages, the net worth snapshot and the backup | Running here |
 | 4a | The desk's pages read from here (`pages`), and the site loads them itself if Rust can't | Running here |
 | 4b | Sign-in with GitHub and the list of sessions (`login`). The site checks visitors against that list, and signs people in itself if Rust can't | Running here |
-| 5a | The Schwab sign-in, the Stocks page and `/orders` (`stocks`) | Built, switched off |
-| 5b | Buying, now and scheduled (`buying`) | Built, switched off |
+| 5a | The Schwab sign-in, the Stocks page and `/orders` (`stocks`) | Running here |
+| 5b | Buying, now and scheduled (`buying`) | Running here |
 
 ## How it's kept honest
 
@@ -73,7 +75,7 @@ A second service from this repo with root directory `/server`. `Dockerfile` and 
 Wallets and price sources (`lib/desk/server-settings.ts` has the list) don't have to be copied: opening the check page
 makes the site share them through the encrypted storage. A variable set here wins over a shared one.
 
-It isn't given the Schwab or GitHub keys, because this part doesn't use them. Vercel needs
+Vercel needs
 `DESK_SERVER_URL` and `DESK_SERVER_SECRET`. Then `/api/desk/check`, opened while signed in, compares the two on the
 real holdings and says only where they differ.
 
