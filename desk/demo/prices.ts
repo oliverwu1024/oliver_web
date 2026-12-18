@@ -3,15 +3,17 @@ import { ORDER_TZ, zonedToUtc } from "@/lib/market/zoned";
 import type { Candle, Interval, Market } from "@/lib/market/types";
 
 /**
- * Invented price history for the demo. The companies don't exist, and the coin
- * prices aren't real either. It is the same on every visit, and always ends today.
+ * Price history for the demo. Real daily prices for a fixed list of well-known names
+ * when the site has them, otherwise invented ones that are the same on every visit
+ * and always end today. The list is chosen by hand and has nothing to do with the
+ * real portfolio.
  */
 
 export interface DemoAsset {
   symbol: string;
   name: string;
   market: Market;
-  /** The price the line ends at. */
+  /** The rest is only for invented prices, when there are no real ones. The price the line ends at. */
   price: number;
   /** Usual daily move, as a share of the price. */
   swing: number;
@@ -22,18 +24,18 @@ export interface DemoAsset {
 }
 
 export const ASSETS: DemoAsset[] = [
-  { symbol: "WSHR", name: "World Shares ETF", market: "stock", price: 118.42, swing: 0.008, follows: 0.9, shape: [[2200, 0.48], [1300, 0.66], [700, 0.8], [300, 0.92], [60, 1.01], [0, 1]] },
-  { symbol: "TCHF", name: "Technology Fund ETF", market: "stock", price: 236.15, swing: 0.012, follows: 0.88, shape: [[2200, 0.32], [1300, 0.5], [700, 0.7], [300, 0.9], [45, 1.06], [0, 1]] },
-  { symbol: "HRBR", name: "Harbour Cloud", market: "stock", price: 142.6, swing: 0.019, follows: 0.65, shape: [[2200, 0.4], [1300, 0.85], [700, 0.95], [250, 1.72], [90, 1.5], [26, 1.32], [-6, 0.97]] },
-  { symbol: "QRRY", name: "Quarry Semiconductor", market: "stock", price: 318.9, swing: 0.024, follows: 0.7, shape: [[2200, 0.16], [1300, 0.3], [700, 0.5], [250, 0.72], [40, 0.93], [0, 1]] },
-  { symbol: "TDWL", name: "Tidewell Health", market: "stock", price: 64.28, swing: 0.013, follows: 0.35, shape: [[2200, 0.9], [1300, 1.1], [700, 1.02], [300, 1.14], [80, 1.1], [15, 1.04], [-8, 0.985]] },
+  { symbol: "VT", name: "Vanguard Total World Stock ETF", market: "stock", price: 132.4, swing: 0.008, follows: 0.9, shape: [[2200, 0.48], [1300, 0.66], [700, 0.8], [300, 0.92], [60, 1.01], [0, 1]] },
+  { symbol: "VGT", name: "Vanguard Information Technology ETF", market: "stock", price: 705.2, swing: 0.012, follows: 0.88, shape: [[2200, 0.32], [1300, 0.5], [700, 0.7], [300, 0.9], [45, 1.06], [0, 1]] },
+  { symbol: "MSFT", name: "Microsoft", market: "stock", price: 482.6, swing: 0.015, follows: 0.7, shape: [[2200, 0.4], [1300, 0.6], [700, 0.85], [250, 0.95], [90, 1.06], [26, 1.03], [-6, 0.98]] },
+  { symbol: "NVDA", name: "NVIDIA", market: "stock", price: 181.9, swing: 0.026, follows: 0.7, shape: [[2200, 0.08], [1300, 0.15], [700, 0.5], [250, 0.72], [40, 0.95], [0, 1]] },
+  { symbol: "JNJ", name: "Johnson & Johnson", market: "stock", price: 203.5, swing: 0.01, follows: 0.35, shape: [[2200, 0.8], [1300, 0.85], [700, 0.78], [300, 0.8], [80, 0.95], [15, 1.02], [-8, 0.99]] },
   // Not owned. They fill the Markets page.
-  { symbol: "BNDF", name: "Bond Fund ETF", market: "stock", price: 51.3, swing: 0.003, follows: 0.1, shape: [[2200, 1.06], [1300, 0.94], [700, 0.97], [0, 1]] },
-  { symbol: "SMLF", name: "Small Companies ETF", market: "stock", price: 88.75, swing: 0.012, follows: 0.8, shape: [[2200, 0.6], [1300, 0.82], [700, 0.8], [200, 1.04], [0, 1]] },
-  { symbol: "NRTH", name: "Northgate Rail", market: "stock", price: 97.1, swing: 0.013, follows: 0.5, shape: [[2200, 0.7], [1300, 0.95], [500, 1.2], [200, 1.28], [40, 1.14], [-6, 0.98]] },
-  { symbol: "BRTE", name: "Brightfield Energy", market: "stock", price: 41.85, swing: 0.02, follows: 0.45, shape: [[2200, 1.4], [1300, 0.8], [700, 0.9], [250, 0.85], [0, 1]] },
-  { symbol: "PXML", name: "Pixelmill Games", market: "stock", price: 73.4, swing: 0.022, follows: 0.5, shape: [[2200, 0.5], [1300, 1.3], [700, 0.75], [250, 0.9], [0, 1]] },
-  { symbol: "ORCF", name: "Orchard Foods", market: "stock", price: 56.2, swing: 0.009, follows: 0.3, shape: [[2200, 0.75], [1300, 0.9], [700, 0.98], [0, 1]] },
+  { symbol: "BND", name: "Vanguard Total Bond Market ETF", market: "stock", price: 74.1, swing: 0.003, follows: 0.1, shape: [[2200, 1.12], [1300, 0.98], [700, 0.97], [0, 1]] },
+  { symbol: "IWM", name: "iShares Russell 2000 ETF", market: "stock", price: 247.3, swing: 0.013, follows: 0.8, shape: [[2200, 0.68], [1300, 0.82], [700, 0.8], [200, 0.92], [0, 1]] },
+  { symbol: "UNP", name: "Union Pacific", market: "stock", price: 231.8, swing: 0.013, follows: 0.5, shape: [[2200, 0.8], [1300, 1.05], [500, 1.0], [200, 1.06], [40, 1.02], [-6, 0.99]] },
+  { symbol: "XOM", name: "Exxon Mobil", market: "stock", price: 117.6, swing: 0.014, follows: 0.4, shape: [[2200, 0.45], [1300, 0.8], [700, 1.0], [250, 0.95], [0, 1]] },
+  { symbol: "DIS", name: "Walt Disney", market: "stock", price: 112.3, swing: 0.016, follows: 0.55, shape: [[2200, 1.3], [1300, 0.9], [700, 0.85], [250, 0.95], [0, 1]] },
+  { symbol: "KO", name: "Coca-Cola", market: "stock", price: 69.8, swing: 0.008, follows: 0.3, shape: [[2200, 0.8], [1300, 0.9], [700, 0.95], [0, 1]] },
   { symbol: "BTC", name: "Bitcoin", market: "crypto", price: 84200, swing: 0.022, follows: 0.6, shape: [[2200, 0.2], [1500, 0.55], [1100, 0.28], [600, 0.7], [220, 1.25], [60, 1.07], [0, 1]] },
   { symbol: "ETH", name: "Ethereum", market: "crypto", price: 2860, swing: 0.03, follows: 0.62, shape: [[2200, 0.15], [1500, 1.2], [1100, 0.6], [600, 1.05], [220, 1.5], [60, 1.3], [22, 1.2], [-6, 0.97]] },
   { symbol: "SOL", name: "Solana", market: "crypto", price: 152.4, swing: 0.036, follows: 0.6, shape: [[1900, 0.05], [1500, 0.9], [1100, 0.16], [600, 0.85], [220, 1.3], [60, 0.94], [0, 1]] },
@@ -87,9 +89,12 @@ export interface Prices {
   bars: (interval: Interval) => Candle[];
   /** The price at a moment in the past. */
   at: (ms: number) => number;
+  /** Real daily prices, rather than invented ones. */
+  real: boolean;
 }
 
-export function pricesOf(a: DemoAsset, now: number): Prices {
+/** Invented daily bars that end today. */
+function invented(a: DemoAsset, now: number): Candle[] {
   const nowS = Math.floor(now / 1000);
   const today = Math.floor(nowS / DAY) * DAY;
   const everyone = dice("everyone");
@@ -121,6 +126,14 @@ export function pricesOf(a: DemoAsset, now: number): Prices {
     });
     before = c;
   }
+  return daily;
+}
+
+/** Real daily bars when there are some, otherwise invented ones. Shorter bars are always made up from the daily ones. */
+export function pricesOf(a: DemoAsset, now: number, real: Candle[] | null = null): Prices {
+  const nowS = Math.floor(now / 1000);
+  const fromSite = real?.filter((c) => c.t <= nowS) ?? [];
+  const daily = fromSite.length > 1 ? fromSite : invented(a, now);
 
   const intraday = () => daily.slice(-INTRADAY_DAYS).flatMap((d) => {
     const roll = dice(`${a.symbol}${d.t}`);
@@ -158,5 +171,5 @@ export function pricesOf(a: DemoAsset, now: number): Prices {
     const from = ends(daily[i - 1]);
     return daily[i - 1].c + (daily[i].c - daily[i - 1].c) * ((t - from) / (ends(daily[i]) - from || 1));
   };
-  return { daily, bars, at };
+  return { daily, bars, at, real: daily === fromSite };
 }

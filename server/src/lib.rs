@@ -17,6 +17,7 @@ pub mod chat;
 pub mod commands;
 pub mod context;
 pub mod daily;
+pub mod demo;
 pub mod fx;
 pub mod holdings;
 pub mod hyperliquid;

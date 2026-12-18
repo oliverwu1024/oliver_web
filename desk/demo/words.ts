@@ -6,41 +6,34 @@ import type { NewsItem } from "@/lib/news/rss";
 import { fmtMoney, fmtPct, fmtPrice } from "@/lib/portfolio/format";
 
 /**
- * The demo's headlines, briefs and answers. All written by hand, about events
- * that didn't happen, with figures filled in from the sample portfolio.
+ * The demo's headlines, briefs and answers. Headlines are real when the site has
+ * them. Briefs and answers are written in advance, with figures filled in from the
+ * sample portfolio, and never say why a real company or coin moved.
  */
 
 const HOUR = 36e5;
 
-/** Assets (none for the market as a whole), topic, hours ago, headline, summary. Nothing here should read as real news about a real coin. */
-const HEADLINES: [string[], NewsItem["topic"], number, string, string?][] = [
-  [["HRBR"], "markets", 2, "Harbour Cloud slips after trimming its outlook for next quarter", "The made-up company expects slower growth while two large customers renew their contracts. It left its full-year plans alone."],
-  [["QRRY"], "markets", 5, "Quarry Semiconductor says its new plant is ahead of schedule", "Production could start a quarter early in this invented story, which would ease a shortage that doesn't exist."],
-  [["BTC"], "crypto", 7, "Sample story: a quiet day for Bitcoin", "A placeholder for the kind of story this page shows about a coin you own, with a short summary under the headline."],
-  [[], "markets", 9, "Imaginary markets close a little higher"],
-  [["TDWL"], "markets", 11, "Tidewell Health opens its twentieth clinic", "The clinic is as fictional as the company."],
+/** Only when there are no real headlines: explainers, not news, so nothing here reads as an event. */
+const SAMPLES: [string[], NewsItem["topic"], number, string, string?][] = [
+  [["BTC"], "crypto", 7, "Sample story: what moves the price of Bitcoin", "A placeholder for the kind of story this page shows about a coin you own, with a short summary under the headline."],
   [["ETH"], "crypto", 14, "Sample story: what staking Ether means for long-term holders", "Staked coins earn rewards for helping to run the network, and can take time to withdraw."],
   [[], "crypto", 16, "Sample story: how to read a price chart without losing a weekend"],
-  [["WSHR", "TCHF"], "markets", 20, "Made-up fund managers expect a calmer month"],
-  [["NRTH"], "markets", 23, "Northgate Rail orders forty new locomotives"],
-  [["QRRY", "TCHF"], "markets", 27, "Chip makers lead an imaginary rally in technology shares"],
+  [["VT"], "markets", 20, "Sample story: why broad funds suit patient people"],
   [["SOL"], "crypto", 31, "Sample story: how Solana staking rewards are paid"],
-  [[], "markets", 34, "A central bank that doesn't exist leaves rates unchanged"],
-  [["HRBR"], "markets", 38, "Three analysts who don't exist disagree about Harbour Cloud"],
+  [[], "markets", 34, "Sample story: what an interest rate decision means for shares"],
   [[], "crypto", 41, "Sample story: why wallets have recovery phrases"],
   [["LINK"], "crypto", 44, "Sample story: what an oracle network does"],
   [["USDC"], "crypto", 48, "Sample story: how a stablecoin keeps to a dollar"],
-  [["TDWL"], "markets", 52, "Tidewell Health keeps its dividend unchanged"],
-  [["WSHR"], "markets", 57, "Sample story: why broad funds suit patient people"],
   [["BTC"], "crypto", 60, "Sample story: the four-year cycle, explained"],
 ];
 
-/** Newest first. The links go to a page set aside for examples. */
-export const STORIES = (now: number): NewsItem[] =>
-  HEADLINES.map(([assets, topic, hours, title, summary = ""], i) => ({ title, assets, topic, summary, time: now - hours * HOUR, source: "Sample news", url: `https://example.com/?story=${i + 1}` }));
+/** Real headlines, newest first, or the samples. The samples' links go to a page set aside for examples. */
+export const storiesOf = (real: NewsItem[], now: number): NewsItem[] =>
+  real.length ? [...real].sort((a, b) => b.time - a.time)
+    : SAMPLES.map(([assets, topic, hours, title, summary = ""], i) => ({ title, assets, topic, summary, time: now - hours * HOUR, source: "Sample news", url: `https://example.com/?story=${i + 1}` }));
 
-export const newsFor = (symbol: string | null, now: number): DeskNews[] =>
-  STORIES(now).filter((n) => (symbol ? n.assets.includes(symbol.toUpperCase()) : n.assets.length > 0)).slice(0, 6)
+export const newsFor = (stories: NewsItem[], symbol: string | null): DeskNews[] =>
+  stories.filter((n) => (symbol ? n.assets.includes(symbol.toUpperCase()) : n.assets.length > 0)).slice(0, 6)
     .map(({ title, assets, time, source, url }) => ({ title, assets, time, source, url }));
 
 const pct = (v: number | null | undefined) => (v == null ? "unchanged" : fmtPct(v, true));
@@ -64,8 +57,7 @@ ${rows.slice(0, 3).map(line).join("\n")}
 ${first.name} scores highest because it is ${Math.abs(first.drawdown1yPct ?? 0).toFixed(0)}% below its one-year high, with a daily RSI of ${first.rsiDaily?.toFixed(0)}. That makes it cheaper than it was, not certain to rise.
 
 ### Your stocks
-- **Harbour Cloud** trimmed its outlook in this made-up story, and moved ${pct(row("stock:HRBR")?.movePct)} in the last day.
-- **Quarry Semiconductor** moved ${pct(row("stock:QRRY")?.movePct)}. It has run a long way this year, so its dip score is one of the lowest here.
+${["MSFT", "NVDA", "JNJ"].map((s) => `- **${row(`stock:${s}`)?.name ?? s}** moved ${pct(row(`stock:${s}`)?.movePct)} in the last day.`).join("\n")}
 
 ### Crypto
 - **BTC** moved ${pct(row("crypto:BTC")?.movePct)} and **ETH** ${pct(row("crypto:ETH")?.movePct)}.
@@ -84,16 +76,16 @@ You have **${fmtMoney(o.rows.find((r) => r.kind === "cash")?.value ?? 0)}** in c
 Your two ETFs are your largest holdings, so most days go the way they go.
 
 ### The close
-- **World Shares ETF** moved ${pct(row("stock:WSHR")?.movePct)}.
-- **Technology Fund ETF** moved ${pct(row("stock:TCHF")?.movePct)}.
+- **Vanguard Total World Stock ETF** moved ${pct(row("stock:VT")?.movePct)}.
+- **Vanguard Information Technology ETF** moved ${pct(row("stock:VGT")?.movePct)}.
 
 ### What it means for you
 Your stocks overlap with your technology fund. When one falls, expect the others to follow.`),
-    brief("demo-1", "weekly", 88, "A steady week, with more technology than you planned", `
+    brief("demo-1", "weekly", 88, "A weekly look at your targets", `
 A sample of the longer weekend review.
 
 ### Against your targets
-Technology has grown faster than the rest, so new money should go to whatever is furthest below its target. The plan on the Radar page works that out for you.
+When one part grows faster than the rest, new money should go to whatever is furthest below its target. The plan on the Radar page works that out for you.
 
 ### Candidates for next week
 1. **${first.name}**: ${level(first)}.
@@ -119,7 +111,7 @@ export function answerTo(question: string, d: DeskRadar, o: DeskOverview): strin
   }
   if (q.startsWith("what moved crypto")) {
     const coins = o.rows.filter((r) => r.market === "crypto" && r.kind === "asset");
-    return `Nothing real: these prices are invented. Over the last day in the sample data:\n\n${coins.map((c) => `- **${c.symbol}** ${fmtPct(c.movePct ?? 0, true)}`).join("\n")}\n\nThe real version searches the news and explains the moves, with links to its sources.\n\n${NOTE}`;
+    return `Over the last day:\n\n${coins.map((c) => `- **${c.symbol}** ${fmtPct(c.movePct ?? 0, true)}`).join("\n")}\n\nThe real version searches the news for why, with links to its sources. This sample only lists the moves.\n\n${NOTE}`;
   }
   return null;
 }

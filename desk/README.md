@@ -3,7 +3,7 @@
 The dashboard I built to run my own investments. It puts stocks, crypto, DeFi and cash in one place, says which of them
 have dipped and by how much, writes market briefs, and places buy orders.
 
-**[Open the live demo](https://oliverwu1024.dev/demo)**. It is the real app on made-up data, and needs no sign-in.
+**[Open the live demo](https://oliverwu1024.dev/demo)**. It is the real app on a made-up portfolio, with real market prices and headlines, and needs no sign-in.
 
 [What it does](#what-it-does) · [How it fits together](#how-it-fits-together) · [Tech stack](#tech-stack) · [The interesting parts](#the-interesting-parts) · [Tutorial](#tutorial-take-it-apart)
 
@@ -44,7 +44,7 @@ flowchart LR
 | Folder | What's in it |
 |---|---|
 | [`desk/`](.) | The screens. Plain React that doesn't depend on Next.js |
-| [`desk/demo/`](demo) | The invented portfolio behind the public demo |
+| [`desk/demo/`](demo) | The invented portfolio behind the public demo, and the prices it falls back on |
 | [`server/`](../server) | The Rust back end, with [its own README](../server/README.md) |
 | [`lib/`](../lib) | The first back end, in TypeScript, and the maths shared with the demo |
 | [`worker/`](../worker) | The small scheduler that starts jobs on time |
@@ -85,9 +85,12 @@ Anyone but the owner gets an ordinary "not found" page.
 when it is reached the briefs carry on with numbers only.
 
 **A demo that can't leak.** Everything the screens load goes through [one file](source.ts). In the demo, that file answers from
-sample data in the browser and sends nothing. If something is missing it shows an error, and never asks the real server.
-[Tests](../test/desk/demo.test.ts) check this for every page. The scores and risk figures in the demo are worked out by
-the dashboard's own code, from invented prices.
+a made-up portfolio in the browser. Its only request is for public market data: real daily prices and headlines for a fixed list
+of well-known names (Vanguard funds, Microsoft, NVIDIA, Bitcoin and so on), sent without cookies. The Rust server builds that
+list twice a day from [a list in code](../server/src/demo.rs), never from what I hold, and the site serves it from a shared cache.
+If it is missing, the demo makes up its own prices. If anything else is missing it shows an error, and never asks the real
+server. [Tests](../test/desk/demo.test.ts) check this for every page. The scores and risk figures in the demo are worked out
+by the dashboard's own code.
 
 ## Tutorial: take it apart
 
@@ -107,11 +110,11 @@ Open http://localhost:3001/demo.
 
 ### 2. Make yourself richer
 
-The invented portfolio is in [`desk/demo/answers.ts`](demo/answers.ts). Each line has a ticker, a number of shares and the average
-price paid. Find `SHARES` and change 176 to 500:
+The invented portfolio is in [`desk/demo/answers.ts`](demo/answers.ts). Each line has a ticker, roughly how many dollars of it,
+and how many days ago it was bought on average. Find `SHARES` and change 21_000 to 60_000:
 
 ```ts
-const SHARES: [string, number, number][] = [["WSHR", 500, 96.4], /* … */];
+const SHARES: [string, number, number][] = [["VT", 60_000, 420], /* … */];
 ```
 
 Refresh the page. Net worth goes up, and so does everything worked out from it: the split, the risk report, and the plan for
@@ -119,7 +122,8 @@ new money on the Radar page.
 
 ### 3. Invent a company
 
-Prices are made up in [`desk/demo/prices.ts`](demo/prices.ts). Add a line at the top of `ASSETS`:
+Running locally, there is no server to send real prices, so every price is made up in [`desk/demo/prices.ts`](demo/prices.ts).
+(Online, a name that isn't on the server's list is made up too.) Add a line at the top of `ASSETS`:
 
 ```ts
 { symbol: "KOAL", name: "Koala Robotics", market: "stock", price: 80, swing: 0.02, follows: 0.5,
