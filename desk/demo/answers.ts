@@ -7,7 +7,7 @@ import { comingUp, nextBriefs } from "@/lib/desk/coming";
 import { toDip } from "@/lib/desk/dip";
 import { buildIdeas } from "@/lib/desk/ideas";
 import { buildOverview } from "@/lib/desk/overview";
-import type { DeskAsset, DeskBot, DeskBriefs, DeskCash, DeskCrypto, DeskJournal, DeskMarkets, DeskRadar, DeskStocks } from "@/lib/desk/types";
+import type { DeskAsset, DeskBot, DeskBriefs, DeskCash, DeskCrypto, DeskJournal, DeskMarkets, DeskRadar, DeskStocks, DeskStocksHistory } from "@/lib/desk/types";
 import { coinOf, isStablecoin } from "@/lib/market/symbols";
 import { technicals } from "@/lib/market/technicals";
 import { isChartRange, isInterval, isMarket, RANGE_INTERVAL, rangeStart, type Market } from "@/lib/market/types";
@@ -95,8 +95,9 @@ function build(now: number, market: DemoMarket | null) {
   });
 
   // What the same portfolio was worth before, when there was a little less of everything.
+  const hadAt = (t: number) => 1 - 0.28 * Math.min(1, (now - t) / (540 * DAY));
   const worth = (t: number) => {
-    const had = 1 - 0.28 * Math.min(1, (now - t) / (540 * DAY));
+    const had = hadAt(t);
     const crypto = COINS.reduce((n, c) => n + of("crypto", coinOf(c.symbol)).at(t) * (c.worth ?? 1) * c.qty * (c.kind === "loan" ? -1 : 1), 0) * had + bot.worthAt(t);
     const stocks = held.reduce((n, h) => n + of("stock", h.symbol).at(t) * h.qty, BROKERAGE_CASH_USD) * had;
     return { crypto, stocks, cash: BANK_USD * had };
@@ -149,6 +150,16 @@ function build(now: number, market: DemoMarket | null) {
     vsPeakPct: (overview.net / peak - 1) * 100, hasBot: true, notices: [], ai: true,
   };
 
+  // The Stocks page's chart: the same shares, a little fewer of them further back, on each trading day.
+  const paidAll = held.reduce((n, h) => n + h.avgUsd * h.qty, 0);
+  const stockDays: DeskStocksHistory = {
+    currency: "USD", perUsd: 1,
+    points: of("stock", "VT").daily.filter((c) => c.t * 1000 >= now - 400 * DAY).map((c, i, all) => {
+      const end = i === all.length - 1 ? now : c.t * 1000 + DAY; // each day's close, and the last one is now
+      return { date: new Date(c.t * 1000).toISOString().slice(0, 10), value: held.reduce((n, h) => n + of("stock", h.symbol).at(end) * h.qty, 0) * hadAt(end), cost: paidAll * hadAt(end) };
+    }),
+  };
+
   const stocks: DeskStocks = {
     currency: "USD", perUsd: 1, status: "ok", updatedAt: now, signInExpires: null, pasteToFinish: false,
     // No cash moved today in the demo, so the account moved only as much as its shares.
@@ -187,7 +198,7 @@ function build(now: number, market: DemoMarket | null) {
     groups: groupsOf(last),
   };
 
-  return { journal, cash, botPage, markets, scored, now, of, last, brokerage, holdings, snapshots, overview, rows, radarPage, stocks, stories, briefs: briefsFor(rows, overview, now) };
+  return { journal, cash, botPage, markets, scored, now, of, last, brokerage, holdings, snapshots, overview, rows, radarPage, stocks, stockDays, stories, briefs: briefsFor(rows, overview, now) };
 }
 
 type World = ReturnType<typeof build>;
@@ -260,6 +271,7 @@ export async function answer(key: string, load: MarketLoader = noMarket): Promis
     case "ideas": return buildIdeas(w.rows);
     case "radar": return w.radarPage;
     case "stocks": return w.stocks;
+    case "stocks-history": return w.stockDays;
     case "asset": return asset(w, q);
     case "crypto": return crypto(w, q.get("range"));
     case "orders": return stock(w, q.get("symbol") ?? "");

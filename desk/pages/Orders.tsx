@@ -3,10 +3,11 @@
 import { useState } from "react";
 import type { PositionRow } from "@/app/portfolio/stocks/PositionsTable";
 import { arrange, type StockOrder } from "@/lib/desk/stock-order";
-import type { DeskStocks } from "@/lib/desk/types";
+import type { DeskStocks, DeskStocksHistory } from "@/lib/desk/types";
 import { fmtMoney, fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { ORDER_TYPE_LABEL, type OrderStatus } from "@/lib/schwab/order";
 import { inDemo } from "../demo/mode";
+import Gap from "../Gap";
 import { assetHref, href, refresh, send, useData, useQuery, type Answer } from "../store";
 import { Ask, Go, money, Show, signed, tone, when, whenInNewYork } from "../ui";
 
@@ -55,7 +56,48 @@ function SignIn({ s }: { s: DeskStocks }) {
   );
 }
 
+const CHART_KEY = "dk-stocks-chart";
+
+/** Closed unless it was left open on this device. */
+function useChartOpen(): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(CHART_KEY) === "open";
+    } catch {
+      return false;
+    }
+  });
+  const show = (next: boolean) => {
+    setOpen(next);
+    try {
+      if (next) localStorage.setItem(CHART_KEY, "open");
+      else localStorage.removeItem(CHART_KEY);
+    } catch { /* private browsing: it just won't be remembered */ }
+  };
+  return [open, show];
+}
+
+const nyToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(Date.now());
+
+/** Loaded only once the chart is opened. */
+function ValueAgainstCost() {
+  const history = useData<DeskStocksHistory>("stocks-history");
+  return (
+    <Show from={history} what="the chart">
+      {(h) => {
+        const today = nyToday();
+        return <Gap currency={h.currency} all={h.points.map((p) => ({
+          // Days sit at noon UTC on their date. Today's point is right now.
+          t: p.date === today ? Date.now() : Date.parse(`${p.date}T12:00:00Z`),
+          value: p.value * h.perUsd, cost: p.cost * h.perUsd,
+        }))} />;
+      }}
+    </Show>
+  );
+}
+
 function Account({ s }: { s: DeskStocks }) {
+  const [chart, showChart] = useChartOpen();
   const a = s.account!;
   const value = a.totalUsd - a.cashUsd;
   const moved = a.startUsd == null ? null : a.totalUsd - a.startUsd;
@@ -70,9 +112,13 @@ function Account({ s }: { s: DeskStocks }) {
     <>
       <div>
         <h1 className="dk-label">Schwab account</h1>
-        <div className="dk-figure">{cash(a.totalUsd)}</div>
+        <div className="dk-gapline">
+          <div className="dk-figure">{cash(a.totalUsd)}</div>
+          <button type="button" className="dk-option" aria-expanded={chart} aria-controls="dk-stockchart" onClick={() => showChart(!chart)}>{chart ? "Hide chart" : "Show chart"}</button>
+        </div>
         <p className="dk-soft">{s.updatedAt && `Loaded ${when(s.updatedAt)}`}</p>
       </div>
+      {chart && <div id="dk-stockchart" className="dk-stockchart"><ValueAgainstCost /></div>}
       <dl className="dk-held">
         {moved != null && <div><dt>Account day change</dt><dd className={tone(moved)}>{change(moved)} <small>{pct(moved, a.startUsd!)}</small></dd><dd className="dk-since">Schwab&apos;s count: cash, payouts and deposits included</dd></div>}
         <div><dt>Portfolio day change</dt><dd className={tone(day)}>{day == null ? "Unknown" : change(day)} <small>{day != null && pct(day, value - day)}</small></dd><dd className="dk-since">4pm last trading day to now</dd></div>

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { change, read } from "@/desk/source";
 import { assetHref, href, send } from "@/desk/store";
 import { BRIEF_KINDS } from "@/lib/ai/briefs-shared";
-import type { DeskAsset, DeskBot, DeskBriefs, DeskCash, DeskCrypto, DeskJournal, DeskMarkets, DeskOverview, DeskRadar, DeskStocks } from "@/lib/desk/types";
+import type { DeskAsset, DeskBot, DeskBriefs, DeskCash, DeskCrypto, DeskJournal, DeskMarkets, DeskOverview, DeskRadar, DeskStocks, DeskStocksHistory } from "@/lib/desk/types";
 import { CHART_RANGES, INTERVALS } from "@/lib/market/types";
 
 const at = (pathname: string) => vi.stubGlobal("window", { location: { pathname } });
@@ -28,7 +28,7 @@ const onlyPublic = () => {
 
 describe("the public demo never asks for real data", () => {
   it("answers every page, asking only for public prices", async () => {
-    const keys = ["overview", "ideas", "news", "radar", "stocks", "briefs", "briefs?id=demo-1", "cash", "journal", "alerts", "bot", "markets", "news?all=1", ...["1w", "1m", "3m", "1y"].map((r) => `crypto?range=${r}`)];
+    const keys = ["overview", "ideas", "news", "radar", "stocks", "stocks-history", "briefs", "briefs?id=demo-1", "cash", "journal", "alerts", "bot", "markets", "news?all=1", ...["1w", "1m", "3m", "1y"].map((r) => `crypto?range=${r}`)];
     for (const [market, symbol] of SYMBOLS) {
       keys.push(`news?market=${market}&symbol=${symbol}`, `orders?symbol=${symbol}`);
       for (const range of CHART_RANGES) keys.push(`asset?market=${market}&symbol=${symbol}&range=${range}`);
@@ -110,6 +110,10 @@ describe("the sample portfolio adds up", () => {
     for (const g of markets.groups) for (const i of g.items) expect(await answer(`asset?market=${g.market}&symbol=${i.symbol}`), i.symbol).toBeTruthy();
     expect(b.list.every((x) => BRIEF_KINDS.includes(x.kind))).toBe(true);
     expect(r.risk.volatilityPct).toBeGreaterThan(5);
+    const days = ((await answer("stocks-history")) as DeskStocksHistory).points;
+    expect(days.length).toBeGreaterThan(200);
+    expect(days.every((d, i) => d.value > 0 && d.cost > 0 && (i === 0 || d.date > days[i - 1].date))).toBe(true);
+    expect(days.at(-1)!.value).toBeCloseTo(s.positions.reduce((n, p) => n + p.value, 0), 0);
 
     for (const [market, symbol] of SYMBOLS) for (const bars of INTERVALS) {
       const a = (await answer(`asset?market=${market}&symbol=${symbol}&range=1y&bars=${bars}`)) as DeskAsset;

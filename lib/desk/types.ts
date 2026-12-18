@@ -159,6 +159,13 @@ export interface DeskNews {
   assets: string[];
 }
 
+/** The Stocks page's chart: the shares' value and their cost, by New York day, in US dollars. The last point is now. */
+export interface DeskStocksHistory {
+  currency: string;
+  perUsd: number;
+  points: { date: string; value: number; cost: number }[];
+}
+
 export interface DeskStocks {
   /** For showing account amounts. Everything below is in US dollars. */
   currency: string;

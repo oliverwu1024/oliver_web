@@ -39,6 +39,7 @@ pub mod records;
 pub mod risk;
 pub mod schedule;
 pub mod schwab;
+pub mod stock_history;
 pub mod stocks;
 pub mod store;
 pub mod telegram;
