@@ -367,7 +367,7 @@ const NOT_BUYING: &str = "it needs ORDERS_ENABLED=1, SCHWAB_CLIENT_ID and SCHWAB
 
 /// Public market data for the demo. The site passes it on to anyone, so it never holds anything of the owner's.
 async fn demo_market(State(app): State<Shared>) -> Response {
-    match crate::demo::market(&app, jiff::Timestamp::now().as_millisecond()).await {
+    match crate::demo::market(app, jiff::Timestamp::now().as_millisecond()).await {
         Some(s) => Json(s).into_response(),
         None => problem(StatusCode::SERVICE_UNAVAILABLE, "No market data yet".into()),
     }

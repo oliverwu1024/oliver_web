@@ -132,7 +132,7 @@ export default function App({ currency, signOut }: { currency: string; signOut: 
       <Page />
       {inDemo() && (
         <p className="dk-demo">
-          <span><b>Sample data.</b> The holdings, prices, news and briefs are all made up.</span>
+          <span><b>Sample portfolio.</b> The holdings, trades, cash and briefs are made up. Prices and headlines are real.</span>
           {/* Plain links on purpose: they leave this app. */}
           <span className="dk-links"><a href="https://github.com/oliverwu1024/oliver_web/tree/main/desk">See the code</a><a href="/#projects">Back to the site</a></span>
         </p>

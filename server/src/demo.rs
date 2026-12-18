@@ -9,7 +9,7 @@ use crate::news::{Followed, Story, news};
 use crate::web::App;
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use tokio::sync::Mutex;
 
 /// Fixed on purpose. It must never be built from the owner's holdings, watchlist or alerts.
@@ -101,16 +101,20 @@ async fn build(app: &App, now: i64) -> Snapshot {
 }
 
 /// The kept snapshot while it is fresh, otherwise a new one. An old one beats none.
-pub async fn market(app: &App, now: i64) -> Option<Snapshot> {
-    let mut kept = KEPT.lock().await;
-    if let Some(s) = kept.as_ref().filter(|s| now - s.built_at < GOOD_FOR_MS) {
-        return Some(s.clone());
-    }
-    let new = build(app, now).await;
-    if !new.bars.is_empty() {
-        *kept = Some(new);
-    }
-    kept.clone()
+/// The work runs on its own, so a visitor who stops waiting doesn't stop it halfway.
+pub async fn market(app: Arc<App>, now: i64) -> Option<Snapshot> {
+    let work = tokio::spawn(async move {
+        let mut kept = KEPT.lock().await;
+        if let Some(s) = kept.as_ref().filter(|s| now - s.built_at < GOOD_FOR_MS) {
+            return Some(s.clone());
+        }
+        let new = build(&app, now).await;
+        if !new.bars.is_empty() {
+            *kept = Some(new);
+        }
+        kept.clone()
+    });
+    work.await.ok().flatten()
 }
 
 #[cfg(test)]
