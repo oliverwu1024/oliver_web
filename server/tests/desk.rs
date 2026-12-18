@@ -173,6 +173,22 @@ fn schwab_accounts_are_exact_or_refused() {
 }
 
 #[test]
+fn schwab_start_of_day_value_needs_every_account() {
+    let acct = |now: f64, start: Option<f64>| {
+        let mut a = json!({ "securitiesAccount": { "positions": [], "currentBalances": { "liquidationValue": now } } });
+        if let Some(s) = start {
+            a["securitiesAccount"]["initialBalances"] = json!({ "liquidationValue": s });
+        }
+        a
+    };
+    let both = parse_accounts(&json!([acct(1000.0, Some(1010.0)), acct(10.0, Some(9.0))])).expect("parses");
+    assert!((both.start_usd.expect("both accounts said") - 1019.0).abs() < 1e-9);
+    assert!((both.total_usd - 1010.0).abs() < 1e-9);
+    // One account without it: unknown, never a partial sum.
+    assert_eq!(parse_accounts(&json!([acct(1000.0, Some(1010.0)), acct(10.0, None)])).expect("parses").start_usd, None);
+}
+
+#[test]
 fn news_stories() {
     let g = golden();
     let n = &g["news"];

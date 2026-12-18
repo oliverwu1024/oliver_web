@@ -322,6 +322,10 @@ pub struct Account {
     /// The account's total less its positions. Below zero on margin.
     pub cash_usd: f64,
     pub total_usd: f64,
+    /// The account's value at the last close, as Schwab counts it. None if any account
+    /// didn't say. The total less this is Schwab's own day change, cash included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_usd: Option<f64>,
 }
 
 /// Adds up every account. Strict on purpose: a missing number is an error, never a
@@ -330,9 +334,11 @@ pub fn parse_accounts(body: &Value) -> Option<Account> {
     let accounts = body.as_array().filter(|a| !a.is_empty())?;
     let mut found: Vec<(Position, Option<f64>)> = Vec::new();
     let mut total_usd = 0.0;
+    let mut start_usd = Some(0.0);
     for entry in accounts {
         let account = &entry["securitiesAccount"];
         total_usd += account["currentBalances"]["liquidationValue"].as_f64()?;
+        start_usd = start_usd.zip(account["initialBalances"]["liquidationValue"].as_f64()).map(|(a, b)| a + b);
         for p in account["positions"].as_array().into_iter().flatten() {
             let symbol = p["instrument"]["symbol"].as_str().unwrap_or_default().trim().replacen('/', ".", 1);
             if symbol.is_empty() {
@@ -368,7 +374,7 @@ pub fn parse_accounts(body: &Value) -> Option<Account> {
         .collect();
     positions.sort_by(|a, b| b.value_usd.total_cmp(&a.value_usd));
     let cash_usd = total_usd - positions.iter().map(|p| p.value_usd).sum::<f64>();
-    Some(Account { positions, cash_usd, total_usd })
+    Some(Account { positions, cash_usd, total_usd, start_usd })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
