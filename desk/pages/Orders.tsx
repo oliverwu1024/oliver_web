@@ -58,6 +58,7 @@ function SignIn({ s }: { s: DeskStocks }) {
 function Account({ s }: { s: DeskStocks }) {
   const a = s.account!;
   const value = a.totalUsd - a.cashUsd;
+  const moved = a.startUsd == null ? null : a.totalUsd - a.startUsd;
   const day = s.positions.reduce<number | null>((n, p) => (n == null || p.dayChange == null ? null : n + p.dayChange), 0);
   const costed = s.positions.filter((p) => p.cost != null);
   const cost = costed.reduce((n, p) => n + p.cost!, 0);
@@ -74,6 +75,7 @@ function Account({ s }: { s: DeskStocks }) {
       </div>
       <dl className="dk-held">
         <div><dt>Day change</dt><dd className={tone(day)}>{day == null ? "Unknown" : change(day)} <small>{day != null && pct(day, value - day)}</small></dd><dd className="dk-since">4pm last trading day to now</dd></div>
+        {moved != null && <div><dt>Account day change</dt><dd className={tone(moved)}>{change(moved)} <small>{pct(moved, a.startUsd!)}</small></dd><dd className="dk-since">Schwab&apos;s count: cash, payouts and deposits included</dd></div>}
         <div><dt>Portfolio gain/loss</dt><dd className={tone(gain)}>{change(gain)} <small>{pct(gain, cost)}</small></dd></div>
         <div><dt>Current market value</dt><dd>{cash(value)}</dd></div>
         <div><dt>Cost basis</dt><dd>{cash(cost)}</dd></div>

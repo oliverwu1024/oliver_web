@@ -145,7 +145,7 @@ pub async fn page(app: &App, currency: &str, now: i64) -> Value {
         "updatedAt": b.updated_at,
         "signInExpires": b.sign_in_expires,
         "pasteToFinish": !app.schwab_callback().ends_with("/api/schwab/callback"),
-        "account": b.data.as_ref().map(|a| json!({ "totalUsd": a.total_usd, "cashUsd": a.cash_usd })),
+        "account": b.data.as_ref().map(|a| json!({ "totalUsd": a.total_usd, "cashUsd": a.cash_usd, "startUsd": a.start_usd })),
         "positions": position_rows(b.data.as_ref(), &quotes),
         "order": self::listed(listed),
         "orders": &orders[..orders.len().min(30)],

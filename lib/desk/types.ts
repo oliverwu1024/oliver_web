@@ -168,7 +168,8 @@ export interface DeskStocks {
   signInExpires: number | null;
   /** Schwab sends the browser to an address only the owner can copy back. */
   pasteToFinish: boolean;
-  account: { totalUsd: number; cashUsd: number } | null;
+  /** startUsd: the account's value at the last close, as Schwab counts it. */
+  account: { totalUsd: number; cashUsd: number; startUsd?: number | null } | null;
   positions: PositionRow[];
   /** How the owner wants them listed. */
   order: StockOrder;

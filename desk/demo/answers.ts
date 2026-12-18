@@ -146,7 +146,8 @@ function build(now: number) {
 
   const stocks: DeskStocks = {
     currency: "USD", perUsd: 1, status: "ok", updatedAt: now, signInExpires: null, pasteToFinish: false,
-    account: { totalUsd: brokerage.totalUsd, cashUsd: BROKERAGE_CASH_USD },
+    // No cash moved today in the demo, so the account moved only as much as its shares.
+    account: { totalUsd: brokerage.totalUsd, cashUsd: BROKERAGE_CASH_USD, startUsd: brokerage.totalUsd - brokerage.positions.reduce((n, p) => n + p.dayChangeUsd!, 0) },
     positions: brokerage.positions.map((p) => {
       const { price, pct } = last("stock", p.symbol);
       const cost = p.avgUsd! * p.qty;
