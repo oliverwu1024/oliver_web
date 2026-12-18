@@ -12,7 +12,7 @@ import { inRust, rustOnly, rustServer } from "./rust-server";
 const PAGES = ["overview", "crypto", "radar", "ideas", "news", "asset", "markets", "bot", "cash", "journal", "briefs", "alerts"];
 
 /** These two only once Rust has Schwab's keys. "orders" here is the lookup on the buy page. Buying never goes through this file. */
-const SCHWAB_PAGES = ["stocks", "orders"];
+const SCHWAB_PAGES = ["stocks", "orders", "stocks-history"];
 
 /** An address the check page uses to say "answer here", so it never compares Rust with itself. */
 export const HERE = "https://site.invalid";

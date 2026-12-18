@@ -106,6 +106,15 @@ th[aria-sort="descending"] .dk-sort { color: var(--foreground) !important; text-
 .dk-amounts span { position: absolute; right: 0; transform: translateY(-50%); white-space: nowrap; }
 .dk-under { grid-column: 2; }
 .dk-cursor { stroke: var(--level); }
+.dk-gap { height: 260px; }
+.dk-line path.dk-gap-up { fill: var(--gain); fill-opacity: .22; stroke: none; }
+.dk-line path.dk-gap-down { fill: var(--loss); fill-opacity: .22; stroke: none; }
+.dk-gap-cost { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.dk-gapnow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.dk-legend::before { content: ""; display: inline-block; width: 14px; margin-right: 6px; vertical-align: middle; border-top: 2px solid var(--accent); }
+.dk-legend-cost::before { border-top: 2px dashed var(--muted); }
+.dk-stockchart { border-top: 1px solid var(--dk-line); padding-top: 20px; }
+.dk-gapline { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
 .dk-ends { display: flex; justify-content: space-between; }
 .dk-bar { display: flex; gap: 2px; height: 12px; }
 .dk-bar > div { flex: 1 1 0; min-width: 3px; }

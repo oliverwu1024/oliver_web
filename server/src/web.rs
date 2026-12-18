@@ -373,6 +373,18 @@ async fn demo_market(State(app): State<Shared>) -> Response {
     }
 }
 
+/// The Stocks page's chart: shares' value against their cost, by day. Asked for only when it's opened.
+async fn stocks_history(State(app): State<Shared>, headers: HeaderMap) -> Response {
+    if app.schwab.keys.is_none() {
+        return not_ready();
+    }
+    let now = jiff::Timestamp::now().as_millisecond();
+    let (shown, b) = tokio::join!(crate::fx::display(&app.net, currency(&headers)), crate::schwab::brokerage(&app));
+    let live = b.data.as_ref().filter(|_| b.status == crate::schwab::Status::Ok);
+    let points = crate::stock_history::page(&app, live, now).await;
+    Json(json!({ "currency": shown.currency, "perUsd": shown.per_usd, "points": points })).into_response()
+}
+
 async fn stocks_page(State(app): State<Shared>, headers: HeaderMap) -> Response {
     if app.schwab.keys.is_none() {
         return not_ready(); // the site still looks after Schwab
@@ -612,6 +624,7 @@ pub fn router(app: App) -> Router {
         .route("/api/telegram/handle", axum::routing::post(telegram))
         .route("/api/jobs/{name}", axum::routing::post(job))
         .route("/api/desk/stocks", get(stocks_page))
+        .route("/api/desk/stocks-history", get(stocks_history))
         .route("/api/demo/market", get(demo_market))
         .route("/api/desk/orders", get(lookup).post(order_step))
         .route("/api/schwab/{step}", axum::routing::post(schwab_step))

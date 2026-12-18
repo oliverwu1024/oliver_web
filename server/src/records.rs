@@ -83,7 +83,14 @@ pub async fn take_snapshot(app: &App) -> Result<Taken, Problem> {
         return Ok(Taken::Skipped("No real crypto data configured (demo mode)"));
     }
     let rates = rates.unwrap_or_else(|| HashMap::from([("USD".to_owned(), 1.0)]));
-    let new = today(&p, &cash, &stocks, rates, now_ms());
+    let now = now_ms();
+    // Its own record, and only when Schwab answered just now, so a stale copy never becomes a day.
+    if stocks.status == crate::schwab::Status::Ok
+        && let Some(account) = &stocks.data
+    {
+        crate::stock_history::record(app, account, now).await;
+    }
+    let new = today(&p, &cash, &stocks, rates, now);
     // Unreadable isn't the same as empty: saving over it would lose the whole history.
     let mut days: Vec<Snapshot> = app.store.read("snapshots").await?.unwrap_or_default();
     let taken = record(&mut days, new);
@@ -94,8 +101,18 @@ pub async fn take_snapshot(app: &App) -> Result<Taken, Problem> {
 }
 
 /// What can't be rebuilt. Sign-ins, remembered prices and chats are left out on purpose.
-const BACKED_UP: [&str; 9] =
-    ["cash", "snapshots", "journal", "briefs", "orders", "targets", "watchlist", "alerts", "stock-order"];
+const BACKED_UP: [&str; 10] = [
+    "cash",
+    "snapshots",
+    "journal",
+    "briefs",
+    "orders",
+    "targets",
+    "watchlist",
+    "alerts",
+    "stock-order",
+    "stock-history",
+];
 
 /// Sends the saved documents, still encrypted, to the owner's Telegram: a copy that survives
 /// losing the database. `scripts/open-backup.mjs` opens it.
