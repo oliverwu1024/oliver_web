@@ -73,11 +73,11 @@ function Account({ s }: { s: DeskStocks }) {
         <p className="dk-soft">{s.updatedAt && `Loaded ${when(s.updatedAt)}`}</p>
       </div>
       <dl className="dk-held">
-        <div><dt>Day change</dt><dd className={tone(day)}>{day == null ? "Unknown" : change(day)} <small>{day != null && pct(day, value - day)}</small></dd></div>
-        <div><dt>Gain or loss</dt><dd className={tone(gain)}>{change(gain)} <small>{pct(gain, cost)}</small></dd></div>
-        <div><dt>In shares</dt><dd>{cash(value)}</dd></div>
-        <div><dt>Paid for them</dt><dd>{cash(cost)}</dd></div>
-        <div><dt>Cash</dt><dd>{cash(a.cashUsd)}</dd></div>
+        <div><dt>Day change</dt><dd className={tone(day)}>{day == null ? "Unknown" : change(day)} <small>{day != null && pct(day, value - day)}</small></dd><dd className="dk-since">4pm last trading day to now</dd></div>
+        <div><dt>Portfolio gain/loss</dt><dd className={tone(gain)}>{change(gain)} <small>{pct(gain, cost)}</small></dd></div>
+        <div><dt>Current market value</dt><dd>{cash(value)}</dd></div>
+        <div><dt>Cost basis</dt><dd>{cash(cost)}</dd></div>
+        <div><dt>Idle cash</dt><dd>{cash(a.cashUsd)}</dd></div>
       </dl>
     </>
   );
