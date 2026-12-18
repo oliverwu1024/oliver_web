@@ -7,7 +7,7 @@ import type { Buy } from "@/lib/journal/journal";
 import type { Market } from "@/lib/market/types";
 import type { CashRow } from "@/lib/portfolio/cash-shared";
 import { ASSETS, dice, type Prices } from "./prices";
-import { STORIES } from "./words";
+import type { NewsItem } from "@/lib/news/rss";
 
 /** The sample cash, journal, trading bot, alerts and markets. */
 
@@ -25,15 +25,15 @@ export const cashAccounts = (now: number): CashRow[] => [
 
 /** Market, symbol, days ago, amount, why. */
 const BUYS: [Market, string, number, number, string][] = [
-  ["crypto", "ETH", 9, 0.4, "Down a fifth in two months and nothing about it has changed. Adding a little at the first level."],
-  ["stock", "HRBR", 16, 8, "The outlook cut looks like one slow quarter. Small size in case I'm wrong."],
+  ["crypto", "ETH", 9, 0.4, "Adding a little at the first buying level."],
+  ["stock", "MSFT", 16, 2, "Small size, adding over time."],
   ["crypto", "BTC", 48, 0.02, "Regular monthly buy."],
-  ["stock", "WSHR", 75, 20, "Monthly savings go into the broad fund first."],
+  ["stock", "VT", 75, 20, "Monthly savings go into the broad fund first."],
   ["crypto", "SOL", 120, 10, "Building this up to its target share."],
-  ["stock", "TDWL", 150, 24, "Steady business, pays a dividend, and it doesn't move with my technology stocks."],
-  ["crypto", "BTC", 265, 0.04, "Dearer than my first buy. I add on a schedule, so sometimes it will be."],
+  ["stock", "JNJ", 150, 5, "Pays a dividend, and doesn't move much with my technology shares."],
+  ["crypto", "BTC", 265, 0.04, "I add on a schedule, whatever the price."],
   ["crypto", "ETH", 330, 0.9, "First buy. Planning to hold for years."],
-  ["stock", "QRRY", 380, 12, "Chips are needed whoever wins in AI."],
+  ["stock", "NVDA", 380, 6, "Chips are needed whoever wins in AI."],
   ["crypto", "BTC", 410, 0.05, "First buy."],
 ];
 
@@ -126,14 +126,17 @@ export function botOf(of: PricesOf, now: number): { data: BotData; worthAt: (t: 
 
 // ---- alerts, markets and news
 
-export const alertsOf = (now: number): DeskAlerts => ({
+/** Levels a little away from today's prices, whatever they are. */
+const near = (price: number, by: number) => Number((price * by).toPrecision(2));
+
+export const alertsOf = (last: (market: Market, symbol: string) => { price: number }, now: number): DeskAlerts => ({
   telegram: true,
   settings: {
     ...DEFAULT_SETTINGS,
     levels: [
-      { id: "demo-1", market: "stock", symbol: "HRBR", direction: "below", price: 135 },
-      { id: "demo-2", market: "crypto", symbol: "BTC", direction: "below", price: 78000 },
-      { id: "demo-3", market: "crypto", symbol: "SOL", direction: "above", price: 150, firedAt: now - 2 * DAY },
+      { id: "demo-1", market: "stock", symbol: "MSFT", direction: "below", price: near(last("stock", "MSFT").price, 0.93) },
+      { id: "demo-2", market: "crypto", symbol: "BTC", direction: "below", price: near(last("crypto", "BTC").price, 0.9) },
+      { id: "demo-3", market: "crypto", symbol: "SOL", direction: "above", price: near(last("crypto", "SOL").price, 0.97), firedAt: now - 2 * DAY },
     ],
   },
 });
@@ -147,5 +150,5 @@ export function groupsOf(last: (market: Market, symbol: string) => { price: numb
   return [group("crypto", "Coins", () => true), group("stock", "ETFs", fund), group("stock", "Companies", (n) => !fund(n))];
 }
 
-export const newsPage = (now: number): DeskNewsPage =>
-  buildNews(STORIES(now), ASSETS.map(({ market, symbol }) => ({ market, symbol })));
+export const newsPage = (stories: NewsItem[]): DeskNewsPage =>
+  buildNews(stories, ASSETS.map(({ market, symbol }) => ({ market, symbol })));

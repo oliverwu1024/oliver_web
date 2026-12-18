@@ -365,6 +365,14 @@ async fn telegram(State(app): State<Shared>, Json(update): Json<serde_json::Valu
 
 const NOT_BUYING: &str = "it needs ORDERS_ENABLED=1, SCHWAB_CLIENT_ID and SCHWAB_CLIENT_SECRET";
 
+/// Public market data for the demo. The site passes it on to anyone, so it never holds anything of the owner's.
+async fn demo_market(State(app): State<Shared>) -> Response {
+    match crate::demo::market(&app, jiff::Timestamp::now().as_millisecond()).await {
+        Some(s) => Json(s).into_response(),
+        None => problem(StatusCode::SERVICE_UNAVAILABLE, "No market data yet".into()),
+    }
+}
+
 async fn stocks_page(State(app): State<Shared>, headers: HeaderMap) -> Response {
     if app.schwab.keys.is_none() {
         return not_ready(); // the site still looks after Schwab
@@ -604,6 +612,7 @@ pub fn router(app: App) -> Router {
         .route("/api/telegram/handle", axum::routing::post(telegram))
         .route("/api/jobs/{name}", axum::routing::post(job))
         .route("/api/desk/stocks", get(stocks_page))
+        .route("/api/demo/market", get(demo_market))
         .route("/api/desk/orders", get(lookup).post(order_step))
         .route("/api/schwab/{step}", axum::routing::post(schwab_step))
         .route("/api/login/start", axum::routing::post(login_start))
