@@ -29,7 +29,7 @@ const ORDERS: &str = "orders";
 const SCHEDULED: &str = "scheduled-orders";
 const TICKET: &str = "order-ticket";
 const TICKET_MS: i64 = 90_000;
-const MOST_SCHEDULED: usize = 10;
+const MOST_SCHEDULED: usize = 40;
 const KEEP: usize = 200;
 /// A market order is stopped if the price rose by more than this since the review.
 const MOST_RISE: f64 = 1.005;
