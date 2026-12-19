@@ -7,7 +7,7 @@ import { comingUp, nextBriefs } from "@/lib/desk/coming";
 import { toDip } from "@/lib/desk/dip";
 import { buildIdeas } from "@/lib/desk/ideas";
 import { buildOverview } from "@/lib/desk/overview";
-import type { DeskAsset, DeskBot, DeskBriefs, DeskCash, DeskCrypto, DeskJournal, DeskMarkets, DeskRadar, DeskStocks, DeskStocksHistory } from "@/lib/desk/types";
+import type { DeskAsset, DeskBot, DeskBriefs, DeskCash, DeskCrypto, DeskJournal, DeskListDraft, DeskListRow, DeskMarkets, DeskRadar, DeskStocks, DeskStocksHistory } from "@/lib/desk/types";
 import { coinOf, isStablecoin } from "@/lib/market/symbols";
 import { technicals } from "@/lib/market/technicals";
 import { isChartRange, isInterval, isMarket, RANGE_INTERVAL, rangeStart, type Market } from "@/lib/market/types";
@@ -297,6 +297,29 @@ export async function answer(key: string, load: MarketLoader = noMarket): Promis
   }
 }
 
+/** A pasted list of "TICKER dollars" lines, checked against the demo's prices. Null if it isn't one. */
+export function demoList(text: string, priceOf: (symbol: string) => number | null): DeskListDraft | null {
+  const lines = [...text.matchAll(/^\s*([A-Za-z][A-Za-z.]{0,6})\s+\$?(\d+(?:\.\d+)?)\s*$/gm)];
+  if (lines.length < 2) return null;
+  const rows: DeskListRow[] = lines.map(([, typed, amount]) => {
+    const symbol = typed.toUpperCase();
+    const usd = Number(amount);
+    const price = priceOf(symbol);
+    if (price == null) return { symbol, usd, problem: "The demo doesn't have this ticker, so it's left out" };
+    const d = parseDraft({ symbol, type: "MARKET", by: "usd", size: amount }, null);
+    if (typeof d === "string") return { symbol, usd, problem: d };
+    const s = sizeOrder(d, price, price);
+    return { symbol, usd, priceUsd: price, shares: s.shares, costUsd: s.amountUsd, toppedUp: s.toppedUp };
+  });
+  const rest = text.match(/rest[^\n]*\b([A-Z]{2,5})\b/m)?.[1];
+  const totalUsd = rows.reduce((n, r) => n + (r.costUsd ?? 0), 0);
+  const cash = 50;
+  return {
+    id: "demo-list", rows, rest: rest && priceOf(rest) != null ? { symbol: rest, estimateUsd: Math.max(0, Math.floor((cash - totalUsd) * 100) / 100) } : null,
+    totalUsd: Math.round(totalUsd * 100) / 100, cashUsd: cash, freeUsd: cash, setAsideUsd: 0, startAt: Date.now(), startsNow: true, expires: Date.now() + 15 * 60_000, warnings: [],
+  };
+}
+
 /** Changes: an order can be reviewed, and the rest politely does nothing. */
 export async function pretend(path: string, body: unknown, load: MarketLoader = noMarket): Promise<unknown> {
   const w = await current(load);
@@ -319,7 +342,10 @@ export async function pretend(path: string, body: unknown, load: MarketLoader = 
   if (path === "orders") return { done: true, ok: true, message: "That's as far as the demo goes. No order was sent, because there is no account behind it." };
   if (path === "act/ask") {
     const turns = (b.turns ?? []) as { text: string }[];
-    const text = answerTo(turns.at(-1)?.text ?? "", w.radarPage, w.overview);
+    const asked = turns.at(-1)?.text ?? "";
+    const list = demoList(asked, (symbol) => (assetOf("stock", symbol) ? w.last("stock", symbol).price : null));
+    if (list) return { ok: true, text: `In the demo I check lists against its own prices. **${list.rows.filter((r) => !r.problem).length} orders, about $${list.totalUsd.toFixed(2)}**${list.rest ? `, then the rest of the cash to ${list.rest.symbol}` : ""}. Tickers the demo doesn't have are left out. Confirm here sends nothing: there is no account behind it.`, sources: [], list };
+    const text = answerTo(asked, w.radarPage, w.overview);
     return text ? { ok: true, text, sources: [] } : { ok: false, message: "Claude isn't connected to the demo. The three example questions have answers written in advance." };
   }
   if (path === "act/brief") return { ok: false, message: "Claude isn't connected to the demo, so it can't write a new one. The saved briefs show what they look like." };

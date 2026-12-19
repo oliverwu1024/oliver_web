@@ -166,3 +166,13 @@ describe("real prices and headlines", () => {
     expect((await answer("news?all=1")) as { stories: { source: string }[] }).toMatchObject({ stories: expect.arrayContaining([expect.objectContaining({ source: "Sample news" })]) });
   });
 });
+
+it("checks a pasted order list against the demo's own prices, and leaves out tickers it doesn't have", async () => {
+  const { demoList } = await import("@/desk/demo/answers");
+  const price = (s: string) => ({ VT: 132.4, MSFT: 482.6, VGT: 705.2 })[s] ?? null;
+  expect(demoList("What should I add this week?", price)).toBeNull();
+  const list = demoList("Buy these:\nVT 5\nmsft 1\nVOO 6\nthen the rest of my cash to VGT", price)!;
+  expect(list.rows.map((r) => [r.symbol, r.problem == null])).toEqual([["VT", true], ["MSFT", true], ["VOO", false]]);
+  expect(list.rows[1]).toMatchObject({ shares: 0.0021, toppedUp: true });
+  expect(list.rest?.symbol).toBe("VGT");
+});

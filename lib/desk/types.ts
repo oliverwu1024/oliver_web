@@ -184,6 +184,8 @@ export interface DeskStocks {
   scheduled: Scheduled[];
   /** The order list from the AI chat being sent, or the last one, finished. */
   orderList?: DeskListRun | null;
+  /** That list's own orders, as they went. */
+  orderListOrders?: OrderRecord[];
   buying: {
     enabled: boolean;
     watching: string[];
