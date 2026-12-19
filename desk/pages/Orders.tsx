@@ -100,7 +100,6 @@ function Account({ s }: { s: DeskStocks }) {
   const [chart, showChart] = useChartOpen();
   const a = s.account!;
   const value = a.totalUsd - a.cashUsd;
-  const moved = a.startUsd == null ? null : a.totalUsd - a.startUsd;
   const day = s.positions.reduce<number | null>((n, p) => (n == null || p.dayChange == null ? null : n + p.dayChange), 0);
   const costed = s.positions.filter((p) => p.cost != null);
   const cost = costed.reduce((n, p) => n + p.cost!, 0);
@@ -111,16 +110,16 @@ function Account({ s }: { s: DeskStocks }) {
   return (
     <>
       <div>
-        <h1 className="dk-label">Schwab account</h1>
+        <h1 className="dk-label">Portfolio market value</h1>
         <div className="dk-gapline">
-          <div className="dk-figure">{cash(a.totalUsd)}</div>
+          <div className="dk-figure">{cash(value)}</div>
           <button type="button" className="dk-option" aria-expanded={chart} aria-controls="dk-stockchart" onClick={() => showChart(!chart)}>{chart ? "Hide chart" : "Show chart"}</button>
         </div>
         <p className="dk-soft">{s.updatedAt && `Loaded ${when(s.updatedAt)}`}</p>
       </div>
       {chart && <div id="dk-stockchart" className="dk-stockchart"><ValueAgainstCost /></div>}
       <dl className="dk-held">
-        {moved != null && <div><dt>Account day change</dt><dd className={tone(moved)}>{change(moved)} <small>{pct(moved, a.startUsd!)}</small></dd><dd className="dk-since">Schwab&apos;s count: cash, payouts and deposits included</dd></div>}
+        <div><dt>Schwab account</dt><dd>{cash(a.totalUsd)}</dd><dd className="dk-since">Market value and idle cash</dd></div>
         <div><dt>Portfolio day change</dt><dd className={tone(day)}>{day == null ? "Unknown" : change(day)} <small>{day != null && pct(day, value - day)}</small></dd><dd className="dk-since">4pm last trading day to now</dd></div>
         <div><dt>Portfolio market value</dt><dd>{cash(value)}</dd></div>
         <div><dt>Portfolio gain/loss</dt><dd className={tone(gain)}>{change(gain)} <small>{pct(gain, cost)}</small></dd></div>
