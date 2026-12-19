@@ -1,7 +1,7 @@
 //! Briefs: Claude writes them from our numbers and the news. If it can't, a
 //! plain one with only the numbers goes out, so a brief always arrives.
 
-use crate::ai::{self, Deadline, Source, Task, Unavailable, now_ms};
+use crate::ai::{self, Deadline, Model, Source, Task, Unavailable, now_ms};
 use crate::candles::Market;
 use crate::context::{self, Context, cut, iso};
 use crate::hyperliquid;
@@ -51,9 +51,10 @@ pub fn kind(name: &str) -> Option<&'static Kind> {
 impl Kind {
     fn task(&self) -> Task {
         match self.task.as_str() {
-            "brief-weekly" => Task { name: "brief-weekly", effort: "high", max_tokens: 16_000 },
-            "brief-monthly" => Task { name: "brief-monthly", effort: "high", max_tokens: 16_000 },
-            _ => Task { name: "brief-daily", effort: "medium", max_tokens: 12_000 },
+            // The weekly and monthly ones look further and are few, so they get Opus. The daily ones are Sonnet.
+            "brief-weekly" => Task { name: "brief-weekly", model: Model::Opus, effort: "high", max_tokens: 16_000 },
+            "brief-monthly" => Task { name: "brief-monthly", model: Model::Opus, effort: "high", max_tokens: 16_000 },
+            _ => Task { name: "brief-daily", model: Model::Sonnet, effort: "medium", max_tokens: 12_000 },
         }
     }
 }

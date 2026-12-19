@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-const MODEL: &str = "claude-opus-5-5";
 /// The site waits five minutes for a job. Give up earlier, to have time to save and send something.
 const LONGEST: Duration = Duration::from_secs(240);
 const TRIES: u32 = 3;
@@ -65,14 +64,44 @@ pub async fn usage(store: &Store, now: i64) -> Usage {
     saved.filter(|u| u.month == month).unwrap_or(Usage { month, ..Usage::default() })
 }
 
+/// Which Claude a task uses. Opus where depth or money matters, Sonnet for routine work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Model {
+    Opus,
+    Sonnet,
+}
+
+impl Model {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Opus => "claude-opus-5-5",
+            Self::Sonnet => "claude-sonnet-5-5",
+        }
+    }
+
+    /// List prices in dollars per million tokens: input, output, 5-minute cache write, cache read.
+    fn prices(self) -> [f64; 4] {
+        match self {
+            Self::Opus => [4.0, 20.0, 5.0, 0.2],
+            Self::Sonnet => [2.0, 10.0, 2.5, 0.1],
+        }
+    }
+
+    /// Dollars for one call. Web searches are $10 per 1,000 on both.
+    pub fn cost_usd(self, used: &Value) -> f64 {
+        let n = |v: &Value| v.as_f64().unwrap_or(0.0);
+        let [input, output, write, read] = self.prices();
+        let per_million = n(&used["input_tokens"]) * input
+            + n(&used["output_tokens"]) * output
+            + n(&used["cache_creation_input_tokens"]) * write
+            + n(&used["cache_read_input_tokens"]) * read;
+        per_million / 1e6 + n(&used["server_tool_use"]["web_search_requests"]) * 0.01
+    }
+}
+
 /// Dollars for one call, at Opus 5.5's list prices.
 pub fn cost_usd(used: &Value) -> f64 {
-    let n = |v: &Value| v.as_f64().unwrap_or(0.0);
-    let per_million = n(&used["input_tokens"]) * 4.0
-        + n(&used["output_tokens"]) * 20.0
-        + n(&used["cache_creation_input_tokens"]) * 5.0
-        + n(&used["cache_read_input_tokens"]) * 0.2;
-    per_million / 1e6 + n(&used["server_tool_use"]["web_search_requests"]) * 0.01
+    Model::Opus.cost_usd(used)
 }
 
 pub fn now_ms() -> i64 {
@@ -91,6 +120,7 @@ pub async fn can_spend(app: &App) -> Result<&Claude, Unavailable> {
 #[derive(Clone, Copy)]
 pub struct Task {
     pub name: &'static str,
+    pub model: Model,
     pub effort: &'static str,
     pub max_tokens: u32,
 }
@@ -115,7 +145,7 @@ pub async fn call(
 ) -> Result<Reply, Unavailable> {
     let claude = can_spend(app).await?;
     let mut body = json!({
-        "model": MODEL,
+        "model": task.model.id(),
         "max_tokens": task.max_tokens,
         // A request that is declined gets a second chance on another model, inside the same call.
         "fallbacks": "default",
@@ -128,7 +158,7 @@ pub async fn call(
         body["container"] = c.clone();
     }
     let mut reply = ask(app, claude, &body, deadline).await.inspect_err(|e| eprintln!("[ai] {}: {e}", task.name))?;
-    let cost_usd = cost_usd(&reply["usage"]);
+    let cost_usd = task.model.cost_usd(&reply["usage"]);
     if let Err(e) = record(&app.store, task.name, cost_usd).await {
         eprintln!("[ai] could not record usage: {e}");
     }
