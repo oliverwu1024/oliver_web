@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { DeskListDraft, DeskListRun } from "@/lib/desk/types";
-import { fmtMoney, fmtQty } from "@/lib/portfolio/format";
+import type { DeskListDraft, DeskListLine, DeskListRun } from "@/lib/desk/types";
+import type { OrderRecord } from "@/lib/schwab/order";
+import { fmtMoney, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { refresh, send } from "./store";
 import { Ask, whenInNewYork } from "./ui";
 
@@ -18,76 +19,126 @@ export function useNow(every = 15_000) {
   return now;
 }
 
-const starts = (d: Pick<DeskListDraft, "startAt" | "startsNow">) => (d.startsNow ? "as soon as you confirm" : `${whenInNewYork(d.startAt)}, New York time`);
+/** Fewer than this many lines are all shown; more fold behind "Show all". */
+const FOLD = 8;
 
-/** The list Claude checked. Only the newest can be confirmed, and nothing is bought until it is. */
-export function ListDraft({ list, latest }: { list: DeskListDraft; latest: boolean }) {
+type Tone = "gain" | "level" | "loss" | "soft";
+interface Row { key: string; symbol: string; usd: string; shares: string; status: string; tone: Tone }
+
+/** How one sent or waiting line is going, from the list and its order at Schwab. */
+function lineStatus(l: DeskListLine, order: OrderRecord | undefined, next: boolean): { status: string; tone: Tone } {
+  if (l.state === "skipped") return { status: `Skipped${l.note ? `: ${l.note}` : ""}`, tone: "loss" };
+  if (l.state === "waiting") return { status: next ? "Next" : "Waiting", tone: "soft" };
+  if (!order) return { status: "Sent", tone: "level" };
+  if (order.filledShares > 0 && order.fillPriceUsd != null) return { status: `Bought at ${fmtPrice(order.fillPriceUsd)}`, tone: "gain" };
+  if (order.status === "working" || order.status === "submitting" || order.status === "unknown") return { status: "Sent, waiting to fill", tone: "level" };
+  return { status: `Not bought${order.message ? `: ${order.message}` : ""}`, tone: "loss" };
+}
+
+/**
+ * An order list in the chat, as one card that moves along: checked, then confirmed
+ * (or waiting for the open), then being sent, then done. Only the newest checked list
+ * can be confirmed, and nothing is bought until it is.
+ */
+export function ListCard({ draft, run, orders = [], latest = false }: { draft?: DeskListDraft; run?: DeskListRun | null; orders?: OrderRecord[]; latest?: boolean }) {
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<Done | null>(null);
-  const expired = useNow() > list.expires;
-  const left = list.rows.filter((r) => r.problem);
-  const good = list.rows.filter((r) => !r.problem);
+  const [open, setOpen] = useState(false);
+  const now = useNow();
+  const mine = run && (!draft || run.id === draft.id) ? run : null;
+  if (!draft && !mine) return null;
+
   const confirm = async () => {
     setSending(true);
-    const r = (await send("orders", { do: "list-confirm", id: list.id })) as Done;
+    const r = (await send("orders", { do: "list-confirm", id: draft!.id })) as Done;
     setSending(false);
     // No answer isn't the same as no order, so never invite a second try.
-    setResult("done" in r || "ok" in r ? r : { ok: false, message: "The connection dropped. Check the progress below before trying again." });
+    setResult("ok" in r ? r : { ok: false, message: "The connection dropped. Check this list again in a minute before trying again." });
     refresh("stocks");
   };
+
+  let rows: Row[];
+  let badge: { text: string; tone: Tone } | null = null;
+  let progress: number | null = null;
+  let foot = "";
+  const going = mine != null && mine.finishedAt == null;
+  if (mine) {
+    const byId = new Map(orders.map((o) => [o.id, o]));
+    const lines = [...mine.lines, ...(mine.rest ? [mine.rest] : [])];
+    const nextAt = mine.lines.findIndex((l) => l.state === "waiting");
+    rows = mine.lines.map((l, i) => {
+      const order = l.orderId ? byId.get(l.orderId) : undefined;
+      const shares = order?.filledShares ? fmtQty(order.filledShares) : order ? fmtQty(order.shares) : draft?.rows.find((r) => r.symbol === l.symbol)?.shares;
+      return { key: `${l.symbol}-${i}`, symbol: l.symbol, usd: fmtMoney(l.usd), shares: shares == null ? "" : String(shares), ...lineStatus(l, order, i === nextAt) };
+    });
+    if (mine.restTo) {
+      const rest = mine.rest;
+      const order = rest?.orderId ? byId.get(rest.orderId) : undefined;
+      rows.push({
+        key: "rest", symbol: mine.restTo, usd: rest && rest.usd > 0 ? fmtMoney(rest.usd) : "The rest", shares: order ? fmtQty(order.filledShares || order.shares) : "",
+        ...(rest ? lineStatus(rest, order, false) : { status: "After the others fill", tone: "soft" as Tone }),
+      });
+    }
+    const total = mine.lines.length + (mine.restTo ? 1 : 0);
+    const done = lines.filter((l) => l.state !== "waiting").length;
+    const bought = orders.reduce((n, o) => n + (o.fillPriceUsd != null ? o.filledShares * o.fillPriceUsd : 0), 0);
+    if (!going) badge = { text: lines.some((l) => l.note === "You stopped the list.") ? "Stopped" : "Done", tone: "soft" };
+    else if (mine.startAt > now) badge = { text: `Starts ${whenInNewYork(mine.startAt)}, New York`, tone: "level" };
+    else badge = { text: `Sending ${Math.min(done + 1, total)} of ${total}`, tone: "level" };
+    progress = going ? done / Math.max(1, total) : null;
+    foot = `Bought so far ${fmtMoney(bought)}${going ? " · a few each minute · Telegram gets one message when it's done" : ""}`;
+  } else {
+    rows = draft!.rows.filter((r) => !r.problem).map((r) => ({
+      key: r.symbol, symbol: r.symbol, usd: fmtMoney(r.usd!), shares: `${fmtQty(r.shares!)}`, status: r.toppedUp ? "Topped up to Schwab's $1 minimum" : "", tone: "soft" as Tone,
+    }));
+    if (draft!.rest) rows.push({ key: "rest", symbol: draft!.rest.symbol, usd: "The rest", shares: draft!.rest.estimateUsd == null ? "" : `≈ ${fmtMoney(draft!.rest.estimateUsd)}`, status: "After the others fill", tone: "soft" });
+  }
+  const left = draft?.rows.filter((r) => r.problem) ?? [];
+  const shown = open || rows.length <= FOLD ? rows : [...rows.slice(0, FOLD - 2), ...rows.slice(-1)];
+  const hidden = rows.length - shown.length;
+  const expired = now > (draft?.expires ?? 0);
+
   return (
-    <section className="dk-stack dk-list" aria-label="Order list">
+    <section className="dk-card" aria-label="Order list">
+      <header className="dk-card-head">
+        <h2>Order list</h2>
+        {badge && <span className={`dk-badge dk-${badge.tone}`}>{badge.text}</span>}
+        {!mine && draft && <span className="dk-soft dk-small">{draft.rows.length - left.length} orders, about {fmtMoney(draft.totalUsd)} · starts {draft.startsNow ? "as soon as you confirm" : `${whenInNewYork(draft.startAt)}, New York`}</span>}
+        {going && <span className="dk-card-act"><Ask what="Stop the rest of the order list" label="Stop the rest" yes="Yes, stop it" run={async () => { const r = await send("orders", { do: "list-stop", id: mine.id }); refresh("stocks"); return r; }} /></span>}
+      </header>
+      {progress != null && <div className="dk-progress" aria-hidden="true"><div style={{ width: `${Math.round(progress * 100)}%` }} /></div>}
       <div className="dk-scroll">
-        <table className="dk-table dk-numbers">
-          <thead><tr><th>Stock</th><th>Dollars</th><th>About</th></tr></thead>
+        <table className="dk-table dk-card-table">
+          <thead><tr><th>Stock</th><th>Dollars</th><th>Shares</th><th>{mine ? "Status" : ""}</th></tr></thead>
           <tbody>
-            {good.map((r) => (
-              <tr key={r.symbol}><th>{r.symbol}</th><td>{fmtMoney(r.usd!)}</td><td>{fmtQty(r.shares!)} sh{r.toppedUp ? ", topped up to $1" : ""}</td></tr>
+            {shown.map((r) => (
+              <tr key={r.key}>
+                <th>{r.symbol}</th><td>{r.usd}</td><td>{r.shares}</td><td className={`dk-${r.tone}`}>{r.status}</td>
+              </tr>
             ))}
-            {list.rest && <tr><th>{list.rest.symbol}</th><td>The rest</td><td>{list.rest.estimateUsd == null ? "Once the others fill" : `About ${fmtMoney(list.rest.estimateUsd)}`}</td></tr>}
+            {left.map((r) => <tr key={`left-${r.symbol}`}><th className="dk-soft">{r.symbol}</th><td className="dk-soft">{r.usd == null ? "" : fmtMoney(r.usd)}</td><td /><td className="dk-loss">{r.problem}</td></tr>)}
           </tbody>
         </table>
       </div>
-      <p className="dk-say">{good.length} orders, about {fmtMoney(list.totalUsd)}{list.rest ? `, then the rest of your cash to ${list.rest.symbol}` : ""}. Starts {starts(list)}.</p>
-      {list.freeUsd != null && <p className="dk-soft">Available now: {fmtMoney(list.freeUsd)}{list.setAsideUsd > 0 ? `, after ${fmtMoney(list.setAsideUsd)} set aside for scheduled orders` : ""}.</p>}
-      {left.map((r) => <p key={`left-${r.symbol}`} className="dk-warn">{r.problem}</p>)}
-      {list.warnings.map((w) => <p key={w} className="dk-warn">{w}</p>)}
-      {result ? (
-        <p role="status" className={result.ok ? "dk-say" : "dk-warn"}>{result.message}</p>
-      ) : latest ? (
-        <button type="button" className="dk-primary" disabled={sending || expired} onClick={() => void confirm()}>
-          {sending ? "Confirming…" : expired ? "This list has expired. Ask Claude to check it again." : `Confirm ${good.length}${list.rest ? " + the rest" : ""} orders`}
-        </button>
-      ) : (
-        <p className="dk-soft dk-small">Replaced by a newer list below.</p>
-      )}
-    </section>
-  );
-}
-
-const MARK = { waiting: "Waiting", sent: "Sent", skipped: "Skipped" } as const;
-
-/** How the confirmed list is going. */
-export function ListProgress({ run }: { run: DeskListRun }) {
-  const lines = [...run.lines, ...(run.rest ? [run.rest] : [])];
-  const sent = lines.filter((l) => l.state === "sent").length;
-  const going = run.finishedAt == null;
-  const now = useNow();
-  return (
-    <section className="dk-stack" aria-label="Order list progress">
-      <h2>{going ? "Order list being sent" : "Last order list"}</h2>
-      <p className="dk-soft">
-        {going
-          ? run.startAt > now ? `Starts ${whenInNewYork(run.startAt)}, New York time.` : `${sent} of ${run.lines.length + (run.restTo ? 1 : 0)} sent so far, a few each minute.`
-          : `Finished ${whenInNewYork(run.finishedAt!)}, New York time. ${sent} sent.`}
-      </p>
-      <ul className="dk-stack">
-        {lines.map((l, i) => (
-          <li key={`${l.symbol}-${i}`}><b>{l.symbol}</b> {l.usd > 0 ? fmtMoney(l.usd) : run.rest === l ? "the rest" : ""}: {MARK[l.state]}{l.note && l.state === "skipped" ? `. ${l.note}` : ""}</li>
-        ))}
-        {going && run.restTo && !run.rest && <li><b>{run.restTo}</b> the rest of the cash: Waiting for the others to fill</li>}
-      </ul>
-      {going && <Ask what="Stop the order list" label="Stop the rest" yes="Yes, stop it" run={async () => { const r = await send("orders", { do: "list-stop", id: run.id }); refresh("stocks"); return r; }} />}
+      {hidden > 0 && <button type="button" className="dk-link dk-card-more" onClick={() => setOpen(true)}>Show all {rows.length}</button>}
+      <footer className="dk-card-foot">
+        {mine ? <p className="dk-soft dk-small">{foot}</p> : (
+          <>
+            {draft!.freeUsd != null && <p className="dk-soft dk-small">Available {fmtMoney(draft!.freeUsd)}{draft!.setAsideUsd > 0 ? `, after ${fmtMoney(draft!.setAsideUsd)} set aside for scheduled orders` : ""}.</p>}
+            {draft!.warnings.map((w) => <p key={w} className="dk-warn">{w}</p>)}
+            {result ? <p role="status" className={result.ok ? "" : "dk-warn"}>{result.message}</p>
+              : rows.length === 0 ? <p className="dk-warn">Nothing in this list can be bought.</p>
+              : latest ? (
+                <>
+                  <button type="button" className="dk-primary" disabled={sending || expired} onClick={() => void confirm()}>
+                    {sending ? "Confirming…" : expired ? "This list has expired. Ask Claude to check it again." : `Confirm ${rows.length - (draft!.rest ? 1 : 0)} orders${draft!.rest ? " + the rest" : ""}`}
+                  </button>
+                  {!expired && <p className="dk-soft dk-small">Good for {Math.max(1, Math.round((draft!.expires - now) / 60_000))} more minutes. Nothing is bought until you press it.</p>}
+                </>
+              ) : <p className="dk-soft dk-small">Replaced by a newer list below.</p>}
+          </>
+        )}
+      </footer>
     </section>
   );
 }

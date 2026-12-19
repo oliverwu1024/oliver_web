@@ -109,6 +109,12 @@ pub async fn page(app: &App, currency: &str, now: i64) -> Value {
         buying::order_list(app),
     );
     let orders: Vec<Record> = orders.unwrap_or_default();
+    let list = list.ok().flatten();
+    // The list's own orders, however many others came after, so its card can say how each went.
+    let list_orders: Vec<&Record> = match &list {
+        Some(l) => orders.iter().filter(|o| o.id.starts_with(&format!("{}-", l.id))).collect(),
+        None => Vec::new(),
+    };
     let scheduled: Vec<Scheduled> = scheduled.unwrap_or_default();
     let live = b.status == schwab::Status::Ok && b.data.is_some();
     let charted: Vec<&str> =
@@ -151,7 +157,8 @@ pub async fn page(app: &App, currency: &str, now: i64) -> Value {
         "order": self::listed(listed),
         "orders": &orders[..orders.len().min(30)],
         "scheduled": scheduled,
-        "orderList": list.ok().flatten(),
+        "orderListOrders": list_orders,
+        "orderList": list,
         "buying": {
             "enabled": place::enabled(app),
             "watching": watching,
