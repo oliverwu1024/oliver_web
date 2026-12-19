@@ -26,6 +26,10 @@ const HOUR: i64 = 60 * MINUTE;
 
 struct Fake {
     price: f64,
+    last: Option<f64>,
+    /// Like Schwab, refuses a preview worth under $1 at this price, to the cent.
+    valued_at: Option<f64>,
+    previewed: Vec<f64>,
     cash: f64,
     open: bool,
     /// The day a calendar without a date is for.
@@ -110,6 +114,16 @@ fn reply(fake: &Shared, method: &Method, uri: &Uri, headers: &axum::http::Header
         return StatusCode::OK.into_response();
     }
     if method == Method::POST && path.ends_with("/previewOrder") {
+        let shares = sent["orderLegCollection"][0]["quantity"].as_f64().unwrap_or_default();
+        f.previewed.push(shares);
+        if f.valued_at.is_some_and(|p| (shares * p * 100.0).round() < 100.0) {
+            let refusal = "This order cannot be accepted.  Buy notional/Fractional orders can only be placed with minimum of $1 and out to two decimal places. Ex  $1.23.";
+            let rejects = json!([{ "activityMessage": refusal, "originalSeverity": "REJECT" }]);
+            return Json(
+                json!({ "orderStrategy": { "status": "REJECTED" }, "orderValidationResult": { "rejects": rejects } }),
+            )
+            .into_response();
+        }
         return Json(f.preview.clone()).into_response();
     }
     if method == Method::POST && path.ends_with("/orders") {
@@ -133,7 +147,10 @@ fn reply(fake: &Shared, method: &Method, uri: &Uri, headers: &axum::http::Header
                 if query.contains("endDate=") { vec![bar(T - 24 * HOUR), bar(T)] } else { vec![bar(T - 24 * HOUR)] };
             json!({ "candles": days })
         }
-        "/marketdata/v1/quotes" => json!({ "VOO": { "quote": { "askPrice": f.price } } }),
+        "/marketdata/v1/quotes" => match f.last {
+            Some(last) => json!({ "VOO": { "quote": { "askPrice": f.price, "lastPrice": last } } }),
+            None => json!({ "VOO": { "quote": { "askPrice": f.price } } }),
+        },
         "/marketdata/v1/markets" => {
             let asked = query.split("date=").nth(1);
             let day = asked.unwrap_or(f.today).to_owned();
@@ -169,6 +186,9 @@ async fn setup(name: &str) -> Setup {
     std::fs::create_dir_all(&dir).expect("folder");
     let fake = Arc::new(Mutex::new(Fake {
         price: 50.0,
+        last: None,
+        valued_at: None,
+        previewed: Vec::new(),
         cash: 500.0,
         open: true,
         today: "2026-12-15",
@@ -299,6 +319,39 @@ async fn reviews_without_buying_then_buys_once_journals_it_and_says_so() {
     says(&s.confirm(id).await, false, false, "already sent");
     buying::sync(&s.app, T).await.expect("synced");
     assert_eq!((s.placed(), s.doc("journal").await.as_array().map(Vec::len)), (1, Some(1)));
+}
+
+/// The prices of LQD when Schwab refused 0.0096 shares, worth $0.99, on 2026-12-19.
+#[tokio::test]
+async fn a_one_dollar_order_buys_enough_to_reach_schwabs_minimum() {
+    let s = setup("smallest").await;
+    s.fake(|f| (f.price, f.last, f.valued_at) = (103.35, Some(103.3499), Some(103.3499)));
+    let r = s.review(json!({ "size": "1" })).await;
+    assert_eq!(r["ticket"]["shares"].as_f64(), Some(0.0097), "{r}");
+    assert!(r["notes"].to_string().contains("buys 0.0097 shares"), "{r}");
+    // Schwab saw a lower price than the quote: one step more, checked again, before anything is sent.
+    s.fake(|f| (f.valued_at, f.previewed) = (Some(102.5), Vec::new()));
+    let r = s.review(json!({ "size": "1" })).await;
+    assert_eq!(
+        (r["ticket"]["shares"].as_f64(), s.fake(|f| f.previewed.clone())),
+        (Some(0.0098), vec![0.0097, 0.0098]),
+        "{r}"
+    );
+    says(&s.confirm(r["ticket"]["id"].as_str().expect("an id")).await, true, true, "Bought");
+    assert_eq!(s.fake(|f| f.placed[0]["orderLegCollection"][0]["quantity"].clone()), json!(0.0098));
+    // A refusal for any other reason is not tried again.
+    s.fake(|f| {
+        f.preview = json!({ "orderValidationResult": { "rejects": [{ "activityMessage": "Insufficient funds" }] } })
+    });
+    s.fake(|f| (f.valued_at, f.previewed) = (None, Vec::new()));
+    let r = s.review(json!({ "size": "1" })).await;
+    assert_eq!((&r["step"], s.fake(|f| f.previewed.len())), (&json!("form"), 1), "{r}");
+    // Larger amounts still round down.
+    s.fake(|f| {
+        f.preview = json!({ "orderStrategy": { "status": "ACCEPTED" }, "orderValidationResult": { "rejects": [] } })
+    });
+    let r = s.review(json!({ "size": "6" })).await;
+    assert_eq!(r["ticket"]["shares"].as_f64(), Some(0.058), "{r}");
 }
 
 #[tokio::test]

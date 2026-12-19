@@ -58,9 +58,19 @@ it("builds the exact order for each type, and only ever buys", () => {
 });
 
 it("sizes at the price the order would pay", () => {
-  expect(sizeOrder(draft({ size: 50 }), 100)).toEqual({ shares: 0.5, priceUsd: 100, amountUsd: 50 });
-  expect(sizeOrder(draft({ size: 50, type: "LIMIT", limitUsd: 80 }), 100)).toEqual({ shares: 0.625, priceUsd: 80, amountUsd: 50 });
-  expect(sizeOrder(draft({ by: "shares", size: 2 }), 100)).toEqual({ shares: 2, priceUsd: 100, amountUsd: 200 });
+  expect(sizeOrder(draft({ size: 50 }), 100)).toEqual({ shares: 0.5, priceUsd: 100, amountUsd: 50, toppedUp: false });
+  expect(sizeOrder(draft({ size: 50, type: "LIMIT", limitUsd: 80 }), 100)).toEqual({ shares: 0.625, priceUsd: 80, amountUsd: 50, toppedUp: false });
+  expect(sizeOrder(draft({ by: "shares", size: 2 }), 100)).toEqual({ shares: 2, priceUsd: 100, amountUsd: 200, toppedUp: false });
+});
+
+// Prices from Schwab previews on 2026-12-19: 0.0096 LQD and 0.0344 WQTM were refused as under $1.
+it("buys just enough more to reach Schwab's $1 minimum at the lower of ask and last", () => {
+  expect(sizeOrder(draft({ size: 1 }), 103.35, 103.3499)).toMatchObject({ shares: 0.0097, toppedUp: true });
+  expect(sizeOrder(draft({ size: 1 }), 29, 28.42)).toMatchObject({ shares: 0.0352, toppedUp: true });
+  expect(sizeOrder(draft({ size: 1 }), 100.3, 100.2984)).toMatchObject({ shares: 0.01, toppedUp: true });
+  expect(sizeOrder(draft({ size: 6 }), 103.35, 103.3499)).toMatchObject({ shares: 0.058, toppedUp: false });
+  expect(sizeOrder(draft({ size: 1 }), 0.5, 0.5)).toMatchObject({ shares: 2, toppedUp: false });
+  expect(sizeOrder(draft({ by: "shares", size: 0.0001 }), 100, 99)).toMatchObject({ shares: 0.0001, toppedUp: false });
 });
 
 it("sets aside cash for orders still waiting, less what already filled", () => {

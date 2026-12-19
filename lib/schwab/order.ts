@@ -109,15 +109,36 @@ export function buildBuy(d: Pick<Draft, "symbol" | "type" | "limitUsd" | "stopUs
   };
 }
 
-/** Shares and expected cost at today's price. Limit and stop orders are sized at their own price. */
-export function sizeOrder(d: Draft, askUsd: number): { shares: number; priceUsd: number; amountUsd: number } {
+/** The least Schwab takes for a fractional order, in dollars at its own price. */
+export const SMALLEST_USD = 1;
+/** The fewest shares, to 4 decimals, worth at least SMALLEST_USD at this price. */
+export const leastShares = (priceUsd: number) => Math.ceil((SMALLEST_USD / priceUsd) * 10_000 - 1e-6) / 10_000;
+
+export interface Size { shares: number; priceUsd: number; amountUsd: number; toppedUp: boolean }
+
+/**
+ * Shares and expected cost at today's price. Limit and stop orders are sized at their own price.
+ * Schwab values a market order at the last trade, which can be under the ask, so a dollar order
+ * that rounds down to under $1 at the lower of the two buys just enough more to reach it.
+ */
+export function sizeOrder(d: Draft, askUsd: number, lastUsd?: number | null): Size {
   const priceUsd = d.limitUsd ?? d.stopUsd ?? askUsd;
-  const shares = d.by === "shares" ? d.size : sharesFor(d.size, priceUsd);
-  return { shares, priceUsd, amountUsd: Math.round(shares * priceUsd * 100) / 100 };
+  const of = (shares: number, toppedUp: boolean): Size => ({ shares, priceUsd, amountUsd: Math.round(shares * priceUsd * 100) / 100, toppedUp });
+  if (d.by === "shares") return of(d.size, false);
+  const shares = sharesFor(d.size, priceUsd);
+  const valuedAt = d.type === "MARKET" && lastUsd != null && lastUsd > 0 ? Math.min(lastUsd, askUsd) : priceUsd;
+  return shares * valuedAt < SMALLEST_USD - 1e-9 ? of(leastShares(valuedAt), true) : of(shares, false);
 }
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** The last trade, which is what Schwab values a market order at. */
+export function lastPrice(body: unknown, symbol: string): number | null {
+  const entry = isObj(body) ? body[symbol.replace(".", "/")] : undefined;
+  const v = isObj(entry) && isObj(entry.quote) ? entry.quote.lastPrice : undefined;
+  return typeof v === "number" && v > 0 ? v : null;
+}
 
 /** Price a market buy would roughly pay: the ask, or the last trade when there is no ask (market closed). */
 export function askPrice(body: unknown, symbol: string): number {

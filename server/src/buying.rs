@@ -9,7 +9,7 @@
 use crate::briefs;
 use crate::changes::log_fill;
 use crate::context::iso;
-use crate::order::{self, Draft, Form, Found, Record, Session, Status, Type};
+use crate::order::{self, By, Draft, Form, Found, Record, Session, Status, Type};
 use crate::place::{self, Placed};
 use crate::schwab::{self, SchwabError};
 use crate::stocks::{local_stamp, zoned};
@@ -225,8 +225,9 @@ async fn check(app: &App, d: &Draft, later: bool, now: i64) -> Result<Check, Pro
         _ => return stop("Sign in to Schwab first.".into()),
     };
     let path = format!("/marketdata/v1/quotes?symbols={}&fields=quote", d.symbol.replacen('.', "%2F", 1));
-    let ask_usd = order::ask_price(&schwab::get(app, &path).await?, &d.symbol)
-        .ok_or_else(|| format!("Schwab has no price for {}", d.symbol))?;
+    let quote: Value = schwab::get(app, &path).await?;
+    let ask_usd = order::ask_price(&quote, &d.symbol).ok_or_else(|| format!("Schwab has no price for {}", d.symbol))?;
+    let last_usd = order::last_price(&quote, &d.symbol);
     if let Some(most) = d.max_price_usd.filter(|m| ask_usd > *m) {
         let (now, most) = (money(ask_usd), money(most));
         return stop(format!("{} is at {now}, above the {most} you set as the most you'd pay.", d.symbol));
@@ -237,7 +238,7 @@ async fn check(app: &App, d: &Draft, later: bool, now: i64) -> Result<Check, Pro
             "A buy stop has to be above the current price ({now}). To buy below it, use a limit order."
         ));
     }
-    let size = order::size(d, ask_usd);
+    let mut size = order::size(d, ask_usd, last_usd);
     // Written so that a number that isn't one is refused too.
     if !(size.shares > 0.0 && size.amount_usd.is_finite()) {
         return stop("That amount is too small for this stock.".into());
@@ -278,12 +279,23 @@ async fn check(app: &App, d: &Draft, later: bool, now: i64) -> Result<Check, Pro
         notes.push(format!("Your limit is at or above the current price ({now}), so this may fill straight away."));
     }
     let hash = schwab::account_hash(app).await?;
-    let order = order::buy(d, size.shares);
-    let (status, body) = schwab::preview(app, &hash, &order).await?;
-    if status >= 500 {
-        return Err("Schwab isn't responding".into());
+    let mut order = order::buy(d, size.shares);
+    let mut preview = ask_schwab(app, &hash, &order).await?;
+    // The price can move between our quote and Schwab's check. One step more, checked again.
+    if !preview.accepted && d.by == By::Usd && order::under_smallest(&preview.messages) {
+        size = size.one_more();
+        order = order::buy(d, size.shares);
+        preview = ask_schwab(app, &hash, &order).await?;
     }
-    let preview = order::read_preview(status, &body);
+    if size.topped_up {
+        notes.push(format!(
+            "Schwab needs a fractional order to be worth at least $1 at its own price, so this buys {} shares (about {}) instead of rounding down.",
+            quantity(size.shares),
+            money(size.amount_usd)
+        ));
+    } else if later && d.by == By::Usd && d.size < 2.0 {
+        notes.push("The shares are worked out at the price when it's sent. If rounding down would leave it under Schwab's $1 minimum, it buys just enough more.".into());
+    }
     // With too little cash for a later order, Schwab's refusal is expected and tells us nothing more.
     if !preview.accepted && !(later && short) {
         return stop(format!("Schwab won't accept this: {}", preview.messages.join(" ")));
@@ -292,6 +304,15 @@ async fn check(app: &App, d: &Draft, later: bool, now: i64) -> Result<Check, Pro
         notes.extend(preview.messages);
     }
     Ok(Check::Good(Box::new(Checked { size, ask_usd, order, hash, notes })))
+}
+
+/// Schwab's opinion of an order, without placing it.
+async fn ask_schwab(app: &App, hash: &str, order: &order::BuyOrder) -> Result<order::Verdict, Problem> {
+    let (status, body) = schwab::preview(app, hash, order).await?;
+    if status >= 500 {
+        return Err("Schwab isn't responding".into());
+    }
+    Ok(order::read_preview(status, &body))
 }
 
 /// Why an order can't be sent at this time, or None if it can.
@@ -626,9 +647,10 @@ pub async fn run_scheduled(app: &App, now: i64) -> Result<usize, Problem> {
             }
         };
         // `settled` has already told the owner about fills, and about refusals that came later.
+        let bought = format!("{} shares, about {}", quantity(c.size.shares), money(c.size.amount_usd));
         let text = match sent.record.status {
             Status::Working if sent.ok => {
-                format!("📨 **Sent your scheduled order** for {what}. Waiting for it to fill.")
+                format!("📨 **Sent your scheduled order** for {what} ({bought}). Waiting for it to fill.")
             }
             Status::Working | Status::Unknown | Status::Submitting => {
                 format!("⚠️ **Your scheduled order for {what} is unconfirmed.** {}", sent.message)

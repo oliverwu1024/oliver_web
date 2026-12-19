@@ -16,6 +16,30 @@ fn all(v: &Value) -> impl Iterator<Item = &Value> {
     v.as_array().expect("a list").iter()
 }
 
+fn dollars(size: f64) -> order::Draft {
+    let form = Form::read(&json!({ "symbol": "LQD", "type": "MARKET", "by": "usd", "size": size.to_string() }));
+    order::parse_draft(&form, None).expect("a draft")
+}
+
+/// Prices from Schwab previews on 2026-12-19: 0.0096 LQD and 0.0344 WQTM were refused as under $1.
+#[test]
+fn small_dollar_orders_reach_schwabs_minimum() {
+    let at = |size, ask, last| {
+        let s = order::size(&dollars(size), ask, Some(last));
+        (s.shares, s.topped_up)
+    };
+    assert_eq!(at(1.0, 103.35, 103.3499), (0.0097, true));
+    assert_eq!(at(1.0, 29.0, 28.42), (0.0352, true));
+    assert_eq!(at(1.0, 100.3, 100.2984), (0.01, true));
+    assert_eq!(at(6.0, 103.35, 103.3499), (0.058, false));
+    assert_eq!(at(1.0, 0.5, 0.5), (2.0, false));
+    let bumped = order::size(&dollars(1.0), 103.35, Some(103.3499)).one_more();
+    assert_eq!((bumped.shares, bumped.amount_usd, bumped.topped_up), (0.0098, 1.01, true));
+    let refusal = "This order cannot be accepted.  Buy notional/Fractional orders can only be placed with minimum of $1 and out to two decimal places.";
+    assert!(order::under_smallest(&[refusal.to_owned()]));
+    assert!(!order::under_smallest(&["Insufficient funds".to_owned()]));
+}
+
 #[test]
 fn forms_sizes_and_what_is_sent() {
     let g = recorded();
@@ -28,8 +52,10 @@ fn forms_sizes_and_what_is_sent() {
                 same(&at, want, &json!(d));
                 assert_eq!(f[3]["text"], order::describe(&d), "{at}");
                 for (i, ask) in all(&g["asks"]).enumerate() {
-                    let size = order::size(&d, ask.as_f64().expect("a price"));
+                    let ask = ask.as_f64().expect("a price");
+                    let size = order::size(&d, ask, None);
                     same(&at, &f[3]["sizes"][i], &json!(size));
+                    same(&at, &f[3]["lowSizes"][i], &json!(order::size(&d, ask, Some(ask * 0.97))));
                     let sent = json!(order::buy(&d, size.shares));
                     same(&at, &f[3]["orders"][i], &sent);
                     assert_eq!(f[3]["orders"][i].to_string(), sent.to_string(), "to the letter");
@@ -62,6 +88,7 @@ fn replies_from_schwab() {
     }
     for p in all(&g["prices"]) {
         same(&p.to_string(), &p[1], &json!(order::ask_price(&g["quotes"], p[0].as_str().expect("text"))));
+        same(&p.to_string(), &p[2], &json!(order::last_price(&g["quotes"], p[0].as_str().expect("text"))));
     }
 }
 
