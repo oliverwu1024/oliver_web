@@ -89,7 +89,7 @@ export async function confirmBuy(ticketId: string): Promise<ConfirmState> {
       if (why) return stop(why);
       const c = await checkDraft(t.draft, { later: true });
       if ("stop" in c) return stop(c.stop);
-      if (!(await addScheduled({ id: t.id, draft: { ...t.draft, runAt: t.draft.runAt }, createdAt: Date.now() }))) {
+      if (!(await addScheduled({ id: t.id, draft: { ...t.draft, runAt: t.draft.runAt }, createdAt: Date.now(), amountUsd: t.amountUsd }))) {
         return stop(`You can have up to ${MAX_SCHEDULED} scheduled orders.`);
       }
       revalidatePath("/portfolio", "layout");

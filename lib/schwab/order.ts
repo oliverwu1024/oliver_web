@@ -114,6 +114,21 @@ export const SMALLEST_USD = 1;
 /** The fewest shares, to 4 decimals, worth at least SMALLEST_USD at this price. */
 export const leastShares = (priceUsd: number) => Math.ceil((SMALLEST_USD / priceUsd) * 10_000 - 1e-6) / 10_000;
 
+/** Roughly what a draft costs without a live price: the dollars, or the shares at their own price. A market order for shares has none, so it counts for nothing here. */
+export const plannedUsd = (d: Draft) => (d.by === "usd" ? Math.max(d.size, SMALLEST_USD) : d.size * (d.limitUsd ?? d.stopUsd ?? 0));
+
+/** A scheduled order, as far as its cost goes. `amountUsd` is what the review estimated; older ones don't have it. */
+export interface Planned { draft: Draft; amountUsd?: number }
+
+const planned = (s: Planned) => s.amountUsd ?? plannedUsd(s.draft);
+
+/** Cash the scheduled orders will need, so it isn't offered to anything else. */
+export const setAside = (list: Planned[]) => list.reduce((a, s) => a + planned(s), 0);
+
+/** What is scheduled for the New York trading day of `t`. */
+export const setAsideOn = (list: Planned[], t: number) =>
+  setAside(list.filter((s) => s.draft.runAt != null && nyDay(s.draft.runAt) === nyDay(t)));
+
 export interface Size { shares: number; priceUsd: number; amountUsd: number; toppedUp: boolean }
 
 /**

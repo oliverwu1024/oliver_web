@@ -3,6 +3,7 @@
 mod common;
 
 use common::same;
+use desk_server::buying::{Scheduled, set_aside, set_aside_on};
 use desk_server::order::{self, Form, Record};
 use desk_server::schwab::{parse_accounts, parse_quotes};
 use desk_server::stocks::{local_stamp, position_rows, zoned};
@@ -38,6 +39,19 @@ fn small_dollar_orders_reach_schwabs_minimum() {
     let refusal = "This order cannot be accepted.  Buy notional/Fractional orders can only be placed with minimum of $1 and out to two decimal places.";
     assert!(order::under_smallest(&[refusal.to_owned()]));
     assert!(!order::under_smallest(&["Insufficient funds".to_owned()]));
+}
+
+#[test]
+fn what_scheduled_orders_set_aside() {
+    let g = recorded();
+    let list: Vec<Scheduled> = serde_json::from_value(g["scheduled"].clone()).expect("scheduled orders");
+    assert_eq!(json!(set_aside(&list)), g["setAside"][0]);
+    for pair in all(&g["setAside"]).skip(1) {
+        let t = pair[0].as_i64().expect("a time");
+        same(&pair.to_string(), &pair[1], &json!(set_aside_on(&list, t)));
+    }
+    // Read and written back the same, so the site and this server can share the list.
+    same("scheduled", &g["scheduled"], &json!(list));
 }
 
 #[test]

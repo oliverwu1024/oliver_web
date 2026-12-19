@@ -185,8 +185,10 @@ export interface DeskStocks {
   buying: {
     enabled: boolean;
     watching: string[];
-    /** Cash not already promised to waiting orders. */
+    /** Cash not already promised to waiting or scheduled orders. */
     freeUsd: number;
+    /** Roughly what the scheduled orders will need. */
+    scheduledUsd?: number;
     limitUsd: number;
     leftTodayUsd: number;
     marketOpen: boolean;

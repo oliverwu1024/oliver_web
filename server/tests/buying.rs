@@ -355,6 +355,36 @@ async fn a_one_dollar_order_buys_enough_to_reach_schwabs_minimum() {
 }
 
 #[tokio::test]
+async fn scheduled_orders_hold_back_cash_and_the_days_limit_but_not_each_other() {
+    let s = setup("set-aside").await;
+    s.schedule(json!({})).await;
+    s.schedule(json!({})).await;
+    s.fake(|f| f.cash = 120.0);
+    let r = s.review(json!({ "when": "later", "runAt": LATER })).await;
+    let notes = r["notes"].to_string();
+    assert!(
+        notes.contains(
+            "You have $20.00 available now, after $100.00 set aside for 2 scheduled orders. Add at least $30.00"
+        ),
+        "{r}"
+    );
+    s.app.told.write().expect("lock").day_max_usd = Some(120.0);
+    let r = s.review(json!({ "when": "later", "runAt": LATER })).await;
+    assert!(
+        r["notes"]
+            .to_string()
+            .contains("already set for that day ($100.00), this goes over your daily limit of $120.00"),
+        "{r}"
+    );
+    // Not a note for an order that is sent now: today has nothing scheduled.
+    let r = s.review(json!({})).await;
+    assert_eq!(r["notes"].as_array().map(Vec::len), Some(0), "{r}");
+    // When they run, each is judged on the cash that is there, not held back by the others.
+    s.fake(|f| f.today = "2026-12-16");
+    assert_eq!((s.run(DUE).await, s.placed()), (2, 2));
+}
+
+#[tokio::test]
 async fn two_clicks_at_once_buy_only_once() {
     let s = setup("twice").await;
     s.fake(|f| f.slow = Duration::from_millis(50));
@@ -609,6 +639,8 @@ async fn the_page_and_the_telegram_list_show_orders() {
         (&b["enabled"], b["leftTodayUsd"].as_f64(), &b["marketOpen"]),
         (&json!(true), Some(950.0), &json!(true))
     );
+    // The scheduled order, for tomorrow, holds back its cash but not today's limit.
+    assert_eq!((b["freeUsd"].as_f64(), b["scheduledUsd"].as_f64()), (Some(450.0), Some(50.0)));
     assert_eq!(
         b["times"][0]["label"],
         "An hour after the open".replace("An hour after the open", b["times"][0]["label"].as_str().expect("text"))

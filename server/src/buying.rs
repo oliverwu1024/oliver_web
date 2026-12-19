@@ -256,17 +256,34 @@ async fn check(app: &App, d: &Draft, later: bool, now: i64) -> Result<Check, Pro
         }
     }
     let mut notes = Vec::new();
-    let free = (account.cash_usd - order::reserved(&orders)).max(0.0);
+    // An order being reviewed for later shares the cash with the ones already waiting for their time.
+    // When one is sent, the others don't hold it back: they haven't spent anything yet.
+    let waiting = if later { scheduled(app).await? } else { Vec::new() };
+    let free = (account.cash_usd - order::reserved(&orders) - set_aside(&waiting)).max(0.0);
     let short = size.amount_usd > free;
     if short && !later {
         return stop(format!("That's more than your available Schwab cash ({}).", money(free)));
     }
     if short {
         let missing = money(size.amount_usd - free);
+        let after = match waiting.len() {
+            0 => String::new(),
+            n => format!(", after {} set aside for {}", money(set_aside(&waiting)), scheduled_count(n)),
+        };
         notes.push(format!(
-            "You have {} available now. Add at least {missing} before this runs, or it will be skipped.",
+            "You have {} available now{after}. Add at least {missing} before this runs, or it may be skipped.",
             money(free)
         ));
+    }
+    if let Some(at) = d.run_at.filter(|_| later) {
+        let that_day = order::spent_today(&orders, at) + set_aside_on(&waiting, at);
+        if that_day + size.amount_usd > most_today {
+            notes.push(format!(
+                "With the orders already set for that day ({}), this goes over your daily limit of {}. Whatever is over it that day will be skipped.",
+                money(that_day),
+                money(most_today)
+            ));
+        }
     }
     if d.r#type == Type::Market && !later {
         let calendar: Value = schwab::get(app, "/marketdata/v1/markets?markets=equity").await?;
@@ -304,6 +321,10 @@ async fn check(app: &App, d: &Draft, later: bool, now: i64) -> Result<Check, Pro
         notes.extend(preview.messages);
     }
     Ok(Check::Good(Box::new(Checked { size, ask_usd, order, hash, notes })))
+}
+
+fn scheduled_count(n: usize) -> String {
+    format!("{n} scheduled order{}", if n == 1 { "" } else { "s" })
 }
 
 /// Schwab's opinion of an order, without placing it.
@@ -512,7 +533,8 @@ async fn try_confirm(app: &App, id: &str, now: i64) -> Result<Value, Problem> {
         if let Check::Stop(why) = check(app, &t.draft, true, now).await? {
             return stop(why);
         }
-        if !add_scheduled(app, Scheduled { id: t.id, draft: t.draft, created_at: now }).await? {
+        let new = Scheduled { id: t.id, draft: t.draft, created_at: now, amount_usd: Some(t.amount_usd) };
+        if !add_scheduled(app, new).await? {
             return stop(format!("You can have up to {MOST_SCHEDULED} scheduled orders."));
         }
         let when = local_stamp(at).replace('T', " at ");
@@ -559,6 +581,28 @@ pub struct Scheduled {
     pub id: String,
     pub draft: Draft,
     pub created_at: i64,
+    /// What it was estimated to cost when it was reviewed. Older ones don't have it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount_usd: Option<f64>,
+}
+
+impl Scheduled {
+    /// Roughly what it will cost when it is sent.
+    pub fn planned_usd(&self) -> f64 {
+        self.amount_usd.unwrap_or_else(|| order::planned_usd(&self.draft))
+    }
+}
+
+/// Cash the scheduled orders will need, so it isn't offered to anything else.
+pub fn set_aside(list: &[Scheduled]) -> f64 {
+    list.iter().map(Scheduled::planned_usd).sum()
+}
+
+/// What is scheduled for the New York trading day of `t`.
+pub fn set_aside_on(list: &[Scheduled], t: i64) -> f64 {
+    let day = order::new_york_day(t);
+    let same = |s: &&Scheduled| day.is_some() && s.draft.run_at.and_then(order::new_york_day) == day;
+    list.iter().filter(same).map(Scheduled::planned_usd).sum()
 }
 
 pub async fn scheduled(app: &App) -> Result<Vec<Scheduled>, StoreError> {

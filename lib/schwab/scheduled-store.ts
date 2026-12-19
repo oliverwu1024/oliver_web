@@ -10,10 +10,12 @@ export interface Scheduled {
   id: string;
   draft: Draft & { runAt: number };
   createdAt: number;
+  /** What it was estimated to cost when it was reviewed. Older ones don't have it. */
+  amountUsd?: number;
 }
 
 const DOC = "scheduled-orders";
-export const MAX_SCHEDULED = 10;
+export const MAX_SCHEDULED = 40;
 
 export async function loadScheduled(): Promise<Scheduled[]> {
   const s = await readEncrypted<Scheduled[]>(DOC);

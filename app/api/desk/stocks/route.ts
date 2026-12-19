@@ -8,7 +8,7 @@ import { getDisplayFx } from "@/lib/portfolio/fx";
 import { getBrokerage } from "@/lib/schwab/brokerage";
 import { nextSession } from "@/lib/schwab/checks";
 import { callbackIsOurs } from "@/lib/schwab/oauth";
-import { dailyLimitUsd, orderLimitUsd, reservedUsd, spentToday } from "@/lib/schwab/order";
+import { dailyLimitUsd, orderLimitUsd, reservedUsd, setAside, setAsideOn, spentToday } from "@/lib/schwab/order";
 import { syncOrders } from "@/lib/schwab/orders";
 import { ordersEnabled } from "@/lib/schwab/place";
 import { positionRows, priceTimes } from "@/lib/schwab/positions";
@@ -48,9 +48,10 @@ export const GET = (req: Request) =>
       buying: {
         enabled: ordersEnabled(),
         watching: watchlist.filter((w) => w.market === "stock").map((w) => w.symbol),
-        freeUsd: Math.max(0, (b.data?.cashUsd ?? 0) - reservedUsd(orders)),
+        freeUsd: Math.max(0, (b.data?.cashUsd ?? 0) - reservedUsd(orders) - setAside(scheduled)),
+        scheduledUsd: setAside(scheduled),
         limitUsd: orderLimitUsd(),
-        leftTodayUsd: Math.max(0, dailyLimitUsd() - spentToday(orders, now)),
+        leftTodayUsd: Math.max(0, dailyLimitUsd() - spentToday(orders, now) - setAsideOn(scheduled, now)),
         marketOpen: !!session && session.start <= now,
         times: times.filter(([, t]) => t > now + 2 * MINUTE).map(([label, t]) => ({ label, t, stamp: localStamp(t, ORDER_TZ) })),
       },

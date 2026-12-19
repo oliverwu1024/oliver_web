@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimate, orderSentence, plainPrice, type OrderForm } from "@/desk/order";
+import { estimate, orderSentence, plainPrice, setAsideLine, type OrderForm } from "@/desk/order";
 
 const f = (o: Partial<OrderForm> = {}): OrderForm => ({
   symbol: "VOO", type: "MARKET", by: "usd", size: "50", limit: "", stop: "", duration: "GTC", when: "now", runAt: "", maxPrice: "", reason: "", ...o,
@@ -43,4 +43,9 @@ it("tops up a dollar order that would round down to under Schwab's $1 minimum, l
 
 it("writes prices the way someone would type them, without losing tiny ones", () => {
   expect([45000, 1.005, 0.98765, 0.00000123, 0.000000045678].map(plainPrice)).toEqual(["45000.00", "1.00", "0.9877", "0.000001230", "0.00000004568"]);
+});
+
+it("says how much cash scheduled orders hold back", () => {
+  expect(setAsideLine(7, 7)).toBe("$7.00 of your cash is set aside for 7 scheduled orders, so it isn't counted in what you can spend.");
+  expect(setAsideLine(1.01, 1)).toContain("for 1 scheduled order,");
 });
