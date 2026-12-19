@@ -5,7 +5,6 @@ import { CASH_KEY, drift, planDeploy, type Targets } from "@/lib/analysis/alloca
 import type { DeskRadar, DeskScore } from "@/lib/desk/types";
 import { fmtPct, fmtPrice } from "@/lib/portfolio/format";
 import { BOT_SYMBOL } from "@/lib/portfolio/types";
-import AskClaude from "../AskClaude";
 import { num } from "../order";
 import { assetHref, go, href, refresh, send, useData, useQuery } from "../store";
 import { Choice, Go, money, Show, tone, whole } from "../ui";
@@ -233,7 +232,6 @@ export default function Radar() {
       </main>
       <aside className="dk-aside dk-order" aria-label="Details">
         {view === "scores" && picked && <Detail s={picked} />}
-        {d && <AskClaude enabled={d.ai} />}
       </aside>
     </div>
   );
