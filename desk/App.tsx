@@ -7,6 +7,7 @@ import Bot from "./pages/Bot";
 import Briefs from "./pages/Briefs";
 import Buy from "./pages/Buy";
 import Cash from "./pages/Cash";
+import Chat from "./pages/Chat";
 import Crypto from "./pages/Crypto";
 import Journal from "./pages/Journal";
 import Markets from "./pages/Markets";
@@ -32,6 +33,7 @@ const PAGES = [
   { name: "News", page: "news", show: News },
   { name: "Journal", page: "journal", show: Journal },
   { name: "Alerts", page: "alerts", show: Alerts },
+  { name: "AI chat", page: "chat", show: Chat },
 ] as { name: string; page?: string; show: () => ReactNode }[];
 
 function setCurrency(v: string) {
