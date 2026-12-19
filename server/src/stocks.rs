@@ -153,9 +153,10 @@ pub async fn page(app: &App, currency: &str, now: i64) -> Value {
         "buying": {
             "enabled": place::enabled(app),
             "watching": watching,
-            "freeUsd": (cash - order::reserved(&orders)).max(0.0),
+            "freeUsd": (cash - order::reserved(&orders) - buying::set_aside(&scheduled)).max(0.0),
+            "scheduledUsd": buying::set_aside(&scheduled),
             "limitUsd": most,
-            "leftTodayUsd": (most_today - order::spent_today(&orders, now)).max(0.0),
+            "leftTodayUsd": (most_today - order::spent_today(&orders, now) - buying::set_aside_on(&scheduled, now)).max(0.0),
             "marketOpen": session.is_some_and(|s| s.start <= now),
             "times": times,
         },

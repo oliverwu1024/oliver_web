@@ -4,7 +4,7 @@ import { ORDER_TZ, zonedToUtc } from "@/lib/market/zoned";
 import { positionRows } from "@/lib/schwab/positions";
 import { parseQuotes } from "@/lib/schwab/quotes";
 import { parseAccounts } from "@/lib/schwab/parse";
-import { askPrice, buildBuy, lastPrice, parseDraft, parseSymbol, readOrder, readPreview, redact, regularSession, regularSessionOpen, reservedUsd, sizeOrder, spentToday, type OrderRecord, type OrderStatus } from "@/lib/schwab/order";
+import { askPrice, buildBuy, lastPrice, parseDraft, parseSymbol, readOrder, readPreview, redact, regularSession, regularSessionOpen, reservedUsd, setAside, setAsideOn, sizeOrder, spentToday, type Draft, type OrderRecord, type OrderStatus } from "@/lib/schwab/order";
 import { describeDraft } from "@/lib/schwab/scheduled-store";
 
 /**
@@ -71,6 +71,14 @@ const ACCOUNTS = [{ securitiesAccount: { currentBalances: { liquidationValue: 10
 const QUOTES = { VOO: { quote: { lastPrice: 641, netChange: -7.5, tradeTime: 1797390000000, askPrice: 641.02 }, regular: { regularMarketLastPrice: 640, regularMarketTradeTime: 1797380000000 } }, "BRK/B": { quote: { lastPrice: 500, netChange: 4, tradeTime: 1, askPrice: 0 } }, NONE: { quote: { askPrice: -1 } } };
 const STAMPS = ["2026-12-17T01:35", "2026-03-08T02:30", "2026-03-08T03:00", "2026-11-01T01:30", "soon", "2026-13-01T00:00", "2026-12-17", ""];
 
+// Scheduled orders: with a saved estimate, dollars, shares at their limit, and shares at market (unknown).
+const plan = (form: Record<string, string>, runAt: number, amountUsd?: number) =>
+  ({ id: String(runAt), draft: parseDraft({ ...base, ...form }, runAt) as Draft, createdAt: T, ...(amountUsd == null ? {} : { amountUsd }) });
+const SCHEDULED = [
+  plan({ size: "1" }, T + 36e5, 1.01), plan({ size: "25" }, T + 2 * 36e5), plan({ by: "shares", size: "2", type: "LIMIT", limit: "30" }, T + 864e5),
+  plan({ by: "shares", size: "3" }, T + 2 * 864e5), plan({ size: "7.5" }, T + 2 * 864e5, 7.49),
+];
+
 const recorded = JSON.parse(JSON.stringify({
   now: T,
   forms: FORMS.map(([f, runAt]) => {
@@ -83,6 +91,7 @@ const recorded = JSON.parse(JSON.stringify({
   replies: REPLIES.map((r) => [r, readOrder(r)]),
   previews: PREVIEWS.map(([s, b]) => [s, b, readPreview(s, b), redact(b)]),
   calendars: CALENDARS.map((c) => [c, regularSession(c), regularSessionOpen(c, T)]),
+  scheduled: SCHEDULED, setAside: [setAside(SCHEDULED), ...[T, T + 864e5, T + 2 * 864e5, T + 3 * 864e5].map((t) => [t, setAsideOn(SCHEDULED, t)])],
   orders: ORDERS, spent: [T, T - 864e5, T + 864e5].map((t) => [t, spentToday(ORDERS, t)]), reserved: reservedUsd(ORDERS),
   quotes: QUOTES, prices: ["VOO", "BRK.B", "NONE", "GONE"].map((s) => [s, tried(() => askPrice(QUOTES, s)), lastPrice(QUOTES, s)]),
   accounts: ACCOUNTS, rows: positionRows(parseAccounts(ACCOUNTS), parseQuotes(QUOTES)),

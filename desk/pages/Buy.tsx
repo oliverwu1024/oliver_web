@@ -8,7 +8,7 @@ import { RANGE_INTERVAL, type ChartRange, type Interval } from "@/lib/market/typ
 import { zonedToUtc, ORDER_TZ } from "@/lib/market/zoned";
 import { fmtMoney, fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { ORDER_TYPE_LABEL, parseSymbol, type OrderType } from "@/lib/schwab/order";
-import { estimate, orderSentence, type OrderForm } from "../order";
+import { estimate, orderSentence, setAsideLine, type OrderForm } from "../order";
 import { go, href, refresh, send, useData, useQuery, useSteady } from "../store";
 import Headlines from "../Headlines";
 import { Actions, assetKey, Chart, ChartControls, Moment } from "./Asset";
@@ -130,6 +130,7 @@ function Form({ s, f, set, price, onReview, lock }: { s: DeskStocks; f: OrderFor
         </div>
         <label>{f.by === "usd" ? "Amount in US dollars" : "Number of shares"}<input inputMode="decimal" required value={f.size} onChange={(e) => set({ size: e.target.value })} /></label>
         {over && <p className="dk-down">{over}</p>}
+        {f.by === "usd" && (b.scheduledUsd ?? 0) > 0 && <p className="dk-soft dk-small">{setAsideLine(b.scheduledUsd!, s.scheduled.length)}</p>}
       </fieldset>
 
       <fieldset>

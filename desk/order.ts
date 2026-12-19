@@ -67,3 +67,7 @@ export function orderSentence(f: OrderForm, priceUsd: number, runAt: number | nu
   const cap = f.type === "MARKET" && f.when === "later" && num(f.maxPrice) > 0 ? ` It's skipped if the price is above ${fmtPrice(num(f.maxPrice))}.` : "";
   return `${what}${how}${time}.${wait}${about}${cap}`;
 }
+
+/** Why "Most you can" is less than the cash at Schwab. */
+export const setAsideLine = (usd: number, orders: number) =>
+  `${fmtMoney(usd)} of your cash is set aside for ${orders === 1 ? "1 scheduled order" : `${orders} scheduled orders`}, so it isn't counted in what you can spend.`;

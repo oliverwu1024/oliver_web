@@ -235,6 +235,15 @@ pub fn size(d: &Draft, ask_usd: f64, last_usd: Option<f64>) -> Size {
     Size::of(shares, price_usd, false)
 }
 
+/// Roughly what a draft costs without a live price: the dollars, or the shares at their
+/// own price. A market order for shares has none, so it counts for nothing here.
+pub fn planned_usd(d: &Draft) -> f64 {
+    match d.by {
+        By::Usd => d.size.max(SMALLEST_USD),
+        By::Shares => d.limit_usd.or(d.stop_usd).map_or(0.0, |p| d.size * p),
+    }
+}
+
 /// Schwab's refusal of a fractional order worth under $1.
 pub fn under_smallest(messages: &[String]) -> bool {
     messages.iter().any(|m| m.contains("minimum of $1"))
