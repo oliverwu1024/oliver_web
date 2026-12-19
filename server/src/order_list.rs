@@ -19,6 +19,7 @@ const DAY: i64 = 86_400_000;
 /// The same documents `buying.rs` keeps, read here only.
 const ORDERS: &str = "orders";
 const SCHEDULED: &str = "scheduled-orders";
+const LIST: &str = "order-list";
 
 type Problem = Box<dyn std::error::Error + Send + Sync>;
 
@@ -98,6 +99,34 @@ pub fn read(input: &Value) -> Result<Asked, String> {
     Ok(Asked { lines, left_out, rest_to })
 }
 
+/// The start the owner asked for, typed as a New York date and time like 2026-12-21T10:00,
+/// or why it can't be used.
+async fn chosen_time(app: &App, typed: &str, now: i64) -> Result<Result<i64, String>, Problem> {
+    let Some(at) = crate::stocks::zoned(typed.get(..16).unwrap_or(typed)) else {
+        return Ok(Err("Give the start as a New York date and time, like 2026-12-21T10:00.".into()));
+    };
+    if at < now + MINUTE {
+        return Ok(Err("That time has already passed in New York.".into()));
+    }
+    if at > now + 7 * DAY {
+        return Ok(Err("A list can start up to 7 days ahead.".into()));
+    }
+    let Some(day) = order::new_york_day(at) else { return Ok(Err("That isn't a date.".into())) };
+    let calendar: Value = schwab::get(app, &format!("/marketdata/v1/markets?markets=equity&date={day}")).await?;
+    let Some(s) = order::regular_session(&calendar) else {
+        return Ok(Err("The US market is closed that day.".into()));
+    };
+    if at < s.start || at > s.end - 15 * MINUTE {
+        return Ok(Err(
+            "Pick a time in regular hours, from 9:30 am New York, at least 15 minutes before the close.".into()
+        ));
+    }
+    if schwab::sign_in_expiry(app).await?.is_none_or(|t| t < at + 30 * MINUTE) {
+        return Ok(Err("The Schwab login runs out before then. Sign in again on the Stocks page first.".into()));
+    }
+    Ok(Ok(at))
+}
+
 /// When the list should start: now if the market is open long enough, otherwise
 /// five minutes after the next open.
 async fn start_time(app: &App, now: i64) -> Result<Option<i64>, Problem> {
@@ -158,9 +187,24 @@ pub async fn prepare(app: &App, input: &Value, now: i64) -> Result<Value, Proble
     let set_aside: f64 = planned.iter().map(order::Planned::usd).sum();
     let cash = b.data.as_ref().map(|a| a.cash_usd);
     let free = cash.map(|c| (c - order::reserved(&orders) - set_aside).max(0.0));
-    let start_at = start_time(app, now).await?;
+    let start_at = match input["start_at"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        None => start_time(app, now).await?,
+        Some(typed) => match chosen_time(app, typed, now).await? {
+            Ok(at) => Some(at),
+            Err(why) => return Ok(json!({ "error": why })),
+        },
+    };
+    // Only one list at a time: say so now, rather than at Confirm.
+    let pending: Option<Value> = app.store.read(LIST).await?;
+    let pending = pending.filter(|r| r["id"].is_string() && r["finishedAt"].is_null());
 
     let mut warnings = Vec::new();
+    if let Some(r) = &pending {
+        let n = r["lines"].as_array().map_or(0, Vec::len);
+        warnings.push(format!(
+            "You already have an order list of {n} orders waiting or being sent. Stop it on this page before confirming this one."
+        ));
+    }
     if rest_unknown {
         warnings.push("Schwab doesn't know the ticker for the rest of the cash, so that step is left out.".to_owned());
     }
@@ -202,6 +246,7 @@ pub async fn prepare(app: &App, input: &Value, now: i64) -> Result<Value, Proble
         "cashUsd": cash,
         "freeUsd": free,
         "setAsideUsd": set_aside,
+        "scheduled": planned.iter().map(|p| json!({ "symbol": p.draft.symbol, "usd": p.usd(), "runAt": p.draft.run_at })).collect::<Vec<_>>(),
         "startAt": start_at,
         "startsNow": start_at <= now,
         "expires": ticket.expires,

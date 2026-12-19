@@ -488,8 +488,8 @@ it("in Rust too, only what the owner confirmed can reach the code that buys", ()
   // Saved chats only look at how their lists are going, to decide whether one may be deleted.
   expect([...new Set([...src("chats.rs").matchAll(/buying::(\w+)/g)].map((m) => m[1]))].sort()).toEqual(["order_list", "orders"]);
   // What Claude can reach for an order list only checks it and keeps it for the owner.
-  expect([...src("order_list.rs").matchAll(/schwab::(\w+)/g)].map((m) => m[1]).sort()).toEqual(["brokerage", "get", "get"]);
-  expect([...src("order_list.rs").matchAll(/store\.(\w+)/g)].map((m) => m[1]).sort()).toEqual(["read", "read", "write", "write"]);
+  expect([...src("order_list.rs").matchAll(/schwab::(\w+)/g)].map((m) => m[1]).sort()).toEqual(["brokerage", "get", "get", "get", "sign_in_expiry"]);
+  expect([...src("order_list.rs").matchAll(/store\.(\w+)/g)].map((m) => m[1]).sort()).toEqual(["read", "read", "read", "write", "write"]);
   // One program address for Schwab. Everything outside place.rs reads, signs in, or asks for a check that buys nothing.
   expect(using(/api\.schwabapi\.com/)).toEqual(["schwab.rs"]);
   expect([...src("schwab.rs").matchAll(/\.post\(/g)]).toHaveLength(2);

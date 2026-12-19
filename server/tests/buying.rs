@@ -504,6 +504,46 @@ async fn an_order_list_can_be_stopped_and_never_runs_into_another_day() {
 }
 
 #[tokio::test]
+async fn an_order_list_can_start_at_a_time_the_owner_picks() {
+    let s = setup("list-time").await;
+    let one = json!([{ "symbol": "VOO", "usd": 6 }]);
+    let asked = |start: &str| json!({ "orders": one, "start_at": start });
+    let list = order_list::prepare(&s.app, &asked("2026-12-16T10:00"), T).await.expect("checked");
+    assert_eq!(
+        (list["startAt"].as_i64(), list["startsNow"].as_bool()),
+        (Some(at("2026-12-16T15:00:00Z")), Some(false)),
+        "{list}"
+    );
+    for (start, why) in [
+        ("2026-12-16T08:00", "regular hours"),
+        ("2026-12-16T15:50", "15 minutes before the close"),
+        ("2026-12-17T10:00", "closed that day"),
+        ("2026-12-15T09:00", "already passed"),
+        ("2026-12-30T10:00", "up to 7 days"),
+        ("Monday 10am", "like 2026-12-21T10:00"),
+    ] {
+        let r = order_list::prepare(&s.app, &asked(start), T).await.expect("answered");
+        assert!(r["error"].as_str().is_some_and(|e| e.contains(why)), "{start}: {r}");
+    }
+    // The cash held for scheduled orders is named, and another list waiting is pointed out.
+    s.schedule(json!({})).await;
+    let list = order_list::prepare(&s.app, &asked("2026-12-16T10:00"), T).await.expect("checked");
+    assert_eq!(
+        (list["scheduled"][0]["symbol"].as_str(), list["setAsideUsd"].as_f64()),
+        (Some("VOO"), Some(50.0)),
+        "{list}"
+    );
+    says(
+        &buying::confirm_list(&s.app, list["id"].as_str().expect("an id"), T).await,
+        true,
+        true,
+        "Wed 16 Dec, 10:00 am",
+    );
+    let again = order_list::prepare(&s.app, &asked("2026-12-16T11:00"), T).await.expect("checked");
+    assert!(again["warnings"].to_string().contains("already have an order list of 1 orders"), "{again}");
+}
+
+#[tokio::test]
 async fn two_clicks_at_once_buy_only_once() {
     let s = setup("twice").await;
     s.fake(|f| f.slow = Duration::from_millis(50));
