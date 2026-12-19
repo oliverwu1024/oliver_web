@@ -200,6 +200,41 @@ export interface DeskStocks {
   };
 }
 
+/** A saved AI chat, as the side list shows it. */
+export interface DeskChatLine {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  /** The owner confirmed an order list in it, so only the owner may delete it. */
+  ordered: boolean;
+  /** Some of its orders aren't done yet, so it can't be deleted. */
+  locked: boolean;
+  /** When it goes by itself. Null for one with orders. */
+  expiresAt: number | null;
+}
+
+export interface DeskChats {
+  chats: DeskChatLine[];
+  keepHours: number;
+}
+
+export interface DeskChatTurn {
+  role: "user" | "assistant";
+  text: string;
+  sources?: { title: string; url: string }[];
+  list?: DeskListDraft | null;
+}
+
+export interface DeskChat {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  ordered: boolean;
+  turns: DeskChatTurn[];
+}
+
 /** One line of an order list as Claude checked it. A problem means it's left out. */
 export interface DeskListRow {
   symbol: string;

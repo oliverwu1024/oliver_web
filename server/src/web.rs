@@ -286,6 +286,12 @@ struct One {
     id: Option<String>,
 }
 
+/// The saved AI chats, or one of them by ?id=.
+async fn chats(State(app): State<Shared>, axum::extract::Query(q): axum::extract::Query<One>) -> Response {
+    let now = jiff::Timestamp::now().as_millisecond();
+    answer(crate::chats::page(&app, q.id.as_deref().filter(|id| !id.is_empty()), now).await)
+}
+
 async fn briefs(State(app): State<Shared>, axum::extract::Query(q): axum::extract::Query<One>) -> Response {
     match q.id.filter(|id| !id.is_empty()) {
         None => answer(pages::briefs(&app).await),
@@ -321,7 +327,7 @@ fn not_ready() -> Response {
 /// A change made on a page. The site has already checked that it came from the owner.
 async fn act(State(app): State<Shared>, Path(name): Path<String>, body: Option<Json<serde_json::Value>>) -> Response {
     let body = body.map(|Json(b)| b).unwrap_or_default();
-    let needs_claude = ["brief", "ask"].contains(&name.as_str());
+    let needs_claude = ["brief", "ask", "chat-send"].contains(&name.as_str());
     let saves = app.store.writable() || app.store.check_writable().await;
     if !saves || (needs_claude && app.claude.is_none()) {
         return not_ready();
@@ -624,6 +630,7 @@ pub fn router(app: App) -> Router {
         .route("/api/desk/crypto", get(crypto))
         .route("/api/desk/bot", get(bot))
         .route("/api/desk/briefs", get(briefs))
+        .route("/api/desk/chats", get(chats))
         .route("/api/desk/would-alert", get(would_alert))
         .route("/api/desk/act/{name}", axum::routing::post(act))
         .route("/api/telegram/handle", axum::routing::post(telegram))

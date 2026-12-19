@@ -79,12 +79,12 @@ export async function askRust(job: Job): Promise<object | null> {
 }
 
 /** Changes Rust can make. Anything else, like the Schwab sign-in, stays here. */
-const CHANGES = ["watch", "unwatch", "journal", "journal-delete", "cash-add", "cash-save", "cash-delete", "alerts", "alert-add", "alert-remove", "alert-test", "targets", "arrange", "brief", "ask", "snapshot"];
+const CHANGES = ["watch", "unwatch", "journal", "journal-delete", "cash-add", "cash-save", "cash-delete", "alerts", "alert-add", "alert-remove", "alert-test", "targets", "arrange", "brief", "ask", "chat-send", "chat-delete", "snapshot"];
 
 /** Null means the site should make the change. Never both, or a buy could be logged twice. */
 export async function changeInRust(name: string, body: unknown): Promise<unknown> {
   if (!inRust("changes") || !CHANGES.includes(name)) return null;
-  if (["brief", "ask", "snapshot"].includes(name)) await renewSchwab();
+  if (["brief", "ask", "chat-send", "snapshot"].includes(name)) await renewSchwab();
   try {
     return await post(`/api/desk/act/${name}`, body, 285_000);
   } catch (e) {

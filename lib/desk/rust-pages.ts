@@ -9,7 +9,7 @@ import { inRust, rustOnly, rustServer } from "./rust-server";
  * RUST_JOBS. It only reads. Whenever Rust has no good answer the site loads the
  * page itself, so a broken server makes the desk slower, not empty.
  */
-const PAGES = ["overview", "crypto", "radar", "ideas", "news", "asset", "markets", "bot", "cash", "journal", "briefs", "alerts"];
+const PAGES = ["overview", "crypto", "radar", "ideas", "news", "asset", "markets", "bot", "cash", "journal", "briefs", "alerts", "chats"];
 
 /** These two only once Rust has Schwab's keys. "orders" here is the lookup on the buy page. Buying never goes through this file. */
 const SCHWAB_PAGES = ["stocks", "orders", "stocks-history"];

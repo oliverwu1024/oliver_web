@@ -39,6 +39,9 @@ const ACTIONS: Record<string, (f: FormData, body: unknown) => Promise<unknown>> 
   targets: (f) => updateTargets(fresh, f),
   brief: (f) => createBrief(fresh, f),
   ask: (_, body) => askClaude(turnsIn(body)),
+  // Saved chats live on the Rust server only.
+  "chat-send": async () => ({ ok: false, message: "Saved chats need the Rust server, which isn't answering. Try again in a minute." }),
+  "chat-delete": async () => ({ ok: false, message: "Saved chats need the Rust server, which isn't answering. Nothing was deleted." }),
   arrange: (f) => saveStockOrder(fresh, f),
   "schwab-finish": (f) => finishSignIn(fresh, f),
   "schwab-disconnect": () => done(disconnectSchwab(), "Disconnected."),

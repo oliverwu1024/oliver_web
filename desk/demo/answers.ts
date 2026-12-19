@@ -7,7 +7,7 @@ import { comingUp, nextBriefs } from "@/lib/desk/coming";
 import { toDip } from "@/lib/desk/dip";
 import { buildIdeas } from "@/lib/desk/ideas";
 import { buildOverview } from "@/lib/desk/overview";
-import type { DeskAsset, DeskBot, DeskBriefs, DeskCash, DeskCrypto, DeskJournal, DeskListDraft, DeskListRow, DeskMarkets, DeskRadar, DeskStocks, DeskStocksHistory } from "@/lib/desk/types";
+import type { DeskAsset, DeskBot, DeskBriefs, DeskCash, DeskChat, DeskChats, DeskCrypto, DeskJournal, DeskListDraft, DeskListRow, DeskMarkets, DeskRadar, DeskStocks, DeskStocksHistory } from "@/lib/desk/types";
 import { coinOf, isStablecoin } from "@/lib/market/symbols";
 import { technicals } from "@/lib/market/technicals";
 import { isChartRange, isInterval, isMarket, RANGE_INTERVAL, rangeStart, type Market } from "@/lib/market/types";
@@ -281,6 +281,11 @@ export async function answer(key: string, load: MarketLoader = noMarket): Promis
     case "alerts": return alertsOf(w.last, w.now);
     case "markets": return w.markets;
     case "news": return q.has("all") ? newsPage(w.stories) : newsFor(w.stories, q.get("symbol"));
+    case "chats": {
+      const one = q.get("id");
+      if (one) return { chat: demoChats.find((c) => c.id === one) ?? null, locked: false };
+      return { chats: demoChats.map(({ id, title, createdAt, updatedAt }) => ({ id, title, createdAt, updatedAt, ordered: false, locked: false, expiresAt: createdAt + 12 * 3_600_000 })), keepHours: 12 } satisfies DeskChats;
+    }
     case "briefs": {
       const one = q.get("id");
       if (one) {
@@ -296,6 +301,9 @@ export async function answer(key: string, load: MarketLoader = noMarket): Promis
     default: throw new Error("This isn't part of the demo");
   }
 }
+
+/** The demo's chats, kept only in this tab: they go when the page reloads. */
+const demoChats: DeskChat[] = [];
 
 /** A pasted list of "TICKER dollars" lines, checked against the demo's prices. Null if it isn't one. */
 export function demoList(text: string, priceOf: (symbol: string) => number | null): DeskListDraft | null {
@@ -340,6 +348,25 @@ export async function pretend(path: string, body: unknown, load: MarketLoader = 
     return { step: "review", ticket: { id: "demo", draft, ...sized, askUsd, expires: Date.now() + 90_000 }, notes: ["This is the demo. Going on from here won't send an order."] };
   }
   if (path === "orders") return { done: true, ok: true, message: "That's as far as the demo goes. No order was sent, because there is no account behind it." };
+  if (path === "act/chat-delete") {
+    const at = demoChats.findIndex((c) => c.id === b.id);
+    if (at >= 0) demoChats.splice(at, 1);
+    return { ok: true, message: "Deleted." };
+  }
+  if (path === "act/chat-send") {
+    const question = String(b.question ?? "").trim();
+    const reply = (await pretend("act/ask", { turns: [{ role: "user", text: question }] }, load)) as { ok: boolean; text?: string; message?: string; sources?: []; list?: DeskListDraft };
+    if (!reply.ok) return reply;
+    const now = Date.now();
+    let chat = demoChats.find((c) => c.id === b.id);
+    if (!chat) {
+      chat = { id: `demo-${now}`, title: question.split("\n")[0].slice(0, 60), createdAt: now, updatedAt: now, ordered: false, turns: [] };
+      demoChats.unshift(chat);
+    }
+    chat.turns.push({ role: "user", text: question }, { role: "assistant", text: reply.text ?? "", sources: reply.sources ?? [], list: reply.list ?? null });
+    chat.updatedAt = now;
+    return { ok: true, chat: structuredClone(chat) };
+  }
   if (path === "act/ask") {
     const turns = (b.turns ?? []) as { text: string }[];
     const asked = turns.at(-1)?.text ?? "";

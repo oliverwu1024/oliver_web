@@ -818,6 +818,10 @@ pub async fn confirm_list(app: &App, id: &str, now: i64) -> Value {
                 "Another order list is still being sent. Stop it on the AI chat page, or wait for it to finish.",
             ));
         }
+        // The chat it came from is kept now, until the owner deletes it.
+        if let Err(e) = crate::chats::mark_ordered(app, &t.id).await {
+            eprintln!("[order-list] {e}");
+        }
         let total: f64 = t.lines.iter().map(|l| l.usd).sum();
         let rest = t.rest_to.as_ref().map(|s| format!(", then the rest of your cash to {s}")).unwrap_or_default();
         let when = starts(t.start_at, now);

@@ -427,7 +427,10 @@ async fn an_order_list_is_checked_then_confirmed_once_and_sent_with_the_rest_las
         false,
         "expired or was replaced",
     );
+    let talk = json!([{ "id": "talk", "title": "t", "createdAt": T, "updatedAt": T, "turns": [{ "role": "assistant", "text": "Checked.", "list": { "id": id } }] }]);
+    s.app.store.write("chats", &talk).await.expect("saved");
     says(&buying::confirm_list(&s.app, id, T + 1_000).await, true, true, "2 orders start now");
+    assert_eq!(s.doc("chats").await[0]["ordered"], true, "the chat it came from is kept now");
     says(&buying::confirm_list(&s.app, id, T + 2_000).await, false, false, "expired or was replaced");
     assert_eq!(s.placed(), 0, "confirming sends nothing by itself");
 
