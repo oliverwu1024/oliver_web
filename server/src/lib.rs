@@ -14,6 +14,7 @@ pub mod buying;
 pub mod candles;
 pub mod changes;
 pub mod chat;
+pub mod chats;
 pub mod commands;
 pub mod context;
 pub mod daily;

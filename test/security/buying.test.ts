@@ -485,6 +485,8 @@ it("in Rust too, only what the owner confirmed can reach the code that buys", ()
   // The bot may only look. Nothing Claude can reach mentions buying at all.
   expect([...src("commands.rs").matchAll(/buying::(\w+)/g)].map((m) => m[1])).toEqual(["scheduled", "sync"]);
   for (const f of ["ai.rs", "chat.rs", "order_list.rs", "briefs.rs", "context.rs", "jobs.rs", "alerts.rs", "changes.rs"]) expect(src(f), f).not.toMatch(/buying|place::|place_buy|submit\(|confirm_list/);
+  // Saved chats only look at how their lists are going, to decide whether one may be deleted.
+  expect([...new Set([...src("chats.rs").matchAll(/buying::(\w+)/g)].map((m) => m[1]))].sort()).toEqual(["order_list", "orders"]);
   // What Claude can reach for an order list only checks it and keeps it for the owner.
   expect([...src("order_list.rs").matchAll(/schwab::(\w+)/g)].map((m) => m[1]).sort()).toEqual(["brokerage", "get", "get"]);
   expect([...src("order_list.rs").matchAll(/store\.(\w+)/g)].map((m) => m[1]).sort()).toEqual(["read", "read", "write", "write"]);

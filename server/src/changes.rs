@@ -7,6 +7,7 @@ use crate::alerts::{self, Settings};
 use crate::briefs;
 use crate::candles::{Market, clean_symbol};
 use crate::chat::{self, Turn};
+use crate::chats;
 use crate::context::cut;
 use crate::fx::CURRENCIES;
 use crate::insights::Targets;
@@ -558,6 +559,21 @@ pub async fn act(app: &App, name: &str, body: &Value) -> Result<Option<Value>, P
         "arrange" => arrange(store, &f).await,
         "brief" => write_brief(app, &f).await,
         "ask" => return Ok(Some(question(app, body).await)),
+        "chat-send" => {
+            let now = jiff::Timestamp::now().as_millisecond();
+            let (id, said) = (f.text("id", 64), body["question"].as_str().unwrap_or_default().to_owned());
+            return Ok(Some(chats::send(app, &id, &said, now).await.unwrap_or_else(|e| {
+                if e.is::<Unavailable>() {
+                    return json!({ "ok": false, "message": format!("{e}.") });
+                }
+                eprintln!("[chat] {e}");
+                json!({ "ok": false, "message": "Something went wrong. Try again." })
+            })));
+        }
+        "chat-delete" => {
+            let now = jiff::Timestamp::now().as_millisecond();
+            return chats::delete(app, &f.text("id", 64), now).await.map(Some);
+        }
         _ => return Ok(None),
     };
     match result {

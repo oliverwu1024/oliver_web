@@ -364,3 +364,22 @@ th[aria-sort="descending"] .dk-sort { color: var(--foreground) !important; text-
 @media (prefers-reduced-motion: reduce) { .dk-progress > div { transition: none; } }
 /* The demo has its own bar along the bottom: keep the box above it. */
 .desk:has(.dk-demo) .dk-compose { bottom: 41px; }
+/* Saved chats down the side; on a phone they fold behind "Chats". */
+.dk-chat-with-side { grid-template-columns: 290px minmax(0, 1fr); }
+.dk-chat-side { border-right: 1px solid var(--dk-line); padding: 20px 14px; display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; }
+.dk-chat-new { min-height: 44px; }
+.desk .dk-chat-group { margin: 16px 0 2px; font-size: 12px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.dk-chat-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.dk-chat-item { display: flex; align-items: center; gap: 4px; }
+.dk-chat-item.dk-on { background: var(--surface-2); }
+.dk-chat-link { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 9px 10px; color: var(--foreground) !important; text-decoration: none !important; }
+.dk-chat-link:hover .dk-chat-title { text-decoration: underline; }
+.dk-chat-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk-chat-del { flex: none; padding: 0 8px; font-size: 13px; display: flex; align-items: center; }
+.dk-chat-switch { display: none; }
+@media (max-width: 800px) {
+  .dk-chat-with-side { grid-template-columns: minmax(0, 1fr); }
+  .dk-chat-side { display: none; }
+  .dk-chat-switch { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-bottom: 1px solid var(--dk-line); }
+  .dk-chat-switch > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 500; }
+}
