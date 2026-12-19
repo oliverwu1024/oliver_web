@@ -10,7 +10,7 @@ use desk_server::boxes::Key;
 use desk_server::order::{Record, Status};
 use desk_server::store::{Place, Store};
 use desk_server::web::{App, Told};
-use desk_server::{buying, schwab, stocks};
+use desk_server::{buying, order_list, schwab, stocks};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -147,10 +147,16 @@ fn reply(fake: &Shared, method: &Method, uri: &Uri, headers: &axum::http::Header
                 if query.contains("endDate=") { vec![bar(T - 24 * HOUR), bar(T)] } else { vec![bar(T - 24 * HOUR)] };
             json!({ "candles": days })
         }
-        "/marketdata/v1/quotes" => match f.last {
-            Some(last) => json!({ "VOO": { "quote": { "askPrice": f.price, "lastPrice": last } } }),
-            None => json!({ "VOO": { "quote": { "askPrice": f.price } } }),
-        },
+        // Every ticker asked for, at the same price, except NOPE, which doesn't exist.
+        "/marketdata/v1/quotes" => {
+            let asked = query.split("symbols=").nth(1).unwrap_or_default().split('&').next().unwrap_or_default();
+            let quote = match f.last {
+                Some(last) => json!({ "quote": { "askPrice": f.price, "lastPrice": last } }),
+                None => json!({ "quote": { "askPrice": f.price } }),
+            };
+            let known = asked.replace("%2C", ",").replace("%2F", "/");
+            Value::Object(known.split(',').filter(|s| *s != "NOPE").map(|s| (s.to_owned(), quote.clone())).collect())
+        }
         "/marketdata/v1/markets" => {
             let asked = query.split("date=").nth(1);
             let day = asked.unwrap_or(f.today).to_owned();
@@ -219,6 +225,7 @@ async fn setup(name: &str) -> Setup {
         pretend: true,
         buying: true,
         pause: Duration::ZERO,
+        pace: Duration::ZERO,
     };
     let s = Setup { app, fake, dir };
     s.sign_in(0, HOUR).await;
@@ -382,6 +389,115 @@ async fn scheduled_orders_hold_back_cash_and_the_days_limit_but_not_each_other()
     // When they run, each is judged on the cash that is there, not held back by the others.
     s.fake(|f| f.today = "2026-12-16");
     assert_eq!((s.run(DUE).await, s.placed()), (2, 2));
+}
+
+#[tokio::test]
+async fn an_order_list_is_checked_then_confirmed_once_and_sent_with_the_rest_last() {
+    let s = setup("list").await;
+    let lines = json!([{ "symbol": "voo", "usd": 6 }, { "symbol": "NOPE", "usd": 2 }, { "symbol": "anthropic inc", "usd": 2 }, { "symbol": "SCHD", "usd": 0.5 }]);
+    let older = order_list::prepare(&s.app, &json!({ "orders": lines, "rest_to": "QQQ" }), T).await.expect("checked");
+    assert_eq!(s.placed(), 0, "checking buys nothing");
+    let problems: Vec<String> = older["rows"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .filter_map(|r| r["problem"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(problems.len(), 3, "{older}");
+    assert!(
+        problems[0].contains("Schwab doesn't know")
+            && problems[1].contains("isn't a ticker")
+            && problems[2].contains("at least $1"),
+        "{problems:?}"
+    );
+    assert_eq!((older["startsNow"].as_bool(), older["rest"]["symbol"].as_str()), (Some(true), Some("QQQ")));
+
+    // Only the newest list can be confirmed, and only once.
+    let list = order_list::prepare(
+        &s.app,
+        &json!({ "orders": [{ "symbol": "VOO", "usd": 6 }, { "symbol": "URA", "usd": 1 }], "rest_to": "QQQ" }),
+        T,
+    )
+    .await
+    .expect("checked");
+    let id = list["id"].as_str().expect("an id");
+    says(
+        &buying::confirm_list(&s.app, older["id"].as_str().expect("an id"), T).await,
+        false,
+        false,
+        "expired or was replaced",
+    );
+    says(&buying::confirm_list(&s.app, id, T + 1_000).await, true, true, "2 orders start now");
+    says(&buying::confirm_list(&s.app, id, T + 2_000).await, false, false, "expired or was replaced");
+    assert_eq!(s.placed(), 0, "confirming sends nothing by itself");
+
+    // The minute's run sends the two, then the rest of the cash once they have filled.
+    s.fake(|f| f.cash = 100.0);
+    assert_eq!(buying::run_list(&s.app, T + 2 * MINUTE).await.expect("ran"), 3);
+    assert_eq!(buying::run_list(&s.app, T + 2 * MINUTE).await.expect("ran"), 0, "once a minute");
+    let sent: Vec<Value> = s.fake(|f| f.placed.iter().map(|o| o["orderLegCollection"][0].clone()).collect());
+    let what: Vec<(String, f64)> = sent
+        .iter()
+        .map(|l| {
+            (
+                l["instrument"]["symbol"].as_str().unwrap_or_default().to_owned(),
+                l["quantity"].as_f64().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(what, [("VOO".to_owned(), 0.12), ("URA".to_owned(), 0.02), ("QQQ".to_owned(), 2.0)]);
+    // One message at the start and one at the end, instead of one for each fill.
+    assert_eq!(buying::run_list(&s.app, T + 3 * MINUTE).await.expect("ran"), 1);
+    let said = s.fake(|f| f.said.clone());
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said[0].contains("Order list confirmed") && said[1].contains("Order list done</b>: 3 bought"), "{said:?}");
+    let run = buying::order_list(&s.app).await.expect("readable").expect("kept");
+    assert!(run.finished_at.is_some() && run.rest.is_some_and(|r| r.state == buying::LineState::Sent));
+    assert_eq!(s.orders().await.len(), 3);
+    assert_eq!(buying::run_list(&s.app, T + 4 * MINUTE).await.expect("ran"), 0, "finished");
+}
+
+#[tokio::test]
+async fn an_order_list_can_be_stopped_and_never_runs_into_another_day() {
+    let s = setup("list-stop").await;
+    let five: Vec<Value> =
+        ["VOO", "SCHD", "URA", "XLU", "LQD"].iter().map(|t| json!({ "symbol": t, "usd": 1 })).collect();
+    let list = order_list::prepare(&s.app, &json!({ "orders": five }), T).await.expect("checked");
+    let id = list["id"].as_str().expect("an id").to_owned();
+    says(&buying::confirm_list(&s.app, &id, T).await, true, true, "Confirmed");
+    // Another can't start while this one is going.
+    let other =
+        order_list::prepare(&s.app, &json!({ "orders": [{ "symbol": "VOO", "usd": 1 }] }), T).await.expect("checked");
+    says(
+        &buying::confirm_list(&s.app, other["id"].as_str().expect("an id"), T).await,
+        false,
+        false,
+        "still being sent",
+    );
+    says(&buying::stop_list(&s.app, &id, T).await, true, true, "Stopped. 0 already sent");
+    assert_eq!((buying::run_list(&s.app, T + MINUTE).await.expect("ran"), s.placed()), (0, 0));
+
+    // Confirmed after the close: it waits for the next open, and never carries on into the day after.
+    let list =
+        order_list::prepare(&s.app, &json!({ "orders": [{ "symbol": "VOO", "usd": 1 }] }), at("2026-12-15T21:30:00Z"))
+            .await
+            .expect("checked");
+    assert_eq!(list["startAt"].as_i64(), Some(DUE), "{list}");
+    let id = list["id"].as_str().expect("an id").to_owned();
+    says(
+        &buying::confirm_list(&s.app, &id, at("2026-12-15T21:30:00Z")).await,
+        true,
+        true,
+        "1 order start Wed 16 Dec, 9:35 am, New York time",
+    );
+    assert_eq!((buying::run_list(&s.app, DUE - MINUTE).await.expect("ran"), s.placed()), (0, 0));
+    s.fake(|f| f.down = true);
+    assert_eq!(buying::run_list(&s.app, DUE).await.expect("ran"), 0, "Schwab down: tried again next minute");
+    s.fake(|f| f.down = false);
+    assert_eq!(buying::run_list(&s.app, DUE + 24 * HOUR).await.expect("ran"), 1);
+    let run = buying::order_list(&s.app).await.expect("readable").expect("kept");
+    assert_eq!(run.lines[0].note.as_deref(), Some("The market closed before it was sent."));
+    assert_eq!(s.placed(), 0);
 }
 
 #[tokio::test]

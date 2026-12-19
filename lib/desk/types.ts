@@ -182,6 +182,8 @@ export interface DeskStocks {
   order: StockOrder;
   orders: OrderRecord[];
   scheduled: Scheduled[];
+  /** The order list from the AI chat being sent, or the last one, finished. */
+  orderList?: DeskListRun | null;
   buying: {
     enabled: boolean;
     watching: string[];
@@ -194,6 +196,52 @@ export interface DeskStocks {
     marketOpen: boolean;
     times: { label: string; t: number; /** Melbourne wall clock, as a date-time field wants it. */ stamp: string }[];
   };
+}
+
+/** One line of an order list as Claude checked it. A problem means it's left out. */
+export interface DeskListRow {
+  symbol: string;
+  usd: number | null;
+  priceUsd?: number;
+  shares?: number;
+  costUsd?: number;
+  toppedUp?: boolean;
+  problem?: string;
+}
+
+/** An order list checked in the AI chat, waiting for the owner's Confirm. */
+export interface DeskListDraft {
+  id: string;
+  rows: DeskListRow[];
+  rest: { symbol: string; estimateUsd: number | null } | null;
+  totalUsd: number;
+  cashUsd: number | null;
+  freeUsd: number | null;
+  setAsideUsd: number;
+  startAt: number;
+  startsNow: boolean;
+  expires: number;
+  warnings: string[];
+}
+
+export interface DeskListLine {
+  symbol: string;
+  usd: number;
+  state: "waiting" | "sent" | "skipped";
+  note?: string | null;
+  orderId?: string | null;
+}
+
+/** A confirmed order list, as it is being sent. */
+export interface DeskListRun {
+  id: string;
+  lines: DeskListLine[];
+  restTo: string | null;
+  rest?: DeskListLine | null;
+  startAt: number;
+  confirmedAt: number;
+  lastSentAt?: number | null;
+  finishedAt?: number | null;
 }
 
 export interface DeskScore extends DeskDip {

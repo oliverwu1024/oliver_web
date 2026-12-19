@@ -1,5 +1,7 @@
-//! Answers questions about the portfolio, for the Ask box and Telegram. Every
+//! Answers questions about the portfolio, for the AI chat page and Telegram. Every
 //! tool only reads. There is deliberately none that changes data or orders anything.
+//! On the page, Claude can also check a list of buys for the owner to confirm; that
+//! keeps the list and nothing more, and only the owner's own Confirm sends it.
 
 use crate::ai::{self, Deadline, Source, Task};
 use crate::allocation::{self, plan};
@@ -12,6 +14,7 @@ use crate::indicators::{atr, bollinger, closes, last, resistance, rsi, sma, supp
 use crate::insights::{self, Insights};
 use crate::market::Candle;
 use crate::news::{Split, headlines_for_ai, news};
+use crate::order_list;
 use crate::radar::radar;
 use crate::web::App;
 use serde::{Deserialize, Serialize};
@@ -39,13 +42,19 @@ pub enum Role {
 pub struct Answer {
     pub text: String,
     pub sources: Vec<Source>,
+    /// The order list Claude checked last in this answer, for the page to show with Confirm.
+    pub list: Option<Value>,
 }
 
 /// Written by the website's tests from its own prompt and tools (`lib/ai/chat.ts`).
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Prompts {
     system: String,
     tools: Value,
+    /// For the AI chat page, which can also check order lists.
+    order_system: String,
+    order_tool: Value,
 }
 
 static PROMPTS: LazyLock<Prompts> =
@@ -107,7 +116,20 @@ pub fn split_money(d: &Insights, amount: f64, lean: bool) -> Vec<allocation::Lin
 }
 
 /// Runs one tool. What it is asked comes from Claude, so all of it is checked again.
-async fn run(app: &App, d: &mut Option<Insights>, age: i64, name: &str, input: &Value) -> Result<Value, Problem> {
+async fn run(
+    app: &App,
+    d: &mut Option<Insights>,
+    age: i64,
+    name: &str,
+    input: &Value,
+    lists: bool,
+) -> Result<Value, Problem> {
+    if name == "draft_order_list" {
+        if !lists {
+            return Err("Order lists can only be made on the AI chat page".into());
+        }
+        return order_list::prepare(app, input, ai::now_ms()).await;
+    }
     // The portfolio is loaded once for each question.
     if ["get_portfolio", "plan_deploy", "get_headlines"].contains(&name) && d.is_none() {
         *d = Some(insights::load(app, age).await);
@@ -184,7 +206,8 @@ pub fn messages(turns: &[Turn]) -> Vec<Value> {
 }
 
 /// `age` is how old holdings may be, in milliseconds. Prices are always new.
-pub async fn ask(app: &App, turns: &[Turn], age: i64) -> Result<Answer, Problem> {
+/// `lists` is for the AI chat page, where Claude can also check an order list for the owner to confirm.
+pub async fn ask(app: &App, turns: &[Turn], age: i64, lists: bool) -> Result<Answer, Problem> {
     let mut messages = messages(turns);
     let Some(last) = messages.last_mut().filter(|m| m["role"] == "user") else {
         return Err("Ask a question first".into());
@@ -193,11 +216,17 @@ pub async fn ask(app: &App, turns: &[Turn], age: i64) -> Result<Answer, Problem>
     let question = last["content"].as_str().unwrap_or_default();
     last["content"] = format!("{question}\n\n(Asked {}, Melbourne time.)", melbourne_time(ai::now_ms())).into();
 
+    let (system, tools) = if lists {
+        let mut tools = PROMPTS.tools.as_array().cloned().unwrap_or_default();
+        tools.insert(tools.len().saturating_sub(1), PROMPTS.order_tool.clone()); // web search stays last
+        (&PROMPTS.order_system, Value::Array(tools))
+    } else {
+        (&PROMPTS.system, PROMPTS.tools.clone())
+    };
     let deadline = Deadline::start();
-    let (mut d, mut container) = (None, None);
+    let (mut d, mut container, mut list) = (None, None, None);
     for _ in 0..MOST_STEPS {
-        let reply =
-            ai::call(app, TASK, &PROMPTS.system, &messages, &PROMPTS.tools, container.as_ref(), deadline).await?;
+        let reply = ai::call(app, TASK, system, &messages, &tools, container.as_ref(), deadline).await?;
         container = reply.container.or(container);
         match reply.stop_reason.as_str() {
             "pause_turn" => messages.push(json!({ "role": "assistant", "content": reply.content })),
@@ -206,8 +235,13 @@ pub async fn ask(app: &App, turns: &[Turn], age: i64) -> Result<Answer, Problem>
                 for b in reply.content.iter().filter(|b| b["type"] == "tool_use") {
                     let name = b["name"].as_str().unwrap_or_default();
                     let mut result = json!({ "type": "tool_result", "tool_use_id": b["id"] });
-                    match run(app, &mut d, age, name, &b["input"]).await {
-                        Ok(v) => result["content"] = v.to_string().into(),
+                    match run(app, &mut d, age, name, &b["input"], lists).await {
+                        Ok(v) => {
+                            if name == "draft_order_list" {
+                                list = v["id"].is_string().then(|| v.clone());
+                            }
+                            result["content"] = v.to_string().into();
+                        }
                         Err(e) => {
                             result["is_error"] = true.into();
                             result["content"] = e.to_string().into();
@@ -224,10 +258,11 @@ pub async fn ask(app: &App, turns: &[Turn], age: i64) -> Result<Answer, Problem>
                 return Ok(Answer {
                     text: if text.is_empty() { nothing.into() } else { text },
                     sources: ai::sources_of(&reply.content),
+                    list,
                 });
             }
         }
     }
     let text = "That took too many steps to work out. Try a narrower question.".to_owned();
-    Ok(Answer { text, sources: Vec::new() })
+    Ok(Answer { text, sources: Vec::new(), list: None })
 }

@@ -380,7 +380,7 @@ async fn converse(app: &App, text: &str) -> Result<String, Problem> {
     let saved: Option<Conversation> = app.store.read("telegram-chat").await.ok().flatten();
     let mut turns = saved.filter(|c| now_ms() - c.t < CHAT_IDLE).unwrap_or_default().turns;
     turns.push(Turn { role: Role::User, text: cut(text, MAX_QUESTION).to_owned() });
-    let answer = chat::ask(app, &turns, HOUR).await?.text;
+    let answer = chat::ask(app, &turns, HOUR, false).await?.text;
     turns.push(Turn { role: Role::Assistant, text: answer.clone() });
     turns.drain(..turns.len().saturating_sub(10));
     app.store.write("telegram-chat", &Conversation { t: now_ms(), turns }).await?;

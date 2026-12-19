@@ -5,6 +5,7 @@ mod common;
 use common::same;
 use desk_server::buying::{Scheduled, set_aside, set_aside_on};
 use desk_server::order::{self, Form, Record};
+use desk_server::order_list;
 use desk_server::schwab::{parse_accounts, parse_quotes};
 use desk_server::stocks::{local_stamp, position_rows, zoned};
 use serde_json::{Value, json};
@@ -123,4 +124,31 @@ fn limits_and_positions() {
         assert_eq!(s[1], json!(t), "{s}");
         assert!(t.is_none_or(|t| local_stamp(t) == typed));
     }
+}
+
+/// What Claude sends for an order list is checked line by line.
+#[test]
+fn order_lists_are_read_carefully() {
+    let asked = order_list::read(&json!({
+        "orders": [
+            { "symbol": "voo", "usd": 6 }, { "symbol": "VOO", "usd": 2.5 }, { "symbol": "brk.b", "usd": 2 },
+            { "symbol": "ANTHROPIC INC", "usd": 2 }, { "symbol": "SCHD", "usd": 0.99 }, { "symbol": "LQD", "usd": 1.005 },
+        ],
+        "rest_to": "qqq",
+    }))
+    .expect("read");
+    let lines: Vec<(&str, f64)> = asked.lines.iter().map(|l| (l.symbol.as_str(), l.usd)).collect();
+    assert_eq!(lines, [("VOO", 8.5), ("BRK.B", 2.0)], "the same ticker twice is added up");
+    let out: Vec<&str> = asked.left_out.iter().map(|(s, _)| s.as_str()).collect();
+    assert_eq!(out, ["ANTHROPIC INC", "SCHD", "LQD"]);
+    assert_eq!(asked.rest_to.as_deref(), Some("QQQ"));
+
+    let many: Vec<Value> = (0..26).map(|_| json!({ "symbol": "VOO", "usd": 1 })).collect();
+    assert!(order_list::read(&json!({ "orders": many })).is_err_and(|e| e.contains("up to 25")));
+    assert!(order_list::read(&json!({ "orders": [] })).is_err());
+    assert!(
+        order_list::read(&json!({ "orders": [{ "symbol": "VOO", "usd": 1 }], "rest_to": "not a ticker" })).is_err()
+    );
+    let sent = order_list::draft("VOO", 6.0);
+    assert_eq!((sent.r#type, sent.by, sent.run_at, sent.limit_usd), (order::Type::Market, order::By::Usd, None, None));
 }

@@ -60,7 +60,7 @@ export async function disconnectFromSchwab(): Promise<void> {
   await forgetPositions();
 }
 
-const STEPS = ["review", "confirm", "cancel", "cancel-scheduled"] as const;
+const STEPS = ["review", "confirm", "cancel", "cancel-scheduled", "list-confirm", "list-stop"] as const;
 type Step = (typeof STEPS)[number];
 export const isStep = (v: unknown): v is Step => STEPS.some((s) => s === v);
 
@@ -72,7 +72,7 @@ const UNCLEAR = "There was no clear answer, so this may or may not have gone thr
  */
 export async function orderInRust(step: Step, id: string, order: unknown): Promise<ReviewState | ConfirmState> {
   const nothing = (message: string): ReviewState | ConfirmState => (step === "review" ? { step: "form", message } : { done: false, ok: false, message });
-  if (step === "review" || step === "confirm") {
+  if (step === "review" || step === "confirm" || step === "list-confirm") {
     try {
       await shareSettings(); // the limits on orders are set here
     } catch (e) {
