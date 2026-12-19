@@ -3,7 +3,7 @@
 //! On the page, Claude can also check a list of buys for the owner to confirm; that
 //! keeps the list and nothing more, and only the owner's own Confirm sends it.
 
-use crate::ai::{self, Deadline, Source, Task};
+use crate::ai::{self, Deadline, Model, Source, Task};
 use crate::allocation::{self, plan};
 use crate::asset::word;
 use crate::briefs;
@@ -24,7 +24,9 @@ use std::sync::LazyLock;
 const MOST_STEPS: usize = 8;
 const MOST_TURNS: usize = 12;
 pub const MAX_QUESTION: usize = 2_000;
-const TASK: Task = Task { name: "chat", effort: "medium", max_tokens: 8_000 };
+/// The AI chat page handles order lists, so it gets Opus. Telegram questions are Sonnet.
+const PAGE: Task = Task { name: "chat", model: Model::Opus, effort: "medium", max_tokens: 8_000 };
+const TELEGRAM: Task = Task { name: "chat-telegram", model: Model::Sonnet, effort: "medium", max_tokens: 8_000 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Turn {
@@ -226,7 +228,8 @@ pub async fn ask(app: &App, turns: &[Turn], age: i64, lists: bool) -> Result<Ans
     let deadline = Deadline::start();
     let (mut d, mut container, mut list) = (None, None, None);
     for _ in 0..MOST_STEPS {
-        let reply = ai::call(app, TASK, system, &messages, &tools, container.as_ref(), deadline).await?;
+        let task = if lists { PAGE } else { TELEGRAM };
+        let reply = ai::call(app, task, system, &messages, &tools, container.as_ref(), deadline).await?;
         container = reply.container.or(container);
         match reply.stop_reason.as_str() {
             "pause_turn" => messages.push(json!({ "role": "assistant", "content": reply.content })),

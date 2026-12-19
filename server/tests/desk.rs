@@ -324,3 +324,14 @@ fn every_stock_counts_and_a_sold_one_is_still_a_stock() {
     }
     assert!(!wanted.iter().any(|w| w.contains("JUNK")));
 }
+
+#[test]
+fn sonnet_costs_half_of_opus_and_searches_cost_the_same() {
+    use desk_server::ai::Model;
+    let used = json!({ "input_tokens": 1_000_000, "output_tokens": 100_000, "cache_creation_input_tokens": 200_000, "cache_read_input_tokens": 500_000 });
+    assert_eq!(Model::Opus.cost_usd(&used), 4.0 + 2.0 + 1.0 + 0.1);
+    assert_eq!(Model::Sonnet.cost_usd(&used), 2.0 + 1.0 + 0.5 + 0.05);
+    let searched = json!({ "server_tool_use": { "web_search_requests": 3 } });
+    assert_eq!(Model::Sonnet.cost_usd(&searched), Model::Opus.cost_usd(&searched));
+    assert_eq!((Model::Opus.id(), Model::Sonnet.id()), ("claude-opus-5-5", "claude-sonnet-5-5"));
+}

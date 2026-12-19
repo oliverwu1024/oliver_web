@@ -141,7 +141,7 @@ async fn talking_to_the_bot() {
     app.telegram_token = Some("t".into());
     app.telegram_host = Some(serve(Router::new().fallback(post(telegram)).with_state(sent.clone())).await);
     *app.told.write().expect("lock") =
-        Told { telegram_owner: Some("42".into()), budget_usd: Some(0.05), ..Default::default() };
+        Told { telegram_owner: Some("42".into()), budget_usd: Some(0.025), ..Default::default() };
     app.store
         .write("briefs", &json!([{ "kind": "asia", "createdAt": "x", "title": "T", "body": "B", "telegram": "short" }]))
         .await
@@ -181,16 +181,17 @@ async fn talking_to_the_bot() {
         let asked = asked.lock().expect("lock");
         assert_eq!(asked.len(), 3);
         assert!(asked[0]["messages"][0]["content"].as_str().expect("text").starts_with("What now?\n\n(Asked "));
+        assert_eq!(asked[0]["model"], "claude-sonnet-5-5", "Telegram questions use Sonnet");
         let tool = |n: usize| asked[n]["messages"].as_array().expect("list").last().expect("one")["content"][0].clone();
         assert!(tool(1)["content"].as_str().expect("text").contains("\"title\":\"T\""));
         assert_eq!((&tool(2)["is_error"], &tool(2)["content"]), (&json!(true), &json!("Unknown tool sell_everything")));
     }
     let talk: Value = app.store.read("telegram-chat").await.expect("readable").expect("there");
     assert_eq!(talk["turns"].as_array().map(Vec::len), Some(2));
-    // Three calls cost six cents, and the month's budget here is five.
+    // Three Sonnet calls cost three cents, and the month's budget here is two and a half.
     commands::handle(&app, &say(42, "And now?")).await.expect("handled");
     assert!(
-        last().starts_with("I can't answer that right now: Monthly AI budget reached ($0.06 of $0.05)."),
+        last().starts_with("I can't answer that right now: Monthly AI budget reached ($0.03 of $0.025)."),
         "{}",
         last()
     );
