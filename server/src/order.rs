@@ -185,19 +185,59 @@ pub fn shares_for(amount_usd: f64, price_usd: f64) -> f64 {
     (amount_usd / price_usd * 10_000.0 + 1e-6).floor() / 10_000.0
 }
 
+/// The least Schwab takes for a fractional order, in dollars at its own price.
+pub const SMALLEST_USD: f64 = 1.0;
+/// The finest share count Schwab takes.
+pub const STEP: f64 = 0.0001;
+
+/// The fewest shares, to 4 decimals, worth at least `SMALLEST_USD` at this price.
+fn least_shares(price_usd: f64) -> f64 {
+    (SMALLEST_USD / price_usd * 10_000.0 - 1e-6).ceil() / 10_000.0
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Size {
     pub shares: f64,
     pub price_usd: f64,
     pub amount_usd: f64,
+    /// More shares than the amount rounds down to, so that Schwab's $1 minimum is met.
+    pub topped_up: bool,
 }
 
-/// Limit and stop orders are sized at their own price.
-pub fn size(d: &Draft, ask_usd: f64) -> Size {
+impl Size {
+    fn of(shares: f64, price_usd: f64, topped_up: bool) -> Self {
+        Self { shares, price_usd, amount_usd: (shares * price_usd * 100.0 + 0.5).floor() / 100.0, topped_up }
+    }
+
+    /// One step more, for when Schwab still found it under $1.
+    pub fn one_more(self) -> Self {
+        Self::of(((self.shares + STEP) * 10_000.0).round() / 10_000.0, self.price_usd, true)
+    }
+}
+
+/// Limit and stop orders are sized at their own price. Schwab values a market order
+/// at the last trade, which can be under the ask, so a dollar order that rounds down
+/// to under $1 at the lower of the two buys just enough more to reach it.
+pub fn size(d: &Draft, ask_usd: f64, last_usd: Option<f64>) -> Size {
     let price_usd = d.limit_usd.or(d.stop_usd).unwrap_or(ask_usd);
-    let shares = if d.by == By::Shares { d.size } else { shares_for(d.size, price_usd) };
-    Size { shares, price_usd, amount_usd: (shares * price_usd * 100.0 + 0.5).floor() / 100.0 }
+    if d.by == By::Shares {
+        return Size::of(d.size, price_usd, false);
+    }
+    let shares = shares_for(d.size, price_usd);
+    let valued_at = match (d.r#type, last_usd) {
+        (Type::Market, Some(last)) if last > 0.0 => last.min(ask_usd),
+        _ => price_usd,
+    };
+    if shares * valued_at < SMALLEST_USD - 1e-9 {
+        return Size::of(least_shares(valued_at), price_usd, true);
+    }
+    Size::of(shares, price_usd, false)
+}
+
+/// Schwab's refusal of a fractional order worth under $1.
+pub fn under_smallest(messages: &[String]) -> bool {
+    messages.iter().any(|m| m.contains("minimum of $1"))
 }
 
 // --- What is sent to Schwab ---
@@ -256,6 +296,11 @@ pub fn buy(d: &Draft, shares: f64) -> BuyOrder {
 }
 
 // --- What Schwab says ---
+
+/// The last trade, which is what Schwab values a market order at.
+pub fn last_price(body: &Value, symbol: &str) -> Option<f64> {
+    body[symbol.replacen('.', "/", 1)]["quote"]["lastPrice"].as_f64().filter(|v| *v > 0.0)
+}
 
 /// Roughly what a market buy would pay: the ask, or the last trade while the market is closed.
 pub fn ask_price(body: &Value, symbol: &str) -> Option<f64> {

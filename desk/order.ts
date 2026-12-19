@@ -1,4 +1,4 @@
-import { sharesFor, type OrderType } from "@/lib/schwab/order";
+import { leastShares, sharesFor, SMALLEST_USD, type OrderType } from "@/lib/schwab/order";
 import { fmtMoney, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { whenInNewYork } from "./ui";
 
@@ -29,7 +29,14 @@ export function estimate(f: OrderForm, priceUsd: number) {
   const size = num(f.size);
   const own = f.type === "LIMIT" || f.type === "STOP_LIMIT" ? num(f.limit) : f.type === "STOP" ? num(f.stop) : 0;
   const each = f.type === "MARKET" ? priceUsd : own;
-  return f.by === "shares" ? { shares: size, cost: size * each, each } : { shares: each > 0 ? sharesFor(size, each) : 0, cost: size, each };
+  if (f.by === "shares") return { shares: size, cost: size * each, each, toppedUp: false };
+  const shares = each > 0 ? sharesFor(size, each) : 0;
+  // Like the server: Schwab refuses a fractional order worth under $1, so a small one buys just enough more.
+  if (size >= SMALLEST_USD && each > 0 && shares * each < SMALLEST_USD - 1e-9) {
+    const more = leastShares(each);
+    return { shares: more, cost: more * each, each, toppedUp: true };
+  }
+  return { shares, cost: size, each, toppedUp: false };
 }
 
 const count = (n: number) => `${fmtQty(n)} ${n === 1 ? "share" : "shares"}`;
@@ -54,8 +61,9 @@ export function orderSentence(f: OrderForm, priceUsd: number, runAt: number | nu
   const time = f.when === "now" ? (f.type === "MARKET" ? " now" : "") : runAt == null ? ", at a time you choose" : `, sent ${whenInNewYork(runAt)} New York time`;
   const soon = f.type === "LIMIT" && priceUsd > 0 && limit >= priceUsd;
   const wait = f.type === "MARKET" ? "" : soon ? " That's above today's price, so it may buy straight away." : f.duration === "GTC" ? " The order waits until then, or until you cancel it." : " The order ends at the close of that trading day.";
-  const { shares, cost } = estimate(f, priceUsd);
-  const about = f.by === "usd" ? (shares > 0 ? ` That is about ${count(shares)}.` : "") : cost > 0 ? ` That is about ${fmtMoney(cost)}.` : "";
+  const { shares, cost, toppedUp } = estimate(f, priceUsd);
+  const topped = toppedUp ? ` (${fmtMoney(cost)}), just enough for Schwab's $1 minimum` : "";
+  const about = f.by === "usd" ? (shares > 0 ? ` That is about ${count(shares)}${topped}.` : "") : cost > 0 ? ` That is about ${fmtMoney(cost)}.` : "";
   const cap = f.type === "MARKET" && f.when === "later" && num(f.maxPrice) > 0 ? ` It's skipped if the price is above ${fmtPrice(num(f.maxPrice))}.` : "";
   return `${what}${how}${time}.${wait}${about}${cap}`;
 }

@@ -4,7 +4,7 @@ import { ORDER_TZ, zonedToUtc } from "@/lib/market/zoned";
 import { positionRows } from "@/lib/schwab/positions";
 import { parseQuotes } from "@/lib/schwab/quotes";
 import { parseAccounts } from "@/lib/schwab/parse";
-import { askPrice, buildBuy, parseDraft, parseSymbol, readOrder, readPreview, redact, regularSession, regularSessionOpen, reservedUsd, sizeOrder, spentToday, type OrderRecord, type OrderStatus } from "@/lib/schwab/order";
+import { askPrice, buildBuy, lastPrice, parseDraft, parseSymbol, readOrder, readPreview, redact, regularSession, regularSessionOpen, reservedUsd, sizeOrder, spentToday, type OrderRecord, type OrderStatus } from "@/lib/schwab/order";
 import { describeDraft } from "@/lib/schwab/scheduled-store";
 
 /**
@@ -76,7 +76,7 @@ const recorded = JSON.parse(JSON.stringify({
   forms: FORMS.map(([f, runAt]) => {
     const form: Record<string, string> = Object.fromEntries(Object.entries({ ...base, ...f }).map(([k, v]) => [k, v.slice(0, 1000)])); // as reviewBuy does
     const d = parseDraft(form, runAt);
-    return [form, runAt, d, typeof d === "string" ? null : { text: describeDraft(d), sizes: ASKS.map((a) => sizeOrder(d, a)), orders: ASKS.map((a) => buildBuy(d, sizeOrder(d, a).shares)) }];
+    return [form, runAt, d, typeof d === "string" ? null : { text: describeDraft(d), sizes: ASKS.map((a) => sizeOrder(d, a)), lowSizes: ASKS.map((a) => sizeOrder(d, a, a * 0.97)), orders: ASKS.map((a) => buildBuy(d, sizeOrder(d, a).shares)) }];
   }),
   asks: ASKS,
   symbols: ["VOO", "", "brk.b", "A.1"].map((s) => [s, parseSymbol(s)]),
@@ -84,7 +84,7 @@ const recorded = JSON.parse(JSON.stringify({
   previews: PREVIEWS.map(([s, b]) => [s, b, readPreview(s, b), redact(b)]),
   calendars: CALENDARS.map((c) => [c, regularSession(c), regularSessionOpen(c, T)]),
   orders: ORDERS, spent: [T, T - 864e5, T + 864e5].map((t) => [t, spentToday(ORDERS, t)]), reserved: reservedUsd(ORDERS),
-  quotes: QUOTES, prices: ["VOO", "BRK.B", "NONE", "GONE"].map((s) => [s, tried(() => askPrice(QUOTES, s))]),
+  quotes: QUOTES, prices: ["VOO", "BRK.B", "NONE", "GONE"].map((s) => [s, tried(() => askPrice(QUOTES, s)), lastPrice(QUOTES, s)]),
   accounts: ACCOUNTS, rows: positionRows(parseAccounts(ACCOUNTS), parseQuotes(QUOTES)),
   stamps: STAMPS.map((s) => [s, zonedToUtc(s, ORDER_TZ)]),
 }));

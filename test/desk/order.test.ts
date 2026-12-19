@@ -35,6 +35,12 @@ it("sizes limit orders at their own price, like the server does", () => {
   expect(estimate(f({ by: "shares", size: "2" }), 640)).toMatchObject({ shares: 2, cost: 1280 });
 });
 
+it("tops up a dollar order that would round down to under Schwab's $1 minimum, like the server does", () => {
+  expect(estimate(f({ size: "1" }), 103.35)).toMatchObject({ shares: 0.0097, toppedUp: true });
+  expect(estimate(f({ size: "6" }), 103.35)).toMatchObject({ shares: 0.058, cost: 6, toppedUp: false });
+  expect(orderSentence(f({ size: "1", symbol: "LQD" }), 103.35, null)).toContain("That is about 0.0097 shares ($1.00), just enough for Schwab's $1 minimum.");
+});
+
 it("writes prices the way someone would type them, without losing tiny ones", () => {
   expect([45000, 1.005, 0.98765, 0.00000123, 0.000000045678].map(plainPrice)).toEqual(["45000.00", "1.00", "0.9877", "0.000001230", "0.00000004568"]);
 });

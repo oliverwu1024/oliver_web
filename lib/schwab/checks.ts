@@ -2,7 +2,7 @@ import "server-only";
 import { getBrokerage } from "./brokerage";
 import { accountHash, schwabGet, schwabPreviewOrder, signInExpiry } from "./oauth";
 import {
-  askPrice, buildBuy, dailyLimitUsd, orderLimitUsd, readPreview, regularSession, regularSessionOpen, reservedUsd, sizeOrder, spentToday,
+  askPrice, buildBuy, lastPrice, dailyLimitUsd, orderLimitUsd, readPreview, regularSession, regularSessionOpen, reservedUsd, sizeOrder, spentToday,
   type BuyOrder, type Draft, type Session,
 } from "./order";
 import { loadOrders } from "./orders";
@@ -10,8 +10,8 @@ import { ordersEnabled } from "./place";
 
 /** The checks every order passes, at review and again at the moment it is sent. Reads only. */
 
-export const quote = async (symbol: string) =>
-  askPrice(await schwabGet(`/marketdata/v1/quotes?symbols=${encodeURIComponent(symbol.replace(".", "/"))}&fields=quote`), symbol);
+const quoteBody = (symbol: string) => schwabGet(`/marketdata/v1/quotes?symbols=${encodeURIComponent(symbol.replace(".", "/"))}&fields=quote`);
+export const quote = async (symbol: string) => askPrice(await quoteBody(symbol), symbol);
 
 const usd = (v: number) => `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const nyDate = (t: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(t);
@@ -51,14 +51,15 @@ export async function checkDraft(d: Draft, opts: { later?: boolean } = {}): Prom
   if (b.status === "expired" || b.status === "disconnected" || b.status === "off") return stop("Sign in to Schwab first.");
   if (b.status !== "ok" || !b.data) throw new Error("Schwab isn't responding"); // temporary
 
-  const askUsd = await quote(d.symbol);
+  const quoted = await quoteBody(d.symbol);
+  const askUsd = askPrice(quoted, d.symbol);
   if (d.maxPriceUsd != null && askUsd > d.maxPriceUsd) {
     return stop(`${d.symbol} is at ${usd(askUsd)}, above the ${usd(d.maxPriceUsd)} you set as the most you'd pay.`);
   }
   if (d.stopUsd != null && d.stopUsd <= askUsd) {
     return stop(`A buy stop has to be above the current price (${usd(askUsd)}). To buy below it, use a limit order.`);
   }
-  const { shares, priceUsd, amountUsd } = sizeOrder(d, askUsd);
+  const { shares, priceUsd, amountUsd } = sizeOrder(d, askUsd, lastPrice(quoted, d.symbol));
   if (!(shares > 0)) return stop("That amount is too small for this stock.");
   if (amountUsd > orderLimitUsd()) return stop(`That comes to ${usd(amountUsd)}, over your limit of ${usd(orderLimitUsd())} per order.`);
 
