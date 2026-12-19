@@ -10,6 +10,7 @@ use crate::briefs;
 use crate::changes::log_fill;
 use crate::context::iso;
 use crate::order::{self, By, Draft, Form, Found, Record, Session, Status, Type};
+use crate::order_list;
 use crate::place::{self, Placed};
 use crate::schwab::{self, SchwabError};
 use crate::stocks::{local_stamp, zoned};
@@ -104,7 +105,11 @@ async fn settled(app: &App, o: &Record) -> Result<(), Problem> {
     if o.filled_shares > 0.0 {
         log_fill(app, o).await?;
     }
-    if app.telegram().is_none() || !app.store.claim_once(&format!("order-message:{}", o.id), 30 * 86_400).await? {
+    // An order list says how it all went in one message at the end.
+    if o.id.starts_with("list-")
+        || app.telegram().is_none()
+        || !app.store.claim_once(&format!("order-message:{}", o.id), 30 * 86_400).await?
+    {
         return Ok(());
     }
     let text = if o.filled_shares > 0.0 {
@@ -710,4 +715,329 @@ pub async fn run_scheduled(app: &App, now: i64) -> Result<usize, Problem> {
         sync(app, now).await?;
     }
     Ok(handled)
+}
+
+// --- An order list from the AI chat, after the owner pressed Confirm ---
+
+const LIST: &str = "order-list";
+/// The most orders sent in one minute's run, a few seconds apart, so Schwab is never rushed.
+const LIST_PER_MINUTE: usize = 8;
+/// How long to wait for the list's orders to fill before going on without them.
+const LIST_WAIT: i64 = 10 * MINUTE;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LineState {
+    Waiting,
+    Sent,
+    Skipped,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListLine {
+    pub symbol: String,
+    pub usd: f64,
+    pub state: LineState,
+    #[serde(default)]
+    pub note: Option<String>,
+    /// The order's id on this site, once it was sent.
+    #[serde(default)]
+    pub order_id: Option<String>,
+}
+
+/// A confirmed list being sent. The last one stays, finished, for the page to show.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListRun {
+    pub id: String,
+    pub lines: Vec<ListLine>,
+    pub rest_to: Option<String>,
+    #[serde(default)]
+    pub rest: Option<ListLine>,
+    pub start_at: i64,
+    pub confirmed_at: i64,
+    #[serde(default)]
+    pub last_sent_at: Option<i64>,
+    #[serde(default)]
+    pub finished_at: Option<i64>,
+}
+
+pub async fn order_list(app: &App) -> Result<Option<ListRun>, StoreError> {
+    Ok(app.store.read::<Option<ListRun>>(LIST).await?.flatten())
+}
+
+fn starts(at: i64, now: i64) -> String {
+    if at <= now { "now".into() } else { format!("{}, New York time", crate::stocks::when(at)) }
+}
+
+fn orders_count(n: usize) -> String {
+    format!("{n} order{}", if n == 1 { "" } else { "s" })
+}
+
+/// Starts the list the owner checked in the chat, by its id and nothing else.
+pub async fn confirm_list(app: &App, id: &str, now: i64) -> Value {
+    let work = async {
+        let ticket = app.store.read::<Option<order_list::Ticket>>(order_list::TICKET).await?.flatten();
+        let Some(t) = ticket.filter(|t| t.id == id && now <= t.expires) else {
+            return Ok(answer(
+                false,
+                false,
+                "This list has expired or was replaced. Nothing was bought. Ask Claude to check it again.",
+            ));
+        };
+        let start = async {
+            if order_list(app).await?.is_some_and(|r| r.finished_at.is_none()) {
+                return Ok::<_, StoreError>(false);
+            }
+            let waiting = |l: &order_list::Line| ListLine {
+                symbol: l.symbol.clone(),
+                usd: l.usd,
+                state: LineState::Waiting,
+                note: None,
+                order_id: None,
+            };
+            let run = ListRun {
+                id: t.id.clone(),
+                lines: t.lines.iter().map(waiting).collect(),
+                rest_to: t.rest_to.clone(),
+                rest: None,
+                start_at: t.start_at,
+                confirmed_at: now,
+                last_sent_at: None,
+                finished_at: None,
+            };
+            app.store.write(LIST, &run).await?;
+            app.store.write(order_list::TICKET, &Value::Null).await?;
+            Ok(true)
+        };
+        if !app.store.with_lock("order-list", start).await? {
+            return Ok(answer(
+                false,
+                false,
+                "Another order list is still being sent. Stop it on the AI chat page, or wait for it to finish.",
+            ));
+        }
+        let total: f64 = t.lines.iter().map(|l| l.usd).sum();
+        let rest = t.rest_to.as_ref().map(|s| format!(", then the rest of your cash to {s}")).unwrap_or_default();
+        let when = starts(t.start_at, now);
+        let n = orders_count(t.lines.len());
+        tell(app, &format!("🧾 **Order list confirmed**: {n}, about {}{rest}. Starts {when}.", money(total))).await;
+        Ok::<_, Problem>(answer(
+            true,
+            true,
+            format!("Confirmed. {n} start {when}. You'll get a Telegram message when they're done."),
+        ))
+    };
+    work.await.unwrap_or_else(|e| answer(false, false, format!("{} Nothing was bought.", failed(&e))))
+}
+
+/// Skips whatever hasn't been sent yet. Orders already at Schwab stay as they are.
+pub async fn stop_list(app: &App, id: &str, now: i64) -> Value {
+    let stop = async {
+        let Some(mut run) = order_list(app).await?.filter(|r| r.id == id && r.finished_at.is_none()) else {
+            return Ok::<_, StoreError>(None);
+        };
+        for l in run.lines.iter_mut().filter(|l| l.state == LineState::Waiting) {
+            (l.state, l.note) = (LineState::Skipped, Some("You stopped the list.".into()));
+        }
+        if run.rest.is_none()
+            && let Some(s) = &run.rest_to
+        {
+            run.rest = Some(skipped(s, 0.0, "You stopped the list."));
+        }
+        run.finished_at = Some(now);
+        app.store.write(LIST, &run).await?;
+        Ok(Some(run))
+    };
+    match app.store.with_lock("order-list", stop).await {
+        Ok(Some(run)) => {
+            let sent = run.lines.iter().filter(|l| l.state == LineState::Sent).count();
+            tell(
+                app,
+                &format!(
+                    "⏹️ **Order list stopped.** {sent} already sent stay as they are; nothing else will be bought."
+                ),
+            )
+            .await;
+            answer(true, true, format!("Stopped. {sent} already sent stay as they are."))
+        }
+        Ok(None) => answer(false, false, "That list isn't running."),
+        Err(e) => answer(false, false, failed(&e.into())),
+    }
+}
+
+fn skipped(symbol: &str, usd: f64, why: &str) -> ListLine {
+    ListLine { symbol: symbol.to_owned(), usd, state: LineState::Skipped, note: Some(why.to_owned()), order_id: None }
+}
+
+/// Saves one line's outcome into the list as it is now. False if the list was stopped meanwhile.
+async fn save_line(app: &App, id: &str, i: Option<usize>, line: ListLine, now: i64) -> Result<bool, StoreError> {
+    let save = async {
+        let Some(mut run) = order_list(app).await?.filter(|r| r.id == id && r.finished_at.is_none()) else {
+            return Ok(false);
+        };
+        if line.state == LineState::Sent {
+            run.last_sent_at = Some(now);
+        }
+        match i {
+            Some(i) if i < run.lines.len() => run.lines[i] = line,
+            Some(_) => return Ok(false),
+            None => run.rest = Some(line),
+        }
+        app.store.write(LIST, &run).await?;
+        Ok(true)
+    };
+    app.store.with_lock("order-list", save).await
+}
+
+/// Checks one order and sends it. The outcome is what the line says afterwards.
+async fn send_line(app: &App, order_id: &str, d: &Draft, now: i64) -> Result<ListLine, Problem> {
+    let line = |state, note: String| ListLine {
+        symbol: d.symbol.clone(),
+        usd: d.size,
+        state,
+        note: Some(note),
+        order_id: (state == LineState::Sent).then(|| order_id.to_owned()),
+    };
+    let c = match check(app, d, false, now).await? {
+        Check::Stop(why) => return Ok(line(LineState::Skipped, why)),
+        Check::Good(c) => c,
+    };
+    Ok(match submit(app, order_id, d, &c, now).await? {
+        // Only a clear refusal counts as not sent. An unclear answer may have bought, so it is never sent again.
+        Some(sent) => {
+            let refused =
+                matches!(sent.record.status, Status::Rejected | Status::NotPlaced) && sent.record.schwab_id.is_none();
+            line(if refused { LineState::Skipped } else { LineState::Sent }, sent.message)
+        }
+        None => line(LineState::Sent, "Already sent.".into()),
+    })
+}
+
+/// Cash for the rest: what is in the account now, less orders still waiting and the
+/// owner's other scheduled orders, and within the limits.
+async fn rest_amount(app: &App, now: i64) -> Result<Option<f64>, Problem> {
+    let b = schwab::brokerage(app).await;
+    let Some(cash) = b.data.map(|a| a.cash_usd) else { return Ok(None) };
+    let orders = orders(app).await?;
+    let (most, most_today) = app.order_limits();
+    let free = cash - order::reserved(&orders) - set_aside(&scheduled(app).await?);
+    let left_today = most_today - order::spent_today(&orders, now);
+    Ok(Some((free.min(most).min(left_today).max(0.0) * 100.0).floor() / 100.0))
+}
+
+/// Sends what is due of the confirmed list, a few at a time. Called every minute.
+pub async fn run_list(app: &App, now: i64) -> Result<usize, Problem> {
+    let Some(run) = order_list(app).await?.filter(|r| r.finished_at.is_none() && r.start_at <= now) else {
+        return Ok(0);
+    };
+    // One run a minute, so two never send side by side.
+    if !app.store.claim_once(&format!("order-list-tick:{}:{}", run.id, now / MINUTE), 55).await? {
+        return Ok(0);
+    }
+    if order::new_york_day(now) != order::new_york_day(run.start_at) {
+        let why = "The market closed before it was sent.";
+        for (i, l) in run.lines.iter().enumerate().filter(|(_, l)| l.state == LineState::Waiting) {
+            save_line(app, &run.id, Some(i), skipped(&l.symbol, l.usd, why), now).await?;
+        }
+        if run.rest.is_none()
+            && let Some(s) = &run.rest_to
+        {
+            save_line(app, &run.id, None, skipped(s, 0.0, why), now).await?;
+        }
+        return finish(app, &run.id, now).await.map(|()| 1);
+    }
+    let mut sent = 0;
+    for (i, l) in run.lines.iter().enumerate().filter(|(_, l)| l.state == LineState::Waiting) {
+        if sent == LIST_PER_MINUTE {
+            return Ok(sent);
+        }
+        if sent > 0 {
+            tokio::time::sleep(app.schwab.pace).await;
+        }
+        let order_id = format!("{}-{i}", run.id);
+        let line = match send_line(app, &order_id, &order_list::draft(&l.symbol, l.usd), now).await {
+            Ok(line) => line,
+            Err(e) => {
+                eprintln!("[order-list] {e}"); // Schwab didn't answer: the next minute tries again
+                return Ok(sent);
+            }
+        };
+        if line.state == LineState::Sent {
+            sent += 1;
+        }
+        if !save_line(app, &run.id, Some(i), line, now).await? {
+            return Ok(sent); // stopped meanwhile
+        }
+    }
+    let Some(run) = order_list(app).await?.filter(|r| r.finished_at.is_none()) else { return Ok(sent) };
+    let all = orders(app).await?;
+    let waiting = all.iter().any(|o| o.id.starts_with(&format!("{}-", run.id)) && o.is_open());
+    let patient = run.last_sent_at.is_some_and(|t| now - t < LIST_WAIT);
+    if waiting && patient {
+        return Ok(sent); // the rest of the cash is only known once these have filled
+    }
+    if let (Some(symbol), None) = (&run.rest_to, &run.rest) {
+        let line = match rest_amount(app, now).await? {
+            None => skipped(symbol, 0.0, "Schwab's cash couldn't be read."),
+            Some(usd) if usd < order::SMALLEST_USD => {
+                skipped(symbol, usd, &format!("Only {} was left, under Schwab's $1 minimum.", money(usd)))
+            }
+            Some(usd) => {
+                let order_id = format!("{}-rest", run.id);
+                let mut line = send_line(app, &order_id, &order_list::draft(symbol, usd), now).await?;
+                // The price can rise a little between our quote and Schwab's check: once, with a little less.
+                let less = (usd * 0.98 * 100.0).floor() / 100.0;
+                if line.state == LineState::Skipped && less >= order::SMALLEST_USD {
+                    line = send_line(app, &format!("{order_id}-2"), &order_list::draft(symbol, less), now).await?;
+                }
+                line
+            }
+        };
+        if line.state == LineState::Sent {
+            sent += 1;
+        }
+        save_line(app, &run.id, None, line, now).await?;
+        return Ok(sent); // the summary waits for this one to fill too
+    }
+    finish(app, &run.id, now).await?;
+    Ok(sent.max(1))
+}
+
+/// Marks the list done and tells the owner how it went, in one message.
+async fn finish(app: &App, id: &str, now: i64) -> Result<(), Problem> {
+    let done = async {
+        let Some(mut run) = order_list(app).await?.filter(|r| r.id == id && r.finished_at.is_none()) else {
+            return Ok::<_, StoreError>(None);
+        };
+        run.finished_at = Some(now);
+        app.store.write(LIST, &run).await?;
+        Ok(Some(run))
+    };
+    let Some(run) = app.store.with_lock("order-list", done).await? else { return Ok(()) };
+    let all = orders(app).await?;
+    let record = |l: &ListLine| l.order_id.as_ref().and_then(|id| all.iter().find(|o| &o.id == id));
+    let (mut bought, mut spent, mut lines) = (0, 0.0, Vec::new());
+    for l in run.lines.iter().chain(run.rest.iter()) {
+        match record(l) {
+            Some(o) if o.filled_shares > 0.0 => {
+                bought += 1;
+                spent += o.filled_shares * o.price();
+            }
+            Some(o) if o.is_open() => lines.push(format!("- ⏳ {} is still waiting at Schwab", l.symbol)),
+            Some(o) => lines.push(format!("- ❌ {}: {}", l.symbol, o.message.as_deref().unwrap_or(o.status.words()))),
+            None => lines.push(format!("- ⏭️ {}: {}", l.symbol, l.note.as_deref().unwrap_or("skipped"))),
+        }
+    }
+    let rest = match (&run.rest, run.rest.as_ref().and_then(record)) {
+        (Some(l), Some(o)) if o.filled_shares > 0.0 => {
+            format!(" The rest, {}, went to {}.", money(o.filled_shares * o.price()), l.symbol)
+        }
+        _ => String::new(),
+    };
+    let head = format!("🧾 **Order list done**: {bought} bought for {}.{rest} They're in your journal.", money(spent));
+    let text = if lines.is_empty() { head } else { format!("{head}\n{}", lines.join("\n")) };
+    tell(app, &text).await;
+    Ok(())
 }

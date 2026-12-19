@@ -526,8 +526,8 @@ async fn question(app: &App, body: &Value) -> Value {
     if turns.len() > 100 {
         return json!({ "ok": false, "message": "Invalid question." });
     }
-    match chat::ask(app, &turns, 0).await {
-        Ok(a) => json!({ "ok": true, "text": a.text, "sources": a.sources }),
+    match chat::ask(app, &turns, 0, true).await {
+        Ok(a) => json!({ "ok": true, "text": a.text, "sources": a.sources, "list": a.list }),
         Err(e) => {
             if e.is::<Unavailable>() {
                 return json!({ "ok": false, "message": format!("{e}.") });

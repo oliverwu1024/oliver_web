@@ -59,7 +59,7 @@ const { buildOverview } = await import("@/lib/desk/overview");
 const { comingUp } = await import("@/lib/desk/coming");
 const { getNews } = await import("@/lib/news/load");
 const { fairShare } = await import("@/lib/news/rss");
-const { CHAT_SYSTEM, CHAT_TOOLS, toMessages } = await import("@/lib/ai/chat");
+const { CHAT_SYSTEM, CHAT_TOOLS, ORDER_SYSTEM, ORDER_TOOL, toMessages } = await import("@/lib/ai/chat");
 const { latestPrices } = await import("@/lib/journal/store");
 const { technicals } = await import("@/lib/market/technicals");
 const { handleUpdate, newsLines, ownerText } = await import("@/lib/telegram/handler");
@@ -304,7 +304,7 @@ it("the TypeScript pages still give the recorded answers", async () => {
 });
 
 it("gives Rust the same chat prompt and tools, and all of the tools only read", () => {
-  const all = { system: CHAT_SYSTEM, tools: CHAT_TOOLS };
+  const all = { system: CHAT_SYSTEM, tools: CHAT_TOOLS, orderSystem: ORDER_SYSTEM, orderTool: ORDER_TOOL };
   const prompts = "server/data/chat.json";
   if (process.env.UPDATE_GOLDEN) writeFileSync(prompts, `${JSON.stringify(all, null, 1)}\n`);
   expect(JSON.parse(readFileSync(prompts, "utf8"))).toEqual(all);

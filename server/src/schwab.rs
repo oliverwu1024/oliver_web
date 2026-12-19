@@ -31,12 +31,21 @@ pub struct Access {
     pub buying: bool,
     /// How long to wait for a market order to fill before answering.
     pub pause: Duration,
+    /// Time between the orders of a list, so Schwab is never rushed.
+    pub pace: Duration,
 }
 
 impl Default for Access {
     fn default() -> Self {
         let host = "https://api.schwabapi.com".to_owned();
-        Self { keys: None, host, pretend: false, buying: false, pause: Duration::from_millis(1_500) }
+        Self {
+            keys: None,
+            host,
+            pretend: false,
+            buying: false,
+            pause: Duration::from_millis(1_500),
+            pace: Duration::from_secs(4),
+        }
     }
 }
 

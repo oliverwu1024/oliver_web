@@ -448,7 +448,7 @@ it("only orders the owner confirmed can reach the code that buys", () => {
   expect(using(/takeScheduled|cancelAtSchwab/)).toEqual([actions, "lib/schwab/place.ts", "lib/schwab/scheduled-store.ts", "lib/schwab/scheduled.ts"]); // the bot can't cancel
   expect(using(/schwab\/scheduled"/)).toEqual(["app/api/jobs/[job]/route.ts"]);
   expect(using(/order-actions"/)).toEqual(["app/api/desk/orders/route.ts", "app/portfolio/stocks/OrderLists.tsx", "app/portfolio/stocks/buy/BuyScreen.tsx"]);
-  expect(using(/\("orders", \{/)).toEqual(["desk/pages/Buy.tsx", "desk/pages/Orders.tsx"]); // the only screens that send orders or cancel them
+  expect(using(/\("orders", \{/)).toEqual(["desk/OrderList.tsx", "desk/pages/Buy.tsx", "desk/pages/Orders.tsx"]); // the only screens that send orders or cancel them: the Buy page, the Stocks page, and the Confirm under an order list
   expect(using(/\/api\/desk\//)).toEqual(["app/api/desk/check/route.ts", "desk/source.ts", "lib/desk/rust-jobs.ts", "lib/desk/rust-pages.ts", "lib/desk/rust-stocks.ts"]); // no job, bot or AI code calls the desk's addresses
   expect(using(/from "[./@a-z]*\/source"/)).toEqual(["desk/store.ts"]); // and the screens only send through the store
   const check = all.find((x) => x.f === "app/api/desk/check/route.ts")!.src; // compares answers: it may only read, and never orders
@@ -477,12 +477,17 @@ it("in Rust too, only what the owner confirmed can reach the code that buys", ()
   const src = (f: string) => rust.find((x) => x.f === f)!.src;
   expect(using(/place_buy\(/)).toEqual(["buying.rs", "place.rs"]);
   expect(src("buying.rs").match(/place_buy\(/g)).toHaveLength(1); // in submit
-  expect(src("buying.rs").match(/ submit\(/g)).toHaveLength(3); // itself, confirm, and the owner's scheduled list
+  expect(src("buying.rs").match(/ submit\(/g)).toHaveLength(4); // itself, confirm, the owner's scheduled list, and the owner's confirmed order list
   expect(src("buying.rs").match(/add_scheduled\(/g)).toHaveLength(2); // itself and confirm
-  for (const step of ["review", "confirm", "cancel", "cancel_scheduled", "run_scheduled"]) expect(using(new RegExp(`buying::${step}\\(`)), step).toEqual(["web.rs"]);
+  for (const step of ["review", "confirm", "cancel", "cancel_scheduled", "run_scheduled", "confirm_list", "stop_list", "run_list"]) expect(using(new RegExp(`buying::${step}\\(`)), step).toEqual(["web.rs"]);
+  // An order list starts only from the owner's Confirm, reached from the desk's order address, by its id.
+  expect(src("web.rs")).toMatch(/"list-confirm" => buying::confirm_list\(&app, &x\.id, now\)/);
   // The bot may only look. Nothing Claude can reach mentions buying at all.
   expect([...src("commands.rs").matchAll(/buying::(\w+)/g)].map((m) => m[1])).toEqual(["scheduled", "sync"]);
-  for (const f of ["ai.rs", "chat.rs", "briefs.rs", "context.rs", "jobs.rs", "alerts.rs", "changes.rs"]) expect(src(f), f).not.toMatch(/buying|place::|place_buy/);
+  for (const f of ["ai.rs", "chat.rs", "order_list.rs", "briefs.rs", "context.rs", "jobs.rs", "alerts.rs", "changes.rs"]) expect(src(f), f).not.toMatch(/buying|place::|place_buy|submit\(|confirm_list/);
+  // What Claude can reach for an order list only checks it and keeps it for the owner.
+  expect([...src("order_list.rs").matchAll(/schwab::(\w+)/g)].map((m) => m[1]).sort()).toEqual(["brokerage", "get", "get"]);
+  expect([...src("order_list.rs").matchAll(/store\.(\w+)/g)].map((m) => m[1]).sort()).toEqual(["read", "read", "write", "write"]);
   // One program address for Schwab. Everything outside place.rs reads, signs in, or asks for a check that buys nothing.
   expect(using(/api\.schwabapi\.com/)).toEqual(["schwab.rs"]);
   expect([...src("schwab.rs").matchAll(/\.post\(/g)]).toHaveLength(2);

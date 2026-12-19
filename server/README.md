@@ -24,6 +24,11 @@ says so and the owner checks. Scheduled orders are the exception, since both sid
 each id as used before sending. `src/place.rs` is the only code that spends money, and `test/security/buying.test.ts`
 checks that nothing but the owner's own confirm can reach it, here and on the site.
 
+Order lists from the AI chat follow the same rule. Claude can only check a list (`src/order_list.rs`) and keep it for 15
+minutes; the owner's Confirm under it starts it (`buying::confirm_list`), and the minute's orders job sends up to 8 a minute,
+4 seconds apart, each with the same checks as the Buy page. Any "rest of the cash" order goes last, once the others have
+filled, and Telegram gets one message at the start and one at the end. Only the Rust server runs lists.
+
 Rust refuses a job unless it can save, because it would send the same alert every hour otherwise. It needs the full
 Upstash token and `TELEGRAM_BOT_TOKEN`. The owner's Telegram id comes from the site, like the wallets.
 

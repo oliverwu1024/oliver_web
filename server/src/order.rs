@@ -244,6 +244,28 @@ pub fn planned_usd(d: &Draft) -> f64 {
     }
 }
 
+/// A scheduled order, as far as its cost goes. Read from the same list `buying.rs` keeps.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Planned {
+    pub draft: Draft,
+    #[serde(default)]
+    pub amount_usd: Option<f64>,
+}
+
+impl Planned {
+    /// Roughly what it will cost when it is sent.
+    pub fn usd(&self) -> f64 {
+        self.amount_usd.unwrap_or_else(|| planned_usd(&self.draft))
+    }
+
+    /// Whether it is sent on the New York trading day of `t`.
+    pub fn on_day(&self, t: i64) -> bool {
+        let day = new_york_day(t);
+        day.is_some() && self.draft.run_at.and_then(new_york_day) == day
+    }
+}
+
 /// Schwab's refusal of a fractional order worth under $1.
 pub fn under_smallest(messages: &[String]) -> bool {
     messages.iter().any(|m| m.contains("minimum of $1"))

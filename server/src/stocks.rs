@@ -99,13 +99,14 @@ pub fn listed(saved: Result<Option<Value>, crate::store::StoreError>) -> Value {
 
 /// The Schwab account: positions, orders, and what the Buy page needs to know.
 pub async fn page(app: &App, currency: &str, now: i64) -> Value {
-    let (shown, b, orders, scheduled, watched, listed) = tokio::join!(
+    let (shown, b, orders, scheduled, watched, listed, list) = tokio::join!(
         display(&app.net, currency),
         schwab::brokerage(app),
         buying::sync(app, now),
         buying::scheduled(app),
         app.store.read::<Value>("watchlist"),
         app.store.read::<Value>("stock-order"),
+        buying::order_list(app),
     );
     let orders: Vec<Record> = orders.unwrap_or_default();
     let scheduled: Vec<Scheduled> = scheduled.unwrap_or_default();
@@ -150,6 +151,7 @@ pub async fn page(app: &App, currency: &str, now: i64) -> Value {
         "order": self::listed(listed),
         "orders": &orders[..orders.len().min(30)],
         "scheduled": scheduled,
+        "orderList": list.ok().flatten(),
         "buying": {
             "enabled": place::enabled(app),
             "watching": watching,
@@ -191,7 +193,8 @@ pub async fn lookup(app: &App, typed: &str) -> Value {
 }
 
 /// Like "Wed 16 Dec, 9:35 am", in New York.
-fn when(t: i64) -> String {
+/// A New York time as people say it: Wed 16 Dec, 9:35 am.
+pub fn when(t: i64) -> String {
     let zoned = jiff::Timestamp::from_millisecond(t).ok().and_then(|t| t.in_tz(NEW_YORK).ok());
     let half = |h: i8| if h < 12 { "am" } else { "pm" };
     zoned.map(|z| format!("{} {}", z.strftime("%a %-d %b, %-I:%M"), half(z.hour()))).unwrap_or_default()

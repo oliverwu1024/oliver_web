@@ -434,6 +434,8 @@ async fn order_step(State(app): State<Shared>, Json(x): Json<OrderStep>) -> Resp
             "confirm" => buying::confirm(&app, &x.id, now).await,
             "cancel" => buying::cancel(&app, &x.id, now).await,
             "cancel-scheduled" => buying::cancel_scheduled(&app, &x.id).await,
+            "list-confirm" => buying::confirm_list(&app, &x.id, now).await,
+            "list-stop" => buying::stop_list(&app, &x.id, now).await,
             _ => return None,
         })
     });
@@ -581,7 +583,10 @@ async fn job(State(app): State<Shared>, Path(name): Path<String>) -> Response {
         "orders" => {
             let app = app.clone();
             // Carries on even if the site stops waiting for the answer.
-            let work = tokio::spawn(async move { buying::run_scheduled(&app, now).await });
+            let work = tokio::spawn(async move {
+                let scheduled = buying::run_scheduled(&app, now).await?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(scheduled + buying::run_list(&app, now).await?)
+            });
             let ran = work.await.unwrap_or_else(|e| Err(e.into()));
             ran.map(|n| json!({ "status": if n > 0 { "ran" } else { "idle" } }))
         }
