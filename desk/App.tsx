@@ -52,7 +52,9 @@ function Settings({ ccy, setCcy, signOut }: { ccy: string; setCcy: (c: string) =
           localStorage.setItem("theme", next);
         }}>Light or dark</button>
   );
-  if (inDemo()) return <div className="dk-settings">{theme}</div>;
+  // A plain link on purpose: it leaves this app for the personal site.
+  const site = <a className="dk-option" href="/">Personal website</a>;
+  if (inDemo()) return <div className="dk-settings">{theme}{site}</div>;
   return (
       <div className="dk-settings">
         <label>
@@ -74,6 +76,7 @@ function Settings({ ccy, setCcy, signOut }: { ccy: string; setCcy: (c: string) =
           if (r.ok) refresh("overview");
         }}>Save net worth now</button>
         {theme}
+        {site}
         <a className="dk-option" href="/portfolio?old=1">Old site</a>
         <button type="button" className="dk-option" onClick={() => void signOut()}>Sign out</button>
         <p role="status" className="dk-soft">{note}</p>
