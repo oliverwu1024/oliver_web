@@ -117,6 +117,34 @@ const projects: Project[] = [
     ),
   },
   {
+    tag: "Research Paper",
+    title: "GRAIN: The Price of Generality in Time Series Foundation Models",
+    description:
+      "A specialist prior-data fitted network for yearly forecasting that beats generalist time series foundation models on the yearly part of GIFT-Eval.",
+    details:
+      "Co-authored with Xueying Long, Angus Dempster, Daniel F. Schmidt and Christoph Bergmeir (arXiv, Dec 2026). Foundation models are trained as generalists, so they can do worse on a narrow domain than a model built for it. The paper treats pretraining as Bayes-risk minimisation under the prior set by the training data, and calls the extra error on a target domain the \u201cprice of generality\u201d. Yearly series are a clear case: they matter, but they are short and rare in pretraining data. GRAIN is a prior-data fitted network trained on series simulated from a prior estimated from real yearly data. On the yearly subset of GIFT-Eval it beats generalist foundation models and statistical baselines, with no data leakage.",
+    techs: ["Python", "PyTorch", "Bayesian ML", "PFNs"],
+    status: "Preprint",
+    link: "https://arxiv.org/abs/2612.05032",
+    gradient: "from-teal-500/20 via-cyan-500/20 to-blue-500/20",
+    icon: (
+      <svg viewBox="0 0 80 80" fill="none" className="w-full h-full">
+        {/* Paper */}
+        <rect x="14" y="8" width="52" height="64" rx="4" fill="rgba(34,211,238,0.06)" stroke="rgba(34,211,238,0.4)" strokeWidth="1.5" />
+        <rect x="20" y="14" width="28" height="3" rx="1" fill="rgba(34,211,238,0.55)" />
+        <rect x="20" y="20" width="40" height="2" rx="1" fill="rgba(34,211,238,0.25)" />
+        <rect x="20" y="25" width="34" height="2" rx="1" fill="rgba(34,211,238,0.25)" />
+        {/* Short yearly history */}
+        {[[22, 52], [28, 49], [34, 50], [40, 45]].map(([x, y]) => <circle key={x} cx={x} cy={y} r="1.8" fill="rgba(34,211,238,0.8)" />)}
+        <path d="M22 52 L28 49 L34 50 L40 45" stroke="rgba(34,211,238,0.6)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        {/* Forecast with interval */}
+        <path d="M40 45 L48 37 L56 33 L60 31 L60 47 L56 46 L48 46 Z" fill="rgba(96,165,250,0.15)" />
+        <path d="M40 45 L48 41.5 L56 39.5 L60 39" stroke="rgba(96,165,250,0.9)" strokeWidth="1.5" strokeDasharray="3 2" strokeLinecap="round" />
+        <line x1="20" y1="60" x2="60" y2="60" stroke="rgba(255,255,255,0.15)" strokeWidth="1" />
+      </svg>
+    ),
+  },
+  {
     tag: "Web Dev",
     title: "Personal Website (v2)",
     description:
@@ -259,6 +287,7 @@ const projects: Project[] = [
 const STATUS_ORDER: Record<string, number> = {
   "In Progress": 0,
   "Done / Updating": 1,
+  "Preprint": 1,
   "Completed": 2,
 };
 
