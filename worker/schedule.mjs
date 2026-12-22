@@ -7,7 +7,7 @@ const WEEKDAYS = [1, 2, 3, 4, 5];
 
 export const SCHEDULE = [
   { job: "us-close", tz: "America/New_York", at: "16:30", days: WEEKDAYS },
-  { job: "asia", tz: "Asia/Tokyo", at: "10:30", days: WEEKDAYS },
+  { job: "asia", tz: "Asia/Tokyo", at: "11:00", days: WEEKDAYS }, // the TAIEX opens at 10:00 and the Hang Seng at 10:30 Tokyo time, so both have traded a while
   { job: "us-pre", tz: "America/New_York", at: "08:30", days: WEEKDAYS },
   { job: "weekend", tz: "Australia/Melbourne", at: "09:00", days: [0, 6] },
   { job: "preview", tz: "Australia/Melbourne", at: "08:30", days: [1] },

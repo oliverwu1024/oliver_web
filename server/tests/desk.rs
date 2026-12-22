@@ -335,3 +335,23 @@ fn sonnet_costs_half_of_opus_and_searches_cost_the_same() {
     assert_eq!(Model::Sonnet.cost_usd(&searched), Model::Opus.cost_usd(&searched));
     assert_eq!((Model::Opus.id(), Model::Sonnet.id()), ("claude-opus-5-5", "claude-sonnet-5-5"));
 }
+
+#[test]
+fn search_problems_are_logged_by_code_only() {
+    let search = |id: &str| json!({ "type": "server_tool_use", "id": id, "name": "web_search", "input": { "query": "Nikkei today" } });
+    let fine = [search("a"), json!({ "type": "web_search_tool_result", "tool_use_id": "a", "content": [] })];
+    assert_eq!(briefs::search_report(&fine), "1 web searches, all fine");
+    let broken = [
+        search("a"),
+        json!({ "type": "web_search_tool_result", "tool_use_id": "a", "content": { "type": "web_search_tool_result_error", "error_code": "max_uses_exceeded" } }),
+        json!({ "type": "code_execution_tool_result", "tool_use_id": "b", "content": { "type": "code_execution_result", "return_code": 1, "stdout": "", "stderr": "Nikkei: ToolError max_uses_exceeded", "content": [] } }),
+        json!({ "type": "bash_code_execution_tool_result", "tool_use_id": "c", "content": { "type": "bash_code_execution_result", "return_code": 2, "stdout": "", "stderr": "something private", "content": [] } }),
+        json!({ "type": "text", "text": "no change" }),
+    ];
+    let said = briefs::search_report(&broken);
+    assert_eq!(
+        said,
+        "1 web searches, problems: web_search: max_uses_exceeded, search script failed: max_uses_exceeded, search script failed: other error"
+    );
+    assert!(!said.contains("Nikkei") && !said.contains("private"));
+}

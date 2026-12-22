@@ -22,8 +22,8 @@ describe("worker schedule", () => {
   it("judges weekdays in the market's timezone", () => {
     expect(at("2026-12-18T21:30:00Z")).toEqual(["us-close"]); // Friday in New York, Saturday in Melbourne
     expect(at("2026-12-19T21:30:00Z")).toEqual([]);
-    expect(at("2026-12-21T01:30:00Z")).toEqual(["asia"]); // Monday in Tokyo
-    expect(at("2026-12-20T01:30:00Z")).toEqual([]);
+    expect(at("2026-12-21T02:00:00Z")).toEqual(["asia", "snapshot"]); // Monday in Tokyo, the same minute as a net worth save
+    expect(at("2026-12-20T02:00:00Z")).toEqual(["snapshot"]);
   });
 
   it("runs each job the expected number of times over a full year", () => {

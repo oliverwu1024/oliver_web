@@ -177,6 +177,42 @@ pub async fn around(app: &App, d: &insights::Insights, now: i64) -> Context {
     context::shape(d, &days, now, &buys, &prices, bot.as_ref())
 }
 
+/// Codes the API uses when a search, or a script that searched, went wrong.
+const SEARCH_CODES: [&str; 7] = [
+    "max_uses_exceeded",
+    "too_many_requests",
+    "unavailable",
+    "query_too_long",
+    "invalid_tool_input",
+    "request_too_large",
+    "execution_time_exceeded",
+];
+
+/// One line for the log: how many web searches a brief ran, and what went wrong with any of them.
+/// Error codes only, never what was searched or found.
+pub fn search_report(content: &[Value]) -> String {
+    let searches = content.iter().filter(|b| b["type"] == "server_tool_use" && b["name"] == "web_search").count();
+    let mut problems = Vec::new();
+    for b in content {
+        let result = &b["content"];
+        let kind = result["type"].as_str().unwrap_or_default();
+        if kind.ends_with("_tool_result_error") {
+            let tool = b["type"].as_str().unwrap_or("a tool").trim_end_matches("_tool_result");
+            problems.push(format!("{tool}: {}", result["error_code"].as_str().unwrap_or("unknown")));
+        } else if result["return_code"].as_i64().is_some_and(|code| code != 0) {
+            // With dynamic filtering, Claude searches from a script. Going over the limit ends the whole script.
+            let said = result["stderr"].as_str().unwrap_or_default();
+            let code = SEARCH_CODES.iter().find(|c| said.contains(*c)).copied().unwrap_or("other error");
+            problems.push(format!("search script failed: {code}"));
+        }
+    }
+    if problems.is_empty() {
+        format!("{searches} web searches, all fine")
+    } else {
+        format!("{searches} web searches, problems: {}", problems.join(", "))
+    }
+}
+
 async fn write(app: &App, name: &str, kind: &Kind, c: &Context) -> Result<(Parts, Vec<Source>, f64), Unavailable> {
     ai::can_spend(app).await?; // before fetching news that nobody would read
     let follow = |x: &context::Scored| Followed { market: x.market, symbol: x.asset.clone(), name: x.name.clone() };
@@ -208,6 +244,7 @@ async fn write(app: &App, name: &str, kind: &Kind, c: &Context) -> Result<(Parts
         }
         messages.push(json!({ "role": "assistant", "content": reply.content }));
     }
+    eprintln!("[brief:{name}] {}", search_report(&content));
     let text = ai::text_of(&content);
     if text.trim().is_empty() {
         return Err(Unavailable("Claude returned an empty brief".into()));

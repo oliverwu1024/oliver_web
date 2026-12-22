@@ -22,7 +22,7 @@ const fn weekly(name: &'static str, zone: &'static str, at: (i8, i8), days: &'st
 
 const BRIEFS: [Job; 7] = [
     weekly("US close", "America/New_York", (16, 30), WEEKDAYS),
-    weekly("Asia session", "Asia/Tokyo", (10, 30), WEEKDAYS),
+    weekly("Asia session", "Asia/Tokyo", (11, 0), WEEKDAYS),
     weekly("US pre-market", "America/New_York", (8, 30), WEEKDAYS),
     weekly("Weekend crypto", "Australia/Melbourne", (9, 0), &[0, 6]),
     weekly("Week ahead", "Australia/Melbourne", (8, 30), &[1]),
