@@ -4,15 +4,13 @@ import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
 import { SITE_URL } from "@/lib/telegram/api";
-import { inRust, rustOnly, rustServer } from "./rust-server";
+import { rustServer } from "./rust-server";
 import { shareSettings } from "./server-settings";
 
 /**
- * Sign-in by the Rust server, when "login" is in RUST_JOBS. Rust talks to
- * GitHub and keeps the list of sessions. This side sets the cookies and looks
- * visitors up in that list, so being signed in doesn't depend on Rust running.
- * If Rust can't do it, the site's own sign-in (auth.ts) takes over, and that one
- * stays valid too: a broken server must never lock the owner out.
+ * Sign-in by the Rust server. Rust talks to GitHub and keeps the list of
+ * sessions. This side sets the cookies and looks visitors up in that list, so
+ * staying signed in doesn't depend on Rust running.
  */
 const secure = process.env.NODE_ENV === "production";
 /** Browsers only accept a __Host- cookie from this exact site, over https. */
@@ -33,7 +31,7 @@ const fingerprint = (session: string) => createHash("sha256").update(session).di
 /** Is this cookie one of the owner's current sessions? */
 export async function sessionIsOwners(session: string | undefined): Promise<boolean> {
   const owner = process.env.ALLOWED_GITHUB_ID;
-  if (!inRust("login") || !owner || !session || !/^[A-Za-z0-9_-]{43}$/.test(session)) return false;
+  if (!owner || !session || !/^[A-Za-z0-9_-]{43}$/.test(session)) return false;
   try {
     const all = (await readEncrypted<Session[]>(DOC)) ?? [];
     const id = fingerprint(session);
@@ -60,20 +58,18 @@ const to = (address: string, req: NextRequest) => {
   return res;
 };
 
-/** Null lets the site's own sign-in take over, unless it isn't allowed to. */
-function notDone(e: unknown, instead: NextResponse | null): NextResponse | null {
+const notWorking = (e: unknown) => {
   console.error("[login]", e instanceof Error ? e.message : e);
-  if (!rustOnly()) return instead;
   return new NextResponse("Signing in isn't working right now. Try again in a minute.", { status: 503, headers: { "cache-control": "no-store" } });
-}
+};
 
-/** Answers /api/auth/signin and GitHub's way back. Null means the site's own sign-in should. */
+/** Answers /api/auth/signin and GitHub's way back. Null for anything else. */
 export async function signInWithRust(req: NextRequest): Promise<NextResponse | null> {
   const { origin, pathname, searchParams: q } = req.nextUrl;
   // GitHub only sends people back to the real address, so a preview can't finish what it starts.
-  if (!inRust("login") || (secure && origin !== SITE_URL)) return null;
+  if (secure && origin !== SITE_URL) return null;
 
-  if (pathname === "/api/auth/signin" && (rustOnly() || !q.has("own"))) {
+  if (pathname === "/api/auth/signin") {
     try {
       await shareSettings().catch((e) => console.warn("[settings]", e)); // Rust has to know who the owner is
       const { url, started } = await rust<{ url: string; started: string }>("start");
@@ -81,7 +77,7 @@ export async function signInWithRust(req: NextRequest): Promise<NextResponse | n
       res.cookies.set(STARTED_COOKIE, started, { ...cookie, maxAge: 600 });
       return res;
     } catch (e) {
-      return notDone(e, null);
+      return notWorking(e);
     }
   }
 
@@ -97,7 +93,7 @@ export async function signInWithRust(req: NextRequest): Promise<NextResponse | n
       res.cookies.set(SESSION_COOKIE, done.session, { ...cookie, maxAge: done.seconds });
       return res;
     } catch (e) {
-      return notDone(e, to("/api/auth/signin?own=1&callbackUrl=/desk", req))!;
+      return notWorking(e);
     }
   };
   const res = await finish();

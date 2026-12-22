@@ -2,14 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { newAddress } from "@/lib/desk/moved";
 
-let session: unknown = null;
-vi.mock("@/auth", () => ({ auth: (fn: (r: unknown) => unknown) => (r: object) => fn(Object.assign(r, { auth: session })) }));
+let session: string | null = null;
+vi.mock("@/lib/desk/session", () => ({ SESSION_COOKIE: "desk", sessionIsOwners: async () => session !== null }));
 const { proxy } = await import("@/proxy");
 const visit = async (path: string, init: { method?: string; cookie?: string } = {}) =>
   (await (proxy as unknown as (r: NextRequest) => Response)(new NextRequest(`https://x.test${path}`, { method: init.method, headers: init.cookie ? { cookie: init.cookie } : {} }))) as Response;
 const OLD = "pf_old_site=1";
 
-beforeEach(() => void (session = { user: { githubId: "1" } }));
+beforeEach(() => void (session = "owner"));
 
 it("sends every old address to the page that replaced it", () => {
   const to = (u: string) => { const x = new URL(u, "https://x.test"); return newAddress(x.pathname, x.searchParams); };

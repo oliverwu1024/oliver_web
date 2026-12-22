@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { BrokerageState } from "@/lib/schwab/brokerage";
+import type { BrokerageState } from "@/lib/desk/types";
 import type { Holding } from "@/lib/portfolio/types";
 import { comingUp, nextBriefs } from "./coming";
 import { buildOverview, topMovers, type OverviewInput } from "./overview";

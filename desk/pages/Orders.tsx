@@ -14,7 +14,7 @@ const STATUS: Record<OrderStatus, string> = {
   submitting: "Sending", unknown: "Unconfirmed, check Schwab", working: "Waiting to fill", filled: "Bought", rejected: "Refused", canceled: "Cancelled", "not-placed": "Not placed",
 };
 
-const CONNECT = "/api/schwab/connect?from=desk";
+const CONNECT = "/api/schwab/connect";
 
 const after = (r: Answer) => {
   refresh("stocks", "overview");

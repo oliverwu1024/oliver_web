@@ -1,7 +1,6 @@
-import type { RadarRow } from "@/lib/analysis/load";
+import type { DeskNews, DeskOverview, DeskRadar, RadarRow } from "@/lib/desk/types";
 import type { Brief } from "@/lib/ai/briefs-shared";
 import { planDeploy } from "@/lib/analysis/allocation";
-import type { DeskNews, DeskOverview, DeskRadar } from "@/lib/desk/types";
 import type { NewsItem } from "@/lib/news/rss";
 import { fmtMoney, fmtPct, fmtPrice } from "@/lib/portfolio/format";
 

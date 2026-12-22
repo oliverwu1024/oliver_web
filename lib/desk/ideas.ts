@@ -1,4 +1,4 @@
-import type { RadarRow } from "@/lib/analysis/load";
+import type { RadarRow } from "@/lib/desk/types";
 import { LABEL_TEXT } from "@/lib/analysis/radar";
 import { fmtPrice } from "@/lib/portfolio/format";
 import { nameOf } from "./names";

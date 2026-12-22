@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { costBasis, parseBuy, sinceBuyPct, type Buy } from "./journal";
-import { addWatch, MAX_WATCH_STOCKS, type WatchItem } from "./watchlist";
 
 const raw = { market: "crypto", symbol: "btc", date: "2026-12-01", qty: "0.5", price: "40,000", fees: "", currency: "USD", thesis: " cheap " };
 const buy = (o: Partial<Buy>): Buy => ({
@@ -41,15 +40,3 @@ describe("costBasis", () => {
   });
 });
 
-describe("watchlist", () => {
-  it("adds, refuses duplicates (including aliases) and caps stocks", () => {
-    const one = addWatch([], "crypto", "eth", 1) as WatchItem[];
-    expect(one).toEqual([{ market: "crypto", symbol: "ETH", addedAt: 1 }]);
-    expect(typeof addWatch(one, "crypto", "stETH")).toBe("string");
-    let list: WatchItem[] | string = [];
-    for (let i = 0; i < MAX_WATCH_STOCKS; i++) list = addWatch(list as WatchItem[], "stock", `AA${i}`);
-    expect(list).toHaveLength(MAX_WATCH_STOCKS);
-    expect(typeof addWatch(list as WatchItem[], "stock", "ZZZ")).toBe("string");
-    expect(addWatch(list as WatchItem[], "crypto", "BTC")).toHaveLength(MAX_WATCH_STOCKS + 1);
-  });
-});

@@ -46,7 +46,7 @@ flowchart LR
 | [`desk/`](.) | The screens. Plain React that doesn't depend on Next.js |
 | [`desk/demo/`](demo) | The invented portfolio behind the public demo, and the prices it falls back on |
 | [`server/`](../server) | The Rust back end, with [its own README](../server/README.md) |
-| [`lib/`](../lib) | The first back end, in TypeScript, and the maths shared with the demo |
+| [`lib/`](../lib) | The site's sign-in check and hand-off to Rust, the shapes of every answer, and the maths the demo runs |
 | [`worker/`](../worker) | The small scheduler that starts jobs on time |
 
 ## Tech stack
@@ -70,8 +70,9 @@ market price services, and public RSS feeds (news).
 ## The interesting parts
 
 **Moving to Rust without a big switch.** The back end began in TypeScript. Each piece was rewritten in Rust behind the same
-addresses, and turned on by itself. Tests record the TypeScript answers and the Rust code has to reproduce them, so
-changing the maths on one side fails the build. A separate page compared the two on live data before anything moved.
+addresses, and turned on by itself. Tests recorded the TypeScript answers and the Rust code had to reproduce them, and a
+separate page compared the two on live data before anything moved. Once Rust had run everything alone for a week, the
+TypeScript version was deleted. The maths the demo still runs in TypeScript is checked against Rust the same way.
 
 **Orders that can't go out by accident.** Buying takes two steps. The server checks the order and holds it for 90 seconds, and
 the browser only gets an id to confirm, so nothing it sends later can change what is bought. Every order has a spending

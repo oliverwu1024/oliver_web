@@ -1,6 +1,4 @@
-import type { CashSummary } from "@/lib/portfolio/cash";
-import type { BrokerageState } from "@/lib/schwab/brokerage";
-import type { Snapshot } from "@/lib/portfolio/snapshot-shared";
+import type { BrokerageState, CashSummary, Snapshot } from "@/lib/desk/types";
 import { coinOf, isStablecoin } from "@/lib/market/symbols";
 import { cryptoTotals, olderCopies } from "@/lib/portfolio/totals";
 import { BOT_SYMBOL, type Portfolio } from "@/lib/portfolio/types";

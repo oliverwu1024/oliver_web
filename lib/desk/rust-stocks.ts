@@ -1,14 +1,11 @@
 import "server-only";
 import type { ConfirmState, ReviewState } from "@/lib/desk/types";
-import { authorizeUrl, disconnect, exchangeCode } from "@/lib/schwab/oauth";
-import { forgetPositions } from "@/lib/schwab/brokerage";
-import { inRust, rustOnly, rustServer } from "./rust-server";
+import { rustServer } from "./rust-server";
 import { shareSettings } from "./server-settings";
 
 /**
- * Schwab through the Rust server: the sign-in when "stocks" is in RUST_JOBS, and
- * buying when "buying" is. Check the owner, and that the request came from this
- * site, before calling any of these.
+ * Schwab through the Rust server: the sign-in and buying. Check the owner, and
+ * that the request came from this site, before calling any of these.
  */
 async function post<T>(path: string, body: unknown, ms: number): Promise<T> {
   const { url, secret } = rustServer();
@@ -29,35 +26,17 @@ const note = (e: unknown) => console.error("[rust]", e instanceof Error ? e.mess
 
 /** Where to send the owner to sign in at Schwab. */
 export async function schwabSignInUrl(state: string): Promise<string> {
-  if (inRust("stocks")) {
-    try {
-      await shareSettings();
-      return (await post<{ url: string }>("/api/schwab/start", { state }, 10_000)).url;
-    } catch (e) {
-      note(e);
-      if (rustOnly()) throw e; // otherwise either of the two can do this, with the same result
-    }
-  }
-  return authorizeUrl(state);
+  await shareSettings();
+  return (await post<{ url: string }>("/api/schwab/start", { state }, 10_000)).url;
 }
 
-/** False if Schwab refused the code. It works once, so only one of the two may try it. */
+/** False if Schwab refused the code. */
 export async function finishSchwabSignIn(code: string): Promise<boolean> {
-  if (!inRust("stocks")) return exchangeCode(code);
-  try {
-    return (await post<{ ok: boolean }>("/api/schwab/finish", { code }, 20_000)).ok === true;
-  } catch (e) {
-    if (e instanceof NotReady && !rustOnly()) return exchangeCode(code);
-    throw e;
-  }
+  return (await post<{ ok: boolean }>("/api/schwab/finish", { code }, 20_000)).ok === true;
 }
 
-/** Forgetting it twice is harmless, so the site always makes sure. */
 export async function disconnectFromSchwab(): Promise<void> {
-  if (rustOnly()) return void (await post("/api/schwab/disconnect", {}, 15_000));
-  if (inRust("stocks")) await post("/api/schwab/disconnect", {}, 15_000).catch(note);
-  await disconnect();
-  await forgetPositions();
+  await post("/api/schwab/disconnect", {}, 15_000);
 }
 
 const STEPS = ["review", "confirm", "cancel", "cancel-scheduled", "list-confirm", "list-stop"] as const;
@@ -67,8 +46,8 @@ export const isStep = (v: unknown): v is Step => STEPS.some((s) => s === v);
 const UNCLEAR = "There was no clear answer, so this may or may not have gone through. Check your orders here and at Schwab before trying again.";
 
 /**
- * One of the owner's steps, done by Rust and never by both. If Rust doesn't
- * answer, the site does NOT do it instead: an order could then be bought twice.
+ * One of the owner's steps, done by Rust. If Rust doesn't answer clearly, the
+ * owner is told to check before trying again: an order could be bought twice.
  */
 export async function orderInRust(step: Step, id: string, order: unknown): Promise<ReviewState | ConfirmState> {
   const nothing = (message: string): ReviewState | ConfirmState => (step === "review" ? { step: "form", message } : { done: false, ok: false, message });

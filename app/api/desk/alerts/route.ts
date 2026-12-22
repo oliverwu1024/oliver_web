@@ -1,6 +1,6 @@
-import { loadSettings } from "@/lib/alerts/store";
-import { respond } from "@/lib/desk/respond";
-import type { DeskAlerts } from "@/lib/desk/types";
-import { telegramConfigured } from "@/lib/telegram/api";
+import { fromRust } from "@/lib/desk/respond";
 
-export const GET = (req: Request) => respond(async () => ({ settings: await loadSettings(), telegram: telegramConfigured() }) satisfies DeskAlerts, req);
+export const maxDuration = 60;
+
+/** Answered by the Rust server. */
+export const GET = fromRust;

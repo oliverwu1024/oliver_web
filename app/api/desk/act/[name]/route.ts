@@ -1,57 +1,21 @@
-import { addLevel, removeLevel, sendTest, updateAlerts } from "@/lib/desk/site/alerts";
-import { createBrief } from "@/lib/desk/site/briefs";
-import { addAccount, deleteAccount, updateAccount } from "@/lib/desk/site/cash";
-import { askClaude, updateTargets } from "@/lib/desk/site/insights";
-import { deleteBuy, saveBuy, unwatch, watch } from "@/lib/desk/site/journal";
-import { disconnectSchwab, finishSignIn, saveStockOrder } from "@/lib/desk/site/stocks";
-import { changeInRust } from "@/lib/desk/rust-jobs";
+import { disconnectSchwab, finishSignIn } from "@/lib/desk/schwab-sign-in";
+import { changeInRust, RUST_CHANGES } from "@/lib/desk/rust-jobs";
 import { toForm } from "@/lib/desk/form";
 import { respondToPost } from "@/lib/desk/respond";
-import type { ChatTurn } from "@/lib/ai/chat";
-import type { ActionState } from "@/lib/portfolio/cash-shared";
 
 export const maxDuration = 300; // writing a brief can take minutes
 
-const fresh: ActionState = { ok: false };
-const text = (f: FormData, k: string) => String(f.get(k) ?? "");
-const done = async (work: Promise<void>, message: string): Promise<ActionState> => (await work, { ok: true, message });
-
-/** Earlier questions and answers, with anything malformed dropped. */
-function turnsIn(body: unknown): ChatTurn[] {
-  const turns = (body as { turns?: unknown } | null)?.turns;
-  return (Array.isArray(turns) ? turns : []).flatMap((t) =>
-    (t?.role === "user" || t?.role === "assistant") && typeof t.text === "string" ? [{ role: t.role, text: t.text.slice(0, 20_000) }] : []);
-}
-
-/** Everything the desk can change, apart from buying, which has its own address and its own checks. */
-const ACTIONS: Record<string, (f: FormData, body: unknown) => Promise<unknown>> = {
-  watch: (f) => watch(fresh, f),
-  unwatch: (f) => done(unwatch(text(f, "market"), text(f, "symbol")), "Removed from your watchlist."),
-  journal: (f) => saveBuy(fresh, f),
-  "journal-delete": (f) => deleteBuy(text(f, "id")),
-  "cash-add": (f) => addAccount(fresh, f),
-  "cash-save": (f) => updateAccount(fresh, f),
-  "cash-delete": (f) => deleteAccount(text(f, "id")),
-  alerts: (f) => updateAlerts(fresh, f),
-  "alert-add": (f) => addLevel(fresh, f),
-  "alert-remove": (f) => done(removeLevel(text(f, "id")), "Removed."),
-  "alert-test": () => sendTest(),
-  targets: (f) => updateTargets(fresh, f),
-  brief: (f) => createBrief(fresh, f),
-  ask: (_, body) => askClaude(turnsIn(body)),
-  // Saved chats live on the Rust server only.
-  "chat-send": async () => ({ ok: false, message: "Saved chats need the Rust server, which isn't answering. Try again in a minute." }),
-  "chat-delete": async () => ({ ok: false, message: "Saved chats need the Rust server, which isn't answering. Nothing was deleted." }),
-  arrange: (f) => saveStockOrder(fresh, f),
-  "schwab-finish": (f) => finishSignIn(fresh, f),
-  "schwab-disconnect": () => done(disconnectSchwab(), "Disconnected."),
+/** The Schwab sign-in, which this site finishes. Buying has its own address and its own checks. */
+const HERE: Record<string, (f: FormData) => Promise<unknown>> = {
+  "schwab-finish": (f) => finishSignIn({ ok: false }, f),
+  "schwab-disconnect": async () => (await disconnectSchwab(), { ok: true, message: "Disconnected." }),
 };
 
+/** Everything else the desk can change is done by the Rust server. */
 export const POST = (req: Request, { params }: { params: Promise<{ name: string }> }) =>
   respondToPost(req, async () => {
     const { name } = await params;
-    const act = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : null;
-    if (!act) return null;
     const body: unknown = await req.json().catch(() => null);
-    return (await changeInRust(name, body)) ?? act(toForm(body), body);
+    if (RUST_CHANGES.includes(name)) return changeInRust(name, body);
+    return Object.hasOwn(HERE, name) ? HERE[name](toForm(body)) : null;
   });

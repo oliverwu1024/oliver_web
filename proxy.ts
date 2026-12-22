@@ -1,9 +1,7 @@
 import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-import { auth } from "@/auth";
 import { THEME_SCRIPT } from "@/app/theme-script";
 import { SESSION_COOKIE, sessionIsOwners } from "@/lib/desk/session";
-import { rustOnly } from "@/lib/desk/rust-server";
 import { newAddress } from "@/lib/desk/moved";
 
 /**
@@ -50,8 +48,8 @@ function moved(req: NextRequest): NextResponse | null {
   return NextResponse.redirect(new URL(newAddress(pathname, searchParams), req.url));
 }
 
-export const proxy = auth(async (req) => {
-  if (devBypass || (!rustOnly() && req.auth?.user?.githubId) || (await sessionIsOwners(req.cookies.get(SESSION_COOKIE)?.value))) {
+export async function proxy(req: NextRequest) {
+  if (devBypass || (await sessionIsOwners(req.cookies.get(SESSION_COOKIE)?.value))) {
     const elsewhere = moved(req);
     if (elsewhere) return elsewhere;
     const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
@@ -72,7 +70,7 @@ export const proxy = auth(async (req) => {
   return NextResponse.rewrite(new URL("/__not-found", req.url), {
     status: 404,
   });
-});
+}
 
 export const config = {
   matcher: ["/portfolio", "/portfolio/:path*", "/desk", "/desk/:path*"],

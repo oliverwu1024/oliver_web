@@ -1,10 +1,8 @@
 import "server-only";
-import { sendFileToOwner } from "@/lib/telegram/api";
 import { withLock } from "./once";
-import { hasDataKey, listDocuments, readBox, relock } from "./secure-store";
-import { melbourneDate } from "./snapshots";
+import { hasDataKey, listDocuments, relock } from "./secure-store";
 
-/** Key rotation and backups. Both work on encrypted boxes and report counts only. */
+/** Key rotation. Works on encrypted boxes and reports counts only. The weekly backup is the Rust server's. */
 
 export interface RotationResult {
   /** "done" means every document opens with the new key and the old key can go. */
@@ -33,32 +31,4 @@ export async function rotateKeys(): Promise<RotationResult> {
     }
     return { ...r, status: r.failed ? "incomplete" : "done" };
   });
-}
-
-/** What can't be rebuilt. Logins, caches and chat are left out on purpose. */
-export const BACKED_UP = ["cash", "snapshots", "journal", "briefs", "orders", "targets", "watchlist", "alerts", "stock-order", "stock-history"];
-
-/**
- * Send the boxes, still encrypted, to the owner's Telegram: a copy that
- * survives losing the database. Open it with scripts/open-backup.mjs.
- */
-export async function sendBackup(now = new Date()): Promise<"sent" | "no-new-key" | "nothing-to-save" | "rotate-first"> {
-  // Without DATA_ENCRYPTION_KEY the owner may have no copy of the key, and the file would be useless.
-  if (!hasDataKey()) return "no-new-key";
-  const documents: Record<string, string> = {};
-  for (const name of BACKED_UP) {
-    const box = await readBox(name);
-    if (!box) continue;
-    if (!box.startsWith("v2.")) return "rotate-first";
-    documents[name] = box;
-  }
-  const count = Object.keys(documents).length;
-  if (!count) return "nothing-to-save";
-  const date = melbourneDate(now);
-  await sendFileToOwner(
-    `portfolio-backup-${date}.json`,
-    JSON.stringify({ format: "portfolio-backup", version: 1, createdAt: now.toISOString(), documents }),
-    `🔒 Backup, ${date}. It only opens with your DATA_ENCRYPTION_KEY.`,
-  );
-  return "sent";
 }

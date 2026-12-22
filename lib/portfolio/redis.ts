@@ -28,13 +28,3 @@ export function getRedis(): Redis | null {
   const creds = redisCredentials();
   return creds ? new Redis(creds) : null;
 }
-
-/** Names (never values) of env vars that look storage-related — for diagnostics. */
-export function storageEnvNames(): string[] {
-  return Object.keys(process.env)
-    .filter((k) => /(KV|REDIS|UPSTASH)/i.test(k))
-    .sort();
-}
-
-/** Cache tag on every market-data fetch, so "Refresh now" can expire them. */
-export const MARKET_DATA_TAG = "portfolio-market-data";

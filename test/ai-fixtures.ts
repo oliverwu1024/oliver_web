@@ -1,4 +1,4 @@
-import type { InsightsData } from "@/lib/analysis/load";
+import type { InsightsData } from "@/lib/desk/types";
 
 export const insights: InsightsData = {
   positions: [

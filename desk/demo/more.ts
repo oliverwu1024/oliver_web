@@ -1,7 +1,6 @@
 import { DEFAULT_SETTINGS } from "@/lib/alerts/rules";
-import type { DeskAlerts, DeskMarkets, DeskNewsPage } from "@/lib/desk/types";
+import type { BotData, DeskAlerts, DeskMarkets, DeskNewsPage } from "@/lib/desk/types";
 import { buildNews } from "@/lib/desk/news";
-import type { BotData } from "@/lib/hyperliquid/load";
 import { performanceOf, tradeStats, tradesFrom, type Fill, type Performance, type Position } from "@/lib/hyperliquid/stats";
 import type { Buy } from "@/lib/journal/journal";
 import type { Market } from "@/lib/market/types";
