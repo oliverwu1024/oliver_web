@@ -228,7 +228,11 @@ async fn write(app: &App, name: &str, kind: &Kind, c: &Context) -> Result<(Parts
         headlines_for_ai(&news::news(&app.net, &assets, hours).await, kind.stock_share, &split_stocks(&held, &stocks));
     let question = prompt(kind, c, &news).map_err(|_| Unavailable("The numbers couldn't be written out".into()))?;
 
-    let tools = json!([{ "type": "web_search_20260318", "name": "web_search", "max_uses": kind.web_searches }]);
+    // Claude searches directly, not from a script it writes to filter the results: a script that
+    // crashes loses everything it found, so an index could go missing without a word.
+    let tools = json!([{
+        "type": "web_search_20260318", "name": "web_search", "max_uses": kind.web_searches, "allowed_callers": ["direct"],
+    }]);
     let mut messages = vec![json!({ "role": "user", "content": question })];
     let (mut content, mut cost, mut container) = (Vec::new(), 0.0, None);
     let deadline = Deadline::start();
