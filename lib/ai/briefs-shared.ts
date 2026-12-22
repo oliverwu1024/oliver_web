@@ -17,21 +17,21 @@ export const BRIEF_META: Record<BriefKind, BriefMeta> = {
   "us-close": {
     label: "US close",
     task: "brief-daily",
-    webSearches: 4,
+    webSearches: 15,
     focus:
       "Written just after the US stock market closes (morning in Melbourne). Cover: how US stock markets closed and why, the biggest company and sector moves, what it means for this portfolio, any change in buy zones, and what to watch in Asia today.",
   },
   asia: {
     label: "Asia session",
     task: "brief-daily",
-    webSearches: 4,
+    webSearches: 15,
     focus:
-      "Written during the Asian session. Cover: Nikkei, Hang Seng and ASX moves and what drives them, US futures, crypto moves, and whether any held or targeted asset is in or near a buy zone now.",
+      "Written during the Asian session. Cover: Nikkei, KOSPI, TAIEX, Hang Seng and ASX moves and what drives them, US futures, crypto moves, and whether any held or targeted asset is in or near a buy zone now.",
   },
   "us-pre": {
     label: "US pre-market",
     task: "brief-daily",
-    webSearches: 4,
+    webSearches: 15,
     focus:
       "Written an hour before the US market opens. Cover: US futures, today's economic calendar, notable earnings and pre-market stock moves, crypto, and which assets are worth considering at the open, with price levels.",
   },

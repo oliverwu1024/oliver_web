@@ -109,7 +109,7 @@ describe("coming up", () => {
     expect(nextBriefs(tuesday).map((e) => [new Date(e.t).toISOString().slice(5, 16), e.text])).toEqual([
       ["12-15T13:30", "US pre-market brief"],
       ["12-15T21:30", "US close brief"],
-      ["12-16T01:30", "Asia session brief"],
+      ["12-16T02:00", "Asia session brief"],
     ]);
   });
   it("puts orders in time order and warns before the Schwab sign-in ends", () => {
