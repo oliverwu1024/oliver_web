@@ -1,27 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { drift, planDeploy, validateTargets } from "./allocation";
+import { drift, planDeploy } from "./allocation";
 
 const sum = (xs: { amountUsd: number }[]) => Math.round(xs.reduce((a, x) => a + x.amountUsd, 0) * 100) / 100;
-
-describe("validateTargets", () => {
-  it("accepts targets summing to 100 and normalises keys", () => {
-    const r = validateTargets({ btc: 60, ETH: "30", cash: 10 });
-    expect(r).toEqual({ ok: true, targets: { BTC: 60, ETH: 30, CASH: 10 } });
-  });
-
-  it("allows an empty set (no targets yet) and drops zeros", () => {
-    expect(validateTargets({})).toEqual({ ok: true, targets: {} });
-    expect(validateTargets({ BTC: 100, ETH: 0 })).toEqual({ ok: true, targets: { BTC: 100 } });
-  });
-
-  it("rejects bad totals, ranges and keys", () => {
-    expect(validateTargets({ BTC: 60, ETH: 30 }).ok).toBe(false);
-    expect(validateTargets({ BTC: 120 }).ok).toBe(false);
-    expect(validateTargets({ BTC: -5, ETH: 105 }).ok).toBe(false);
-    expect(validateTargets({ "<script>": 100 }).ok).toBe(false);
-    expect(validateTargets({ BTC: "abc" }).ok).toBe(false);
-  });
-});
 
 describe("drift", () => {
   it("reports current vs target, including targets with no holding yet", () => {

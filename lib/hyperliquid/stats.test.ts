@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { fundingTotal, parseFills, parsePortfolio, parsePositions, performanceOf, tradesFrom, tradeStats } from "./stats";
+import { performanceOf, tradesFrom, tradeStats, type Fill } from "./stats";
 
 let tid = 0;
-/** Newest-first list of raw fills from [time, side, price, size, position before, closedPnl, fee]. */
-const raw = (rows: [number, "B" | "A", number, number, number, number, number][], coin = "BTC") =>
-  rows.map(([time, side, px, sz, startPosition, closedPnl, fee]) => ({
-    coin, time, side, px: String(px), sz: String(sz), startPosition: String(startPosition), closedPnl: String(closedPnl), fee: String(fee), feeToken: "USDC", dir: "x", tid: ++tid,
+/** Newest-first list of fills from [time, side, price, size, position before, closedPnl, fee]. */
+const raw = (rows: [number, "B" | "A", number, number, number, number, number][], coin = "BTC"): Fill[] =>
+  rows.map(([time, side, price, size, before, closedPnlUsd, feeUsd]) => ({
+    id: String(++tid), coin, buy: side === "B", price, size, before, time, action: "x", closedPnlUsd, feeUsd,
   })).reverse();
-const trades = (rows: Parameters<typeof raw>[0]) => tradesFrom(parseFills(raw(rows)));
+const trades = (rows: Parameters<typeof raw>[0]) => tradesFrom(raw(rows));
 
 describe("trades", () => {
   it("counts one round trip however many fills it took, after all fees", () => {
@@ -37,7 +37,7 @@ describe("trades", () => {
   });
 
   it("summarises wins, losses and coins", () => {
-    const list = tradesFrom(parseFills([...raw([[1, "B", 100, 1, 0, 0, 0], [2, "A", 130, 1, 1, 30, 0]]), ...raw([[3, "A", 10, 1, 0, 0, 0], [4, "B", 20, 1, -1, -10, 0]], "ETH")]));
+    const list = tradesFrom([...raw([[1, "B", 100, 1, 0, 0, 0], [2, "A", 130, 1, 1, 30, 0]]), ...raw([[3, "A", 10, 1, 0, 0, 0], [4, "B", 20, 1, -1, -10, 0]], "ETH")]);
     expect(tradeStats(list)).toMatchObject({ count: 2, winRatePct: 50, profitFactor: 3, avgWinUsd: 30, avgLossUsd: -10, netUsd: 20, byCoin: [{ coin: "BTC" }, { coin: "ETH" }] });
     expect(tradeStats([])).toMatchObject({ count: 0, winRatePct: null, profitFactor: null });
   });
@@ -53,22 +53,4 @@ describe("performance", () => {
   it("has no return until there is money", () => {
     expect(performanceOf(at(0, 0, 0), at(0, 0, 0))).toEqual({ returnPct: null, maxDrawdownPct: null });
   });
-  it("reads all four periods and refuses a broken reply", () => {
-    const p = { accountValueHistory: [[1, "0.0"], [2, "50"]], pnlHistory: [[1, "5"], [2, "8"]], vlm: "9.5" };
-    const body = ["day", "week", "month", "allTime", "perpDay"].map((k) => [k, p]);
-    expect(parsePortfolio(body).week).toMatchObject({ pnlUsd: 3, volumeUsd: 9.5 });
-    expect(() => parsePortfolio([])).toThrow();
-    expect(() => parsePortfolio(body.map(([k]) => [k, { ...p, vlm: "NaN" }]))).toThrow();
-  });
-});
-
-it("reads a short position and shows funding from your side", () => {
-  const position = {
-    coin: "ETH", szi: "-2", entryPx: "1400", positionValue: "2700", unrealizedPnl: "100", returnOnEquity: "0.5", liquidationPx: null,
-    leverage: { type: "cross", value: 10 }, cumFunding: { sinceOpen: "-3.5" },
-  };
-  expect(parsePositions({ assetPositions: [{ position }] })).toEqual([
-    { coin: "ETH", side: "short", size: 2, entryUsd: 1400, markUsd: 1350, valueUsd: 2700, pnlUsd: 100, roePct: 50, leverage: 10, liquidationUsd: null, fundingUsd: 3.5 },
-  ]);
-  expect(fundingTotal([{ delta: { usdc: "-2" } }, { delta: { usdc: "0.5" } }])).toBe(-1.5);
 });

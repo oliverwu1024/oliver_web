@@ -69,9 +69,3 @@ export function isChartRange(v: unknown): v is ChartRange {
 export function isMarket(v: unknown): v is Market {
   return typeof v === "string" && (MARKETS as readonly string[]).includes(v);
 }
-
-/** Tickers like BTC, ETH, BRK.B, RDS-A. Anything else is rejected before any fetch. */
-export function normalizeSymbol(raw: string): string | null {
-  const s = decodeURIComponent(raw).trim().toUpperCase();
-  return /^[A-Z0-9][A-Z0-9.\-]{0,14}$/.test(s) ? s : null;
-}

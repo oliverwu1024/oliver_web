@@ -7,7 +7,6 @@ import type { Brief } from "@/lib/ai/briefs-shared";
 import type { AllocationPosition, Targets } from "@/lib/analysis/allocation";
 import type { RiskReport } from "@/lib/analysis/risk";
 import type { BuyLevel, RadarFlag, RadarLabel, RadarResult } from "@/lib/analysis/radar";
-import type { LoanPosition } from "@/lib/analysis/loans";
 import type { Fill, OpenOrder, Performance, Period, Position, Trade, TradeStats } from "@/lib/hyperliquid/stats";
 import type { Draft, OrderRecord } from "@/lib/schwab/order";
 import type { ChartRange, Candle, Interval, Market } from "@/lib/market/types";
@@ -486,26 +485,6 @@ export interface RadarRow extends RadarResult {
   held: boolean;
   /** On the watchlist. */
   watched: boolean;
-}
-
-export interface InsightsData {
-  positions: AllocationPosition[];
-  radar: RadarRow[];
-  radarErrors: { key: string; message: string }[];
-  risk: RiskReport;
-  targets: Targets;
-  totalUsd: number; // gross assets incl. cash
-  cashUsd: number; // cash accounts + stablecoins
-  debtUsd: number; // ≤ 0
-  loans: LoanPosition[];
-  stables: { symbol: string; valueUsd: number; price: number | null }[];
-  netWorthVsPeakPct: number | null;
-  sourcesFailing: string[];
-  /** Brokerage positions; null while Schwab isn't connected. */
-  stocks: { symbol: string; name: string; assetType?: string; qty: number; avgUsd: number | null; valueUsd: number; dayChangeUsd: number | null }[] | null;
-  /** When the Schwab login runs out, ms. */
-  schwabExpires: number | null;
-  demo: boolean;
 }
 
 export interface BotData {

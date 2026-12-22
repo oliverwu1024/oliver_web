@@ -33,26 +33,6 @@ export interface DeployLine {
   dipScore: number | null;
 }
 
-export const MAX_TARGETS = 30;
-
-/** Validate user-entered targets: known-looking keys, 0–100 each, summing to 100 (±0.5). */
-export function validateTargets(raw: Record<string, unknown>): { ok: true; targets: Targets } | { ok: false; error: string } {
-  const targets: Targets = {};
-  for (const [k, v] of Object.entries(raw)) {
-    const key = k.trim().toUpperCase();
-    if (!/^[A-Z0-9][A-Z0-9.\-]{0,14}$/.test(key)) return { ok: false, error: `“${k}” isn't a valid ticker.` };
-    const pct = typeof v === "number" ? v : Number(String(v).trim());
-    if (!Number.isFinite(pct) || pct < 0 || pct > 100) return { ok: false, error: `${key}: enter a % between 0 and 100.` };
-    if (pct > 0) targets[key] = (targets[key] ?? 0) + Math.round(pct * 100) / 100;
-  }
-  const keys = Object.keys(targets);
-  if (keys.length > MAX_TARGETS) return { ok: false, error: `At most ${MAX_TARGETS} targets.` };
-  if (keys.length === 0) return { ok: true, targets };
-  const sum = keys.reduce((a, k) => a + targets[k], 0);
-  if (Math.abs(sum - 100) > 0.5) return { ok: false, error: `Targets add up to ${sum.toFixed(1)}% — they need to total 100%.` };
-  return { ok: true, targets };
-}
-
 export function drift(positions: AllocationPosition[], targets: Targets): DriftRow[] {
   const byKey = new Map<string, number>();
   for (const p of positions) byKey.set(p.key, (byKey.get(p.key) ?? 0) + Math.max(p.valueUsd, 0));
