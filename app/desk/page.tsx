@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { Instrument_Sans } from "next/font/google";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
-import { signOut } from "@/auth";
 import { endSession } from "@/lib/desk/session";
 import App from "@/desk/App";
 import { isOwner } from "@/lib/portfolio/access";
@@ -25,7 +24,7 @@ export default async function DeskPage() {
         signOut={async () => {
           "use server";
           await endSession();
-          await signOut({ redirectTo: "/" });
+          redirect("/");
         }}
       />
     </div>

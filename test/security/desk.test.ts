@@ -4,25 +4,29 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const isOwner = vi.fn();
 vi.mock("next/server", () => ({ connection: async () => {} }));
-vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/lib/portfolio/access", () => ({ isOwner: () => isOwner() }));
-vi.mock("@/auth", () => ({ auth: async () => null, signOut: async () => {} }));
-const docs = new Map<string, unknown>();
-vi.mock("@/lib/portfolio/secure-store", () => ({
-  readEncrypted: async (k: string) => structuredClone(docs.get(k) ?? null),
-  writeEncrypted: async (k: string, v: unknown) => void docs.set(k, structuredClone(v)),
-}));
+vi.mock("@/lib/desk/server-settings", () => ({ shareSettings: async () => {} }));
 
+/** What reached the Rust server. */
+const sent: { path: string; body: unknown }[] = [];
 const { POST: act } = await import("@/app/api/desk/act/[name]/route");
-const { respond } = await import("@/lib/desk/respond");
+const { fromRust } = await import("@/lib/desk/respond");
 const { toForm } = await import("@/lib/desk/form");
 
 const call = (name: string, body: unknown, origin: string | null = "https://x.test") =>
   act(new Request(`https://x.test/api/desk/act/${name}`, { method: "POST", headers: origin ? { origin } : {}, body: JSON.stringify(body) }), { params: Promise.resolve({ name }) });
 
 beforeEach(() => {
-  docs.clear();
+  sent.length = 0;
   isOwner.mockReset().mockResolvedValue(true);
+  vi.stubEnv("DESK_SERVER_URL", "https://rust.test");
+  vi.stubEnv("DESK_SERVER_SECRET", "s");
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname;
+    sent.push({ path, body: init.body ? JSON.parse(String(init.body)) : null });
+    return Response.json(path.startsWith("/api/desk/act/") ? { ok: true, message: "Saved." } : { page: path });
+  });
 });
 
 describe("the desk's addresses", () => {
@@ -33,56 +37,42 @@ describe("the desk's addresses", () => {
     for (const f of files) {
       const src = readFileSync(f, "utf8");
       for (const [, method, rest] of src.matchAll(/export (?:const|async function|function) (GET|POST|PUT|PATCH|DELETE)\b([\s\S]{0,160})/g)) {
-        expect(rest, `${f} ${method}`).toMatch(method === "GET" ? /respond\(/ : /respondToPost\(req,/);
+        expect(rest, `${f} ${method}`).toMatch(method === "GET" ? /^ = fromRust;/ : /respondToPost\(req,/);
       }
     }
   });
 
-  it("strangers get a bare 404, and the data is never even loaded", async () => {
+  it("strangers get a bare 404, and Rust never hears of it", async () => {
     isOwner.mockResolvedValue(false);
-    const load = vi.fn();
-    const r = await respond(load);
+    const r = await fromRust(new Request("https://x.test/api/desk/overview"));
     expect([r.status, await r.text()]).toEqual([404, "Not Found"]);
-    expect(load).not.toHaveBeenCalled();
     expect((await call("watch", { market: "stock", symbol: "VOO" })).status).toBe(404);
-    expect(docs.size).toBe(0);
+    expect(sent).toEqual([]);
   });
 
   it("changes are only accepted from this site", async () => {
     for (const origin of [null, "null", "https://evil.test", "http://x.test"]) expect((await call("watch", { market: "stock", symbol: "VOO" }, origin)).status).toBe(404);
-    expect(docs.size).toBe(0);
+    expect(sent).toEqual([]);
   });
 
-  it("saves through the same checks as the current site", async () => {
-    expect(await (await call("watch", { market: "stock", symbol: "voo" })).json()).toMatchObject({ ok: true });
-    expect(await (await call("watch", { market: "bonds", symbol: "VOO" })).json()).toMatchObject({ ok: false });
-    expect(JSON.stringify(docs.get("watchlist"))).toContain("VOO");
+  it("passes the owner's change to Rust as it came", async () => {
+    expect(await (await call("watch", { market: "stock", symbol: "voo" })).json()).toEqual({ ok: true, message: "Saved." });
+    expect(sent).toEqual([{ path: "/api/desk/act/watch", body: { market: "stock", symbol: "voo" } }]);
   });
 
   it("knows nothing but its own list", async () => {
     for (const name of ["constructor", "__proto__", "toString", "buy", "orders"]) expect((await call(name, {})).status).toBe(400);
+    expect(sent).toEqual([]);
   });
 
-  it("adds, changes and deletes a cash account, and refuses nonsense", async () => {
-    vi.stubEnv("NODE_ENV", "development");
-    const account = { bank: "Bank", type: "Savings", currency: "AUD", amount: "1,200.50" };
-    expect(await (await call("cash-add", account)).json()).toMatchObject({ ok: true });
-    expect(await (await call("cash-add", { ...account, amount: "lots" })).json()).toMatchObject({ ok: false });
-    expect(await (await call("cash-delete", { id: "nope" })).json()).toMatchObject({ ok: false });
-    vi.unstubAllEnvs();
-  });
-
-  it("every action on the list turns a stranger away", async () => {
-    isOwner.mockResolvedValue(false);
-    const src = readFileSync("app/api/desk/act/[name]/route.ts", "utf8");
-    const names = [...src.slice(src.indexOf("const ACTIONS")).matchAll(/^ {2}"?([a-z-]+)"?: \(/gm)].map((m) => m[1]);
-    expect(names.length).toBeGreaterThan(14);
-    for (const name of names) expect((await call(name, { id: "x" })).status, name).toBe(404);
-    expect(docs.size).toBe(0);
+  it("only asks Rust for the pages it has", async () => {
+    expect(await (await fromRust(new Request("https://x.test/api/desk/overview?x=1"))).json()).toEqual({ page: "/api/desk/overview" });
+    expect((await fromRust(new Request("https://x.test/api/desk/act/watch"))).status).toBe(404);
+    expect(sent.map((s) => s.path)).toEqual(["/api/desk/overview"]);
   });
 
   it("is never kept in a shared cache", async () => {
-    expect((await respond(async () => ({}))).headers.get("cache-control")).toBe("private, no-store");
+    expect((await fromRust(new Request("https://x.test/api/desk/overview"))).headers.get("cache-control")).toBe("private, no-store");
   });
 });
 

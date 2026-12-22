@@ -13,7 +13,6 @@ vi.mock("@/lib/portfolio/secure-store", () => ({
   writeEncrypted: async (k: string, v: unknown) => void docs.set(k, structuredClone(v)),
 }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (k: string) => (jar.has(k) ? { value: jar.get(k) } : undefined), set: (k: string, v: string) => void jar.set(k, v) }) }));
-vi.mock("@/auth", () => ({ auth: async () => null }));
 vi.stubEnv("NODE_ENV", "production");
 const { endSession, sessionIsOwners, SESSION_COOKIE, signInWithRust } = await import("@/lib/desk/session");
 const { isOwner } = await import("@/lib/portfolio/access");
@@ -35,7 +34,6 @@ beforeEach(() => {
   rust.mockReset();
   vi.stubGlobal("fetch", rust);
   vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.stubEnv("RUST_JOBS", "login");
   vi.stubEnv("ALLOWED_GITHUB_ID", "12345");
   vi.stubEnv("PORTFOLIO_DEV_BYPASS", "");
   vi.stubEnv("DESK_SERVER_URL", "https://desk.test");
@@ -49,7 +47,7 @@ describe("a session", () => {
     expect(await isOwner()).toBe(true);
   });
 
-  it("is refused when made up, run out, someone else's, or switched off", async () => {
+  it("is refused when made up, run out, or someone else's", async () => {
     for (const bad of [undefined, "", "b".repeat(43), `${GOOD}a`, createHash("sha256").update(GOOD).digest("hex")]) expect(await sessionIsOwners(bad)).toBe(false);
     save({ until: Date.now() - 1 });
     expect(await sessionIsOwners(GOOD)).toBe(false);
@@ -57,12 +55,11 @@ describe("a session", () => {
     expect(await sessionIsOwners(GOOD)).toBe(false);
     save();
     expect(await sessionIsOwners(GOOD)).toBe(true);
-    for (const [k, v] of [["ALLOWED_GITHUB_ID", ""], ["ALLOWED_GITHUB_ID", "99"], ["RUST_JOBS", "pages"]]) {
-      vi.stubEnv(k, v);
-      expect(await sessionIsOwners(GOOD), k).toBe(false);
-      vi.stubEnv("ALLOWED_GITHUB_ID", "12345");
-      vi.stubEnv("RUST_JOBS", "login");
+    for (const v of ["", "99"]) {
+      vi.stubEnv("ALLOWED_GITHUB_ID", v);
+      expect(await sessionIsOwners(GOOD), v).toBe(false);
     }
+    vi.stubEnv("ALLOWED_GITHUB_ID", "12345");
     storageDown = true;
     expect(await sessionIsOwners(GOOD)).toBe(false);
   });
@@ -100,21 +97,16 @@ describe("signing in", () => {
     }
   });
 
-  it("is left to the site's own sign-in when Rust can't, so the owner is never locked out", async () => {
+  it("says it isn't working when Rust can't, and starts nothing else", async () => {
     rust.mockRejectedValueOnce(new Error("down"));
-    expect(await visit("/api/auth/signin")).toBeNull();
-    rust.mockResolvedValueOnce(Response.json({ status: "not-ready" }, { status: 503 }));
-    expect(await visit("/api/auth/signin")).toBeNull();
+    expect((await visit("/api/auth/signin"))!.status).toBe(503);
     rust.mockResolvedValueOnce(Response.json({ status: "error" }, { status: 500 })); // like a mistyped GitHub secret
     const res = await visit("/api/auth/callback/github?code=c&state=s", "box");
-    expect(res!.headers.get("location")).toBe(`${SITE}/api/auth/signin?own=1&callbackUrl=/desk`);
+    expect([res!.status, cookiesOf(res).join()]).toEqual([503, expect.stringMatching(/^__Host-desk-login=;.*Max-Age=0/)]);
     rust.mockClear();
-    expect(await visit("/api/auth/signin?own=1&callbackUrl=/desk")).toBeNull();
-    expect(await visit("/api/auth/callback/github?code=c&state=s")).toBeNull(); // the site started this one
+    expect(await visit("/api/auth/callback/github?code=c&state=s")).toBeNull(); // not started here
     expect(await visit("/api/auth/session")).toBeNull();
     expect(await visit("/api/auth/signin", undefined, "https://preview.vercel.app")).toBeNull();
-    vi.stubEnv("RUST_JOBS", "");
-    expect(await visit("/api/auth/signin")).toBeNull();
     expect(rust).not.toHaveBeenCalled();
   });
 });

@@ -1,16 +1,15 @@
 import type { StockOrder } from "./stock-order";
 import type { AlertSettings } from "@/lib/alerts/rules";
-import type { BotData } from "@/lib/hyperliquid/load";
 import type { Buy, CostRow } from "@/lib/journal/journal";
 import type { CashRow } from "@/lib/portfolio/cash-shared";
 import type { Holding, Range, SeriesPoint } from "@/lib/portfolio/types";
 import type { Brief } from "@/lib/ai/briefs-shared";
 import type { AllocationPosition, Targets } from "@/lib/analysis/allocation";
 import type { RiskReport } from "@/lib/analysis/risk";
-import type { BuyLevel, RadarFlag, RadarLabel } from "@/lib/analysis/radar";
-import type { Draft } from "@/lib/schwab/order";
-import type { OrderRecord } from "@/lib/schwab/order";
-import type { Scheduled } from "@/lib/schwab/scheduled-store";
+import type { BuyLevel, RadarFlag, RadarLabel, RadarResult } from "@/lib/analysis/radar";
+import type { LoanPosition } from "@/lib/analysis/loans";
+import type { Fill, OpenOrder, Performance, Period, Position, Trade, TradeStats } from "@/lib/hyperliquid/stats";
+import type { Draft, OrderRecord } from "@/lib/schwab/order";
 import type { ChartRange, Candle, Interval, Market } from "@/lib/market/types";
 
 /**
@@ -429,4 +428,115 @@ export interface StockInfo {
   held: { shares: number; avgUsd: number | null; valueUsd: number } | null;
   portfolioUsd: number;
   targetPct: number | null;
+}
+
+// Shapes the Rust server answers with, kept here since the site no longer loads them itself.
+
+export interface StockPosition {
+  symbol: string;
+  name: string;
+  assetType: string;
+  qty: number;
+  /** Average cost per share, USD. */
+  avgUsd: number | null;
+  valueUsd: number;
+  dayChangeUsd: number | null;
+  /** Shares and ETFs have a chart and a dip score; options, bonds etc. don't. */
+  chartable: boolean;
+}
+
+export interface Brokerage {
+  positions: StockPosition[];
+  /** Cash in the account: total value minus positions. Negative on margin. */
+  cashUsd: number;
+  totalUsd: number;
+}
+
+export interface BrokerageState {
+  /** null until the account has loaded at least once. */
+  data: Brokerage | null;
+  /** off: no app key. disconnected: never signed in. expired: needs a new login. error: Schwab failed. */
+  status: "off" | "disconnected" | "expired" | "error" | "ok";
+  /** When `data` was loaded, ms. Older than now unless status is "ok". */
+  updatedAt: number | null;
+  signInExpires: number | null;
+}
+
+export interface Scheduled {
+  id: string;
+  draft: Draft & { runAt: number };
+  createdAt: number;
+  /** What it was estimated to cost when it was reviewed. Older ones don't have it. */
+  amountUsd?: number;
+}
+
+export interface CashSummary {
+  accounts: CashRow[];
+  totalUsd: number;
+  storage: "redis" | "file" | null;
+  error?: string;
+}
+
+export interface RadarRow extends RadarResult {
+  key: string;
+  market: Market;
+  name: string;
+  iconUrl?: string;
+  valueUsd: number;
+  held: boolean;
+  /** On the watchlist. */
+  watched: boolean;
+}
+
+export interface InsightsData {
+  positions: AllocationPosition[];
+  radar: RadarRow[];
+  radarErrors: { key: string; message: string }[];
+  risk: RiskReport;
+  targets: Targets;
+  totalUsd: number; // gross assets incl. cash
+  cashUsd: number; // cash accounts + stablecoins
+  debtUsd: number; // ≤ 0
+  loans: LoanPosition[];
+  stables: { symbol: string; valueUsd: number; price: number | null }[];
+  netWorthVsPeakPct: number | null;
+  sourcesFailing: string[];
+  /** Brokerage positions; null while Schwab isn't connected. */
+  stocks: { symbol: string; name: string; assetType?: string; qty: number; avgUsd: number | null; valueUsd: number; dayChangeUsd: number | null }[] | null;
+  /** When the Schwab login runs out, ms. */
+  schwabExpires: number | null;
+  demo: boolean;
+}
+
+export interface BotData {
+  label: string;
+  /** Last 4 characters, enough to recognise the wallet. */
+  addressEnd: string;
+  accountUsd: number;
+  performance: Record<Period, Performance>;
+  positions: Position[];
+  orders: OpenOrder[];
+  fills: Fill[];
+  trades: Trade[];
+  stats: TradeStats;
+  fundingUsd: number;
+  /** The account has more history than the fills we can read. */
+  truncated: boolean;
+  /** Nothing has ever happened on this account. */
+  unused: boolean;
+}
+
+/** One point on the net worth chart. */
+export interface Snapshot {
+  /** Local date in Melbourne, YYYY-MM-DD. A day has up to four, or one once it is old. */
+  date: string;
+  t: number; // unix ms when taken
+  crypto: number; // USD, net of debt
+  cash: number; // USD
+  stocks: number | null; // USD, whole brokerage account incl. its cash; null while not connected
+  total: number; // USD
+  /** True if any source failed, so the totals are incomplete. */
+  partial: boolean;
+  /** USD per 1 unit of each currency at that time, for historical conversion. */
+  rates: Record<string, number>;
 }

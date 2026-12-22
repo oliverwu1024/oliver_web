@@ -1,8 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import type { DeskBot } from "@/lib/desk/types";
-import type { BotData } from "@/lib/hyperliquid/load";
+import type { BotData, DeskBot } from "@/lib/desk/types";
 import type { Period } from "@/lib/hyperliquid/stats";
 import { fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import Line from "../Line";

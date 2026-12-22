@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { openBackup } from "@/scripts/open-backup.mjs";
 
 // A small Redis: strings, NX, scan, and the one compare-and-set script the store uses.
 const db = new Map<string, string>();
@@ -22,14 +21,13 @@ const redis = {
   },
 };
 vi.mock("next/server", () => ({ connection: async () => {} }));
-vi.mock("@/lib/portfolio/redis", () => ({ getRedis: () => redis, MARKET_DATA_TAG: "x" }));
+vi.mock("@/lib/portfolio/redis", () => ({ getRedis: () => redis }));
 const { readEncrypted, writeEncrypted } = await import("@/lib/portfolio/secure-store");
 const { POST } = await import("@/app/api/jobs/[job]/route");
 
 const key = () => randomBytes(32).toString("base64");
 const OLD = key();
 const NEW = key();
-const files: { name: string; text: string }[] = [];
 const job = async (name: string, auth = "Bearer job") => {
   const r = await POST(new Request(`https://x.test/api/jobs/${name}`, { method: "POST", headers: { authorization: auth } }), { params: Promise.resolve({ job: name }) });
   return r.status === 200 ? r.json() : r.status;
@@ -38,20 +36,11 @@ const versions = () => [...db].filter(([k]) => k.endsWith(":v1") && k.startsWith
 
 beforeEach(async () => {
   db.clear();
-  files.length = 0;
   beforeSwap = () => {};
   vi.stubEnv("JOBS_SECRET", "job");
-  vi.stubEnv("TELEGRAM_BOT_TOKEN", "123:t");
-  vi.stubEnv("ALLOWED_TELEGRAM_USER_ID", "42");
   vi.stubEnv("CASH_ENCRYPTION_KEY", OLD);
   vi.stubEnv("DATA_ENCRYPTION_KEY", "");
   vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.stubGlobal("fetch", async (url: string, init: { body: FormData }) => {
-    expect(String(url)).toMatch(/^https:\/\/api\.telegram\.org\/.*\/sendDocument$/);
-    const f = init.body.get("document") as File;
-    files.push({ name: f.name, text: await f.text() });
-    return Response.json({ ok: true });
-  });
   await writeEncrypted("cash", [{ bank: "A", amount: 5 }]);
   await writeEncrypted("journal", [{ thesis: "cheap ₿" }]);
   await writeEncrypted("schwab-tokens", { refresh: "secret" });
@@ -106,26 +95,5 @@ describe("changing the key", () => {
     vi.stubEnv("DATA_ENCRYPTION_KEY", NEW);
     expect(await job("rotate-key")).toEqual({ status: "incomplete", converted: 3, already: 0, failed: 1 });
     expect(db.get("portfolio:targets:v1")).toBe(damaged);
-  });
-});
-
-describe("backups", () => {
-  it("waits until you hold the key that opens them", async () => {
-    expect(await job("backup")).toEqual({ status: "no-new-key" });
-    vi.stubEnv("DATA_ENCRYPTION_KEY", NEW);
-    expect(await job("backup")).toEqual({ status: "rotate-first" });
-    expect(files).toEqual([]);
-  });
-
-  it("sends a locked file that opens with the new key only, without any login", async () => {
-    vi.stubEnv("DATA_ENCRYPTION_KEY", NEW);
-    await job("rotate-key");
-    expect(await job("backup")).toEqual({ status: "sent" });
-    const { name, text } = files[0];
-    expect(name).toMatch(/^portfolio-backup-\d{4}-\d{2}-\d{2}\.json$/);
-    expect(text).not.toMatch(/cheap|schwab/);
-    expect(openBackup(text, NEW)).toEqual({ cash: [{ bank: "A", amount: 5 }], journal: [{ thesis: "cheap ₿" }] });
-    expect(() => openBackup(text, OLD)).toThrow(/wrong key/);
-    expect(() => openBackup("{}", NEW)).toThrow();
   });
 });

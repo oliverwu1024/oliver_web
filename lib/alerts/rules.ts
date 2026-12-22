@@ -1,4 +1,4 @@
-import type { InsightsData } from "@/lib/analysis/load";
+import type { InsightsData } from "@/lib/desk/types";
 import { FLAG_TEXT } from "@/lib/analysis/radar";
 import { normalizeSymbol, type Market } from "@/lib/market/types";
 import { fmtPct, fmtPrice } from "@/lib/portfolio/format";

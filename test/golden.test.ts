@@ -1,4 +1,4 @@
-import { BRIEF_META, BRIEF_SYSTEM, stockShareFor, TELEGRAM_MARK, type BriefKind } from "@/lib/ai/briefs-shared";
+import { BRIEF_META } from "@/lib/ai/briefs-shared";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { planDeploy, type AllocationPosition, type Targets } from "@/lib/analysis/allocation";
@@ -6,7 +6,6 @@ import { radar } from "@/lib/analysis/radar";
 import { riskReport } from "@/lib/analysis/risk";
 import { cleanSettings } from "@/lib/alerts/rules";
 import { nextBriefs } from "@/lib/desk/coming";
-import { parseQuotes } from "@/lib/schwab/quotes";
 import { ALIASES, STABLE_ALIASES, STABLECOINS } from "@/lib/market/symbols";
 import { COIN_NAMES } from "@/lib/news/rss";
 import { POPULAR } from "@/lib/market/popular-names";
@@ -15,11 +14,12 @@ import type { Candle } from "@/lib/market/types";
 import { open, parseKey, seal } from "@/lib/portfolio/box.mjs";
 
 /**
- * Recorded answers that the Rust server (server/) must reproduce. This side
- * fails if the TypeScript maths changes without the recording; the Rust tests
- * fail if Rust disagrees with it. After an intended change, run
+ * Recorded answers that the Rust server (server/) must reproduce, from the maths
+ * both sides still have (the demo runs the TypeScript one). This side fails if
+ * the TypeScript maths changes without the recording; the Rust tests fail if
+ * Rust disagrees with it. After an intended change, run
  *   UPDATE_GOLDEN=1 npx vitest run test/golden.test.ts
- * and bring Rust along.
+ * and bring Rust along. The recording's "quotes" are Rust's alone now, and kept as they are.
  */
 const FILE = "server/fixtures/golden.json";
 const DAY = 86_400;
@@ -91,14 +91,6 @@ const MOMENTS = ["2026-12-15T10:30:00Z", "2026-03-07T20:00:00Z", "2026-04-04T14:
 
 const ALERTS: unknown[] = [null, {}, [], "x", { buyZone: false, majorsDipPct: 12.5, loanLtvPct: "70", depegBelow: 2, botLossPct: " ", botLiquidationPct: -3, levels: Array.from({ length: 25 }, (_, id) => ({ id })) }, { housekeeping: "no", othersDipPct: 90, levels: "x" }];
 
-const QUOTES: unknown = {
-  VOO: { quote: { lastPrice: 641.02, tradeTime: 1797330600000, netChange: -3.1 }, regular: { regularMarketLastPrice: 640.5, regularMarketTradeTime: 1797300000000 } },
-  "BRK/B": { quote: { lastPrice: 500, tradeTime: 1797330600000 }, extended: { lastPrice: 503.5, tradeTime: 1797340000000 } },
-  ODD: { quote: { lastPrice: 5, tradeTime: 10, netChange: 5 } }, // would put the last close at zero
-  NONE: { quote: { lastPrice: 0, tradeTime: 1 } },
-  TEXT: "nothing",
-};
-
 function record() {
   return {
     now: NOW,
@@ -108,7 +100,6 @@ function record() {
     plans: PLANS.map((p) => ({ ...p, targets: Object.entries(p.targets), lines: planDeploy(p.amount, p.positions, p.targets, { useTilt: p.tilt }) })),
     briefs: MOMENTS.map((now) => ({ now, next: nextBriefs(now, 8) })),
     alerts: ALERTS.map((saved) => ({ saved, clean: cleanSettings(saved) })),
-    quotes: { body: QUOTES, parsed: parseQuotes(QUOTES) },
     journals: JOURNALS.map((j) => ({ ...j, costs: costBasis(j.buys, j.prices) })),
   };
 }
@@ -116,10 +107,11 @@ function record() {
 it("the TypeScript maths still gives the recorded answers", () => {
   const now = JSON.parse(JSON.stringify(record()));
   if (process.env.UPDATE_GOLDEN || !existsSync(FILE)) {
-    writeFileSync(FILE, `${JSON.stringify({ ...now, box: { key: TEST_KEY, plain: SECRET, sealed: seal("v2", parseKey(TEST_KEY, "test"), SECRET) } })}\n`);
+    const quotes = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")).quotes : undefined;
+    writeFileSync(FILE, `${JSON.stringify({ ...now, quotes, box: { key: TEST_KEY, plain: SECRET, sealed: seal("v2", parseKey(TEST_KEY, "test"), SECRET) } })}\n`);
   }
   const saved = JSON.parse(readFileSync(FILE, "utf8"));
-  expect(now).toEqual({ ...saved, box: undefined });
+  expect(now).toEqual({ ...saved, box: undefined, quotes: undefined });
   expect(open(parseKey(saved.box.key, "test"), saved.box.sealed)).toBe(SECRET);
 });
 
@@ -130,12 +122,11 @@ it("gives Rust the same names for things", () => {
   expect(JSON.parse(readFileSync(names, "utf8"))).toEqual(all);
 });
 
-it("gives Rust the same brief prompts", () => {
-  const kinds = Object.fromEntries(Object.entries(BRIEF_META).map(([k, m]) => [k, { ...m, stockShare: stockShareFor(k as BriefKind) }]));
-  const all = { system: BRIEF_SYSTEM, mark: TELEGRAM_MARK, kinds };
-  const prompts = "server/data/briefs.json";
-  if (process.env.UPDATE_GOLDEN) writeFileSync(prompts, `${JSON.stringify(all, null, 1)}\n`);
-  expect(JSON.parse(readFileSync(prompts, "utf8"))).toEqual(all);
+it("labels the briefs the way Rust writes them", () => {
+  // server/data/briefs.json is Rust's: its prompts are edited there. The desk only shows the labels.
+  const { kinds } = JSON.parse(readFileSync("server/data/briefs.json", "utf8")) as { kinds: Record<string, object> };
+  const labels = Object.fromEntries(Object.entries(kinds).map(([k, m]) => [k, Object.fromEntries(Object.entries(m).filter(([f]) => f !== "stockShare"))]));
+  expect(labels).toEqual(JSON.parse(JSON.stringify(BRIEF_META)));
 });
 
 it("opens a box locked by Rust", () => {
