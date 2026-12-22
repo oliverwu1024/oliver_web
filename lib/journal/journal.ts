@@ -1,8 +1,6 @@
-import { chartSymbol } from "@/lib/market/symbols";
-import { normalizeSymbol, type Market } from "@/lib/market/types";
-import { CURRENCIES } from "@/lib/portfolio/cash-shared";
+import type { Market } from "@/lib/market/types";
 
-/** Buy journal: types, validation and cost-basis maths. Pure and client-safe. */
+/** Buy journal: types and cost-basis maths. Pure and client-safe. */
 
 export interface Buy {
   id: string;
@@ -20,37 +18,8 @@ export interface Buy {
   createdAt: number;
 }
 
-export type BuyInput = Omit<Buy, "id" | "usdRate" | "createdAt">;
-
-export const MAX_BUYS = 1000;
 export const assetId = (market: Market, symbol: string) => `${market}:${symbol}`;
 export const buyCostUsd = (b: Buy) => (b.qty * b.price + b.fees) * b.usdRate;
-
-/** A typed ticker as we store it, or null. Stablecoins aren't investments, so they're rejected. */
-export function cleanSymbol(market: Market, raw: string): string | null {
-  const s = raw.includes("%") ? null : normalizeSymbol(raw);
-  return s && (market === "crypto" ? chartSymbol(s) : s);
-}
-
-const amount = (raw: string) => (raw.trim() ? Number(raw.replace(/[$,\s_]/g, "")) : NaN);
-
-export function parseBuy(raw: Record<keyof BuyInput, string>, today: string): BuyInput | string {
-  const market = raw.market;
-  if (market !== "crypto" && market !== "stock") return "Pick crypto or stock.";
-  const symbol = cleanSymbol(market, raw.symbol);
-  if (!symbol) return "Enter a valid ticker, like BTC or VOO.";
-  const real = /^\d{4}-\d{2}-\d{2}$/.test(raw.date) && new Date(`${raw.date}T00:00:00Z`);
-  if (!real || Number.isNaN(real.getTime()) || real.toISOString().slice(0, 10) !== raw.date) return "Enter a valid date.";
-  if (raw.date > today || raw.date < "2009-01-01") return "The date can't be in the future.";
-  const qty = amount(raw.qty);
-  const price = amount(raw.price);
-  const fees = raw.fees.trim() ? amount(raw.fees) : 0;
-  if (!(qty > 0 && qty < 1e12)) return "Enter how much you bought.";
-  if (!(price > 0 && price < 1e9)) return "Enter the price you paid per unit.";
-  if (!(fees >= 0 && fees < 1e9)) return "Enter valid fees, or leave them empty.";
-  if (!(CURRENCIES as readonly string[]).includes(raw.currency)) return "Unsupported currency.";
-  return { market, symbol, date: raw.date, qty, price, fees, currency: raw.currency, thesis: raw.thesis.trim().slice(0, 1000) };
-}
 
 export interface CostRow {
   id: string;

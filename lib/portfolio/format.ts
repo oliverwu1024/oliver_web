@@ -16,11 +16,6 @@ function nf(currency: string, compact = false) {
 
 /** Money in the display currency, e.g. $1,234.56 / A$1,234.56 / NT$1,234.56. */
 export const fmtMoney = (v: number, currency = "USD") => nf(currency).format(v);
-export const fmtMoneyCompact = (v: number, currency = "USD") => nf(currency, true).format(v);
-
-export function fmtSignedMoney(v: number, currency = "USD") {
-  return `${v >= 0 ? "+" : "−"}${nf(currency).format(Math.abs(v))}`;
-}
 
 export function fmtPct(v: number, signed = false) {
   const s = `${Math.abs(v).toFixed(2)}%`;

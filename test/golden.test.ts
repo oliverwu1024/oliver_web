@@ -4,7 +4,6 @@ import { expect, it } from "vitest";
 import { planDeploy, type AllocationPosition, type Targets } from "@/lib/analysis/allocation";
 import { radar } from "@/lib/analysis/radar";
 import { riskReport } from "@/lib/analysis/risk";
-import { cleanSettings } from "@/lib/alerts/rules";
 import { nextBriefs } from "@/lib/desk/coming";
 import { ALIASES, STABLE_ALIASES, STABLECOINS } from "@/lib/market/symbols";
 import { COIN_NAMES } from "@/lib/news/rss";
@@ -19,7 +18,7 @@ import { open, parseKey, seal } from "@/lib/portfolio/box.mjs";
  * the TypeScript maths changes without the recording; the Rust tests fail if
  * Rust disagrees with it. After an intended change, run
  *   UPDATE_GOLDEN=1 npx vitest run test/golden.test.ts
- * and bring Rust along. The recording's "quotes" are Rust's alone now, and kept as they are.
+ * and bring Rust along. The recording's "quotes" and "alerts" are Rust's alone now, and kept as they are.
  */
 const FILE = "server/fixtures/golden.json";
 const DAY = 86_400;
@@ -89,7 +88,6 @@ const SECRET = '{"note":"déjà vu ₿ 🎈","n":1.5}';
 // Around both daylight saving changes, a month's first day, a weekend and year's end.
 const MOMENTS = ["2026-12-15T10:30:00Z", "2026-03-07T20:00:00Z", "2026-04-04T14:00:00Z", "2026-10-03T14:00:00Z", "2026-10-31T23:59:00Z", "2026-11-01T06:29:59Z", "2026-12-31T21:30:00Z", "2027-02-28T22:00:00Z"].map((t) => Date.parse(t));
 
-const ALERTS: unknown[] = [null, {}, [], "x", { buyZone: false, majorsDipPct: 12.5, loanLtvPct: "70", depegBelow: 2, botLossPct: " ", botLiquidationPct: -3, levels: Array.from({ length: 25 }, (_, id) => ({ id })) }, { housekeeping: "no", othersDipPct: 90, levels: "x" }];
 
 function record() {
   return {
@@ -99,7 +97,6 @@ function record() {
     risk: MIXES.map((m) => ({ positions: m, report: riskReport(m.map((p) => ({ key: p.key, valueUsd: p.valueUsd, daily: p.series ? SERIES[p.series] : undefined })), 365, NOW) })),
     plans: PLANS.map((p) => ({ ...p, targets: Object.entries(p.targets), lines: planDeploy(p.amount, p.positions, p.targets, { useTilt: p.tilt }) })),
     briefs: MOMENTS.map((now) => ({ now, next: nextBriefs(now, 8) })),
-    alerts: ALERTS.map((saved) => ({ saved, clean: cleanSettings(saved) })),
     journals: JOURNALS.map((j) => ({ ...j, costs: costBasis(j.buys, j.prices) })),
   };
 }
@@ -107,11 +104,11 @@ function record() {
 it("the TypeScript maths still gives the recorded answers", () => {
   const now = JSON.parse(JSON.stringify(record()));
   if (process.env.UPDATE_GOLDEN || !existsSync(FILE)) {
-    const quotes = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")).quotes : undefined;
-    writeFileSync(FILE, `${JSON.stringify({ ...now, quotes, box: { key: TEST_KEY, plain: SECRET, sealed: seal("v2", parseKey(TEST_KEY, "test"), SECRET) } })}\n`);
+    const { quotes, alerts } = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {};
+    writeFileSync(FILE, `${JSON.stringify({ ...now, quotes, alerts, box: { key: TEST_KEY, plain: SECRET, sealed: seal("v2", parseKey(TEST_KEY, "test"), SECRET) } })}\n`);
   }
   const saved = JSON.parse(readFileSync(FILE, "utf8"));
-  expect(now).toEqual({ ...saved, box: undefined, quotes: undefined });
+  expect(now).toEqual({ ...saved, box: undefined, quotes: undefined, alerts: undefined });
   expect(open(parseKey(saved.box.key, "test"), saved.box.sealed)).toBe(SECRET);
 });
 

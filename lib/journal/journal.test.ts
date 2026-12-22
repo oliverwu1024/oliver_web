@@ -1,25 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { costBasis, parseBuy, sinceBuyPct, type Buy } from "./journal";
+import { costBasis, sinceBuyPct, type Buy } from "./journal";
 
-const raw = { market: "crypto", symbol: "btc", date: "2026-12-01", qty: "0.5", price: "40,000", fees: "", currency: "USD", thesis: " cheap " };
 const buy = (o: Partial<Buy>): Buy => ({
   id: "1", date: "2026-12-01", market: "crypto", symbol: "BTC", qty: 1, price: 100, fees: 0, currency: "USD", usdRate: 1, thesis: "", createdAt: 0, ...o,
-});
-
-describe("parseBuy", () => {
-  it("cleans valid input and logs wrapped tokens as the underlying", () => {
-    expect(parseBuy(raw, "2026-12-15")).toEqual({
-      market: "crypto", symbol: "BTC", date: "2026-12-01", qty: 0.5, price: 40000, fees: 0, currency: "USD", thesis: "cheap",
-    });
-    expect(parseBuy({ ...raw, symbol: "weth" }, "2026-12-15")).toMatchObject({ symbol: "ETH" });
-  });
-
-  it.each([
-    [{ symbol: "USDC" }], [{ symbol: "../x" }], [{ symbol: "%zz" }], [{ market: "fx" }], [{ date: "2026-12-16" }], [{ date: "2026-02-31" }],
-    [{ date: "yesterday" }], [{ qty: "0" }], [{ qty: "-1" }], [{ qty: "" }], [{ price: "abc" }], [{ fees: "-2" }], [{ currency: "XXX" }],
-  ])("rejects %o", (bad) => {
-    expect(typeof parseBuy({ ...raw, ...bad }, "2026-12-15")).toBe("string");
-  });
 });
 
 describe("costBasis", () => {

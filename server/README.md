@@ -32,7 +32,7 @@ then everything the pages read, then saving, alerts, briefs, Telegram and change
 The answers in `fixtures/` were recorded from the TypeScript code, and `tests/golden.rs`, `tests/wallets.rs`,
 `tests/desk.rs`, `tests/alerts.rs`, `tests/changes.rs` and `tests/orders.rs` must reproduce them. Most were recorded before
 the TypeScript was deleted and stay as they are. `test/golden.test.ts` still records the maths both sides have (the public
-demo runs the TypeScript one): dip scores, risk, plans for new money, brief times, alert settings and average costs, and the
+demo runs the TypeScript one): dip scores, risk, plans for new money, brief times and average costs, and the
 names in `data/names.json`. After an intended change to that maths:
 
 ```sh

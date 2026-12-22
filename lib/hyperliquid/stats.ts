@@ -1,14 +1,5 @@
-/** Hyperliquid replies → what the Bot page shows. Pure. Their numbers arrive as strings. */
+/** The trading bot's numbers, as the Bot page and the demo show them. Pure. */
 
-type Obj = Record<string, unknown>;
-const obj = (v: unknown): Obj => (v && typeof v === "object" ? (v as Obj) : {});
-const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const num = (v: unknown): number => {
-  const n = typeof v === "string" || typeof v === "number" ? Number(v) : NaN;
-  if (!Number.isFinite(n) || v === "") throw new Error("Unexpected number from Hyperliquid");
-  return n;
-};
-const maybe = (v: unknown) => (v == null ? null : num(v));
 const EPS = 1e-9;
 
 export const PERIODS = ["day", "week", "month", "allTime"] as const;
@@ -47,20 +38,6 @@ export function performanceOf(value: [number, number][], pnl: [number, number][]
   return steps ? { returnPct: (index - 1) * 100, maxDrawdownPct: worst * 100 } : { returnPct: null, maxDrawdownPct: null };
 }
 
-export function parsePortfolio(body: unknown): Record<Period, Performance> {
-  const byPeriod = new Map(arr(body).map((e) => [arr(e)[0], obj(arr(e)[1])]));
-  const series = (v: unknown) => arr(v).map((p): [number, number] => [num(arr(p)[0]), num(arr(p)[1])]);
-  return Object.fromEntries(
-    PERIODS.map((p) => {
-      const d = byPeriod.get(p);
-      if (!d) throw new Error("Hyperliquid's reply had no history");
-      const value = series(d.accountValueHistory);
-      const pnl = series(d.pnlHistory);
-      return [p, { value, pnl, pnlUsd: (pnl.at(-1)?.[1] ?? 0) - (pnl[0]?.[1] ?? 0), volumeUsd: num(d.vlm), ...performanceOf(value, pnl) }];
-    }),
-  ) as Record<Period, Performance>;
-}
-
 export interface Position {
   coin: string;
   side: "long" | "short";
@@ -77,27 +54,6 @@ export interface Position {
   fundingUsd: number;
 }
 
-export function parsePositions(body: unknown): Position[] {
-  return arr(obj(body).assetPositions).map((e) => {
-    const p = obj(obj(e).position);
-    const size = num(p.szi);
-    const valueUsd = num(p.positionValue);
-    return {
-      coin: String(p.coin),
-      side: size >= 0 ? ("long" as const) : ("short" as const),
-      size: Math.abs(size),
-      entryUsd: num(p.entryPx),
-      markUsd: Math.abs(size) > EPS ? valueUsd / Math.abs(size) : 0,
-      valueUsd,
-      pnlUsd: num(p.unrealizedPnl),
-      roePct: num(p.returnOnEquity) * 100,
-      leverage: num(obj(p.leverage).value),
-      liquidationUsd: maybe(p.liquidationPx),
-      fundingUsd: 0 - num(obj(p.cumFunding).sinceOpen), // they count what was paid
-    };
-  }).sort((a, b) => b.valueUsd - a.valueUsd);
-}
-
 export interface Fill {
   id: string;
   coin: string;
@@ -110,27 +66,6 @@ export interface Fill {
   /** Before fees: checked against real fills. */
   closedPnlUsd: number;
   feeUsd: number;
-}
-
-/** Newest first, as Hyperliquid sends them. Fees in other tokens (spot trades) are valued at the fill price. */
-export function parseFills(body: unknown): Fill[] {
-  return arr(body).map((e) => {
-    const f = obj(e);
-    const price = num(f.px);
-    const fee = num(f.fee);
-    return {
-      id: String(f.tid),
-      coin: String(f.coin),
-      buy: f.side === "B",
-      price,
-      size: num(f.sz),
-      before: num(f.startPosition),
-      time: num(f.time),
-      action: String(f.dir),
-      closedPnlUsd: num(f.closedPnl),
-      feeUsd: /^USD/.test(String(f.feeToken ?? "USDC").trim()) ? fee : fee * price,
-    };
-  });
 }
 
 export interface Trade {
@@ -250,17 +185,3 @@ export interface OpenOrder {
   reduceOnly: boolean;
   placedAt: number;
 }
-
-export function parseOrders(body: unknown): OpenOrder[] {
-  return arr(body).map((e) => {
-    const o = obj(e);
-    const trigger = o.isTrigger === true && num(o.triggerPx) > 0;
-    return {
-      id: String(o.oid), coin: String(o.coin), buy: o.side === "B", size: num(o.sz), priceUsd: num(trigger ? o.triggerPx : o.limitPx),
-      type: String(o.orderType), reduceOnly: o.reduceOnly === true, placedAt: num(o.timestamp),
-    };
-  });
-}
-
-/** Funding over a period; positive = received. */
-export const fundingTotal = (body: unknown) => arr(body).reduce<number>((a, e) => a + num(obj(obj(e).delta).usdc), 0);

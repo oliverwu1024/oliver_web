@@ -7,12 +7,7 @@ export interface StockOrder {
   etfs: string[];
 }
 
-export const NO_ORDER: StockOrder = { companies: [], etfs: [] };
 const MOST = 100;
-
-/** One per line, or with spaces or commas between them. Anything that can't be a name is dropped. */
-export const parseList = (text: string): string[] =>
-  [...new Set(text.toUpperCase().split(/[\s,]+/).map((s) => s.replace("/", ".")).filter((s) => /^[A-Z0-9][A-Z0-9.\-]{0,19}$/.test(s)))].slice(0, MOST);
 
 interface Row {
   symbol: string;
