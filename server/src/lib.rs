@@ -23,6 +23,7 @@ pub mod fx;
 pub mod holdings;
 pub mod hyperliquid;
 pub mod indicators;
+pub mod indices;
 pub mod insights;
 pub mod jobs;
 pub mod journal;

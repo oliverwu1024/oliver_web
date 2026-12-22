@@ -5,6 +5,7 @@ use crate::ai::{self, Deadline, Model, Source, Task, Unavailable, now_ms};
 use crate::candles::Market;
 use crate::context::{self, Context, cut, iso};
 use crate::hyperliquid;
+use crate::indices;
 use crate::insights;
 use crate::news::{self, Followed, headlines_for_ai, split_stocks};
 use crate::store::StoreError;
@@ -226,7 +227,15 @@ async fn write(app: &App, name: &str, kind: &Kind, c: &Context) -> Result<(Parts
         assets.iter().filter(|a| a.market == Market::Stock).map(|a| (a.symbol.as_str(), a.name.as_str())).collect();
     let news =
         headlines_for_ai(&news::news(&app.net, &assets, hours).await, kind.stock_share, &split_stocks(&held, &stocks));
-    let question = prompt(kind, c, &news).map_err(|_| Unavailable("The numbers couldn't be written out".into()))?;
+    let mut question = prompt(kind, c, &news).map_err(|_| Unavailable("The numbers couldn't be written out".into()))?;
+    if name == "asia" {
+        let levels = indices::asian(&app.net).await;
+        if !levels.is_empty() {
+            let levels = serde_json::to_string(&levels)
+                .map_err(|_| Unavailable("The index levels couldn't be written out".into()))?;
+            question.push_str(&format!("\n\n<exchange_index_levels>\n{levels}\n</exchange_index_levels>"));
+        }
+    }
 
     // Claude searches directly, not from a script it writes to filter the results: a script that
     // crashes loses everything it found, so an index could go missing without a word.
