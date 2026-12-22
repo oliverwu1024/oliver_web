@@ -6,7 +6,7 @@ const siteDid: string[] = [];
 const here = (what: string) => async () => (siteDid.push(what), { done: true, ok: true, message: "site" });
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("@/lib/portfolio/access", () => ({ isOwner: async () => owner }));
-vi.mock("@/app/portfolio/stocks/order-actions", () => ({ reviewBuy: here("review"), confirmBuy: here("confirm"), cancelOrder: here("cancel"), cancelScheduled: here("cancel-scheduled"), lookupStock: async () => ({}) }));
+vi.mock("@/lib/desk/site/orders", () => ({ reviewBuy: here("review"), confirmBuy: here("confirm"), cancelOrder: here("cancel"), cancelScheduled: here("cancel-scheduled"), lookupStock: async () => ({}) }));
 vi.mock("@/lib/schwab/oauth", () => ({
   authorizeUrl: () => "https://schwab.test/site", exchangeCode: async () => (siteDid.push("exchange"), true), disconnect: async () => void siteDid.push("disconnect"),
   schwabConfigured: () => true, accessToken: async () => "t", SchwabSignInNeeded: class extends Error {},

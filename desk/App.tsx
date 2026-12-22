@@ -77,7 +77,6 @@ function Settings({ ccy, setCcy, signOut }: { ccy: string; setCcy: (c: string) =
         }}>Save net worth now</button>
         {theme}
         {site}
-        <a className="dk-option" href="/portfolio?old=1">Old site</a>
         <button type="button" className="dk-option" onClick={() => void signOut()}>Sign out</button>
         <p role="status" className="dk-soft">{note}</p>
       </div>

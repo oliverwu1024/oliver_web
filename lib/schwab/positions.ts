@@ -1,5 +1,5 @@
 import "server-only";
-import type { PositionRow } from "@/app/portfolio/stocks/PositionsTable";
+import type { PositionRow } from "@/lib/desk/types";
 import { isEtf } from "@/lib/news/weights";
 import { schwabGet } from "./oauth";
 import type { Brokerage } from "./parse";

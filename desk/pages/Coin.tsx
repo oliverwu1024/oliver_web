@@ -1,6 +1,6 @@
 "use client";
 
-import TokenIcon from "@/app/portfolio/_components/TokenIcon";
+import TokenIcon from "@/desk/TokenIcon";
 import { nameOf } from "@/lib/desk/names";
 import type { DeskAsset, DeskOverview, DeskRow } from "@/lib/desk/types";
 import { isStablecoin, NOT_A_DOLLAR } from "@/lib/market/symbols";

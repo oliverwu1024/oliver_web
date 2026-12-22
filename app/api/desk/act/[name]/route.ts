@@ -1,9 +1,9 @@
-import { addLevel, removeLevel, sendTest, updateAlerts } from "@/app/portfolio/alerts/actions";
-import { createBrief } from "@/app/portfolio/briefs/actions";
-import { addAccount, deleteAccount, updateAccount } from "@/app/portfolio/cash/actions";
-import { askClaude, updateTargets } from "@/app/portfolio/insights/actions";
-import { deleteBuy, saveBuy, unwatch, watch } from "@/app/portfolio/journal/actions";
-import { disconnectSchwab, finishSignIn, saveStockOrder } from "@/app/portfolio/stocks/actions";
+import { addLevel, removeLevel, sendTest, updateAlerts } from "@/lib/desk/site/alerts";
+import { createBrief } from "@/lib/desk/site/briefs";
+import { addAccount, deleteAccount, updateAccount } from "@/lib/desk/site/cash";
+import { askClaude, updateTargets } from "@/lib/desk/site/insights";
+import { deleteBuy, saveBuy, unwatch, watch } from "@/lib/desk/site/journal";
+import { disconnectSchwab, finishSignIn, saveStockOrder } from "@/lib/desk/site/stocks";
 import { changeInRust } from "@/lib/desk/rust-jobs";
 import { toForm } from "@/lib/desk/form";
 import { respondToPost } from "@/lib/desk/respond";

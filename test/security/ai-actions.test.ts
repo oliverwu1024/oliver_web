@@ -9,8 +9,8 @@ vi.mock("@/lib/portfolio/access", () => ({ isOwner: () => isOwner() }));
 vi.mock("@/lib/ai/briefs", () => ({ generateBrief: (k: string) => generateBrief(k), loadBriefs: () => loadBriefs() }));
 vi.mock("@/lib/ai/chat", () => ({ ask: (t: unknown) => ask(t) }));
 
-const { createBrief } = await import("@/app/portfolio/briefs/actions");
-const { askClaude } = await import("@/app/portfolio/insights/actions");
+const { createBrief } = await import("@/lib/desk/site/briefs");
+const { askClaude } = await import("@/lib/desk/site/insights");
 
 const prev = { ok: false };
 const form = (kind: string) => {

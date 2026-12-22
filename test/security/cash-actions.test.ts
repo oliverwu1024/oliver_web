@@ -10,7 +10,7 @@ vi.mock("@/lib/portfolio/cash-store", () => ({
   saveAccounts: (a: unknown) => saveAccounts(a),
 }));
 
-const { addAccount, updateAccount, deleteAccount } = await import("@/app/portfolio/cash/actions");
+const { addAccount, updateAccount, deleteAccount } = await import("@/lib/desk/site/cash");
 
 const form = (fields: Record<string, string>) => {
   const fd = new FormData();

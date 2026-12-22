@@ -26,7 +26,7 @@ vi.mock("@/lib/ai/briefs", () => ({
 
 const jobs = await import("@/app/api/jobs/[job]/route");
 const telegram = await import("@/app/api/telegram/handle/route");
-const actions = await import("@/app/portfolio/alerts/actions");
+const actions = await import("@/lib/desk/site/alerts");
 
 const sent: { url: string; body: Record<string, unknown> }[] = [];
 let telegramStatus = 200;

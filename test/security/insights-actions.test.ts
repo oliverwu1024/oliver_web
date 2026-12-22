@@ -6,7 +6,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/portfolio/access", () => ({ isOwner: () => isOwner() }));
 vi.mock("@/lib/analysis/targets-store", () => ({ saveTargets: (t: unknown) => saveTargets(t) }));
 
-const { updateTargets } = await import("@/app/portfolio/insights/actions");
+const { updateTargets } = await import("@/lib/desk/site/insights");
 
 const form = (rows: [string, string][]) => {
   const fd = new FormData();

@@ -1,4 +1,4 @@
-import { cancelOrder, cancelScheduled, confirmBuy, lookupStock, reviewBuy } from "@/app/portfolio/stocks/order-actions";
+import { cancelOrder, cancelScheduled, confirmBuy, lookupStock, reviewBuy } from "@/lib/desk/site/orders";
 import { respond, respondToPost } from "@/lib/desk/respond";
 import { toForm } from "@/lib/desk/form";
 import { inRust } from "@/lib/desk/rust-server";

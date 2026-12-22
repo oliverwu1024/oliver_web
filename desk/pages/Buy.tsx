@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ConfirmState, ReviewState, StockInfo } from "@/app/portfolio/stocks/order-actions";
-import type { DeskAsset, DeskStocks } from "@/lib/desk/types";
+import type { ConfirmState, DeskAsset, DeskStocks, ReviewState, StockInfo } from "@/lib/desk/types";
 import { buttons } from "@/lib/desk/stock-order";
 import { RANGE_INTERVAL, type ChartRange, type Interval } from "@/lib/market/types";
 import { zonedToUtc, ORDER_TZ } from "@/lib/market/zoned";

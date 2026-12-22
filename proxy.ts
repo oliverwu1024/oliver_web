@@ -4,7 +4,7 @@ import { auth } from "@/auth";
 import { THEME_SCRIPT } from "@/app/theme-script";
 import { SESSION_COOKIE, sessionIsOwners } from "@/lib/desk/session";
 import { rustOnly } from "@/lib/desk/rust-server";
-import { newAddress, OLD_SITE_COOKIE } from "@/lib/desk/moved";
+import { newAddress } from "@/lib/desk/moved";
 
 /**
  * Gate + Content-Security-Policy for the private portfolio.
@@ -15,8 +15,7 @@ import { newAddress, OLD_SITE_COOKIE } from "@/lib/desk/moved";
  * - The owner gets a strict, per-request nonce-based CSP (Next applies the
  *   nonce to its own scripts). The root layout's inline theme script is
  *   allowed by its exact SHA-256 hash.
- * - The owner's visits to the old /portfolio pages go to the new ones in /desk,
- *   unless they chose the old site (/portfolio?old=1, for a day).
+ * - The owner's visits to the old /portfolio addresses go to the pages in /desk.
  */
 const devBypass =
   process.env.NODE_ENV === "development" &&
@@ -43,24 +42,12 @@ function contentSecurityPolicy(nonce: string) {
   ].join("; ");
 }
 
-/** Where an old address should go now, or null to serve what was asked for. */
+/** The old /portfolio addresses open the page that replaced them. Nothing is served there any more. */
 function moved(req: NextRequest): NextResponse | null {
   const { pathname, searchParams } = req.nextUrl;
   if (pathname !== "/portfolio" && !pathname.startsWith("/portfolio/")) return null;
-  const view = req.method === "GET" || req.method === "HEAD";
-  if (rustOnly()) return view ? NextResponse.redirect(new URL(newAddress(pathname, searchParams), req.url)) : new NextResponse("Not Found", { status: 404 });
-  if (!view) return null; // the old pages' own forms
-  const cookie = { path: "/portfolio", httpOnly: true, sameSite: "lax", secure: !isDev } as const;
-  if (searchParams.get("old") === "1") {
-    const res = NextResponse.redirect(new URL("/portfolio", req.url));
-    res.cookies.set(OLD_SITE_COOKIE, "1", { ...cookie, maxAge: 86_400 });
-    return res;
-  }
-  const leaving = searchParams.get("old") === "0";
-  if (!leaving && req.cookies.get(OLD_SITE_COOKIE)?.value === "1") return null;
-  const res = NextResponse.redirect(new URL(newAddress(pathname, searchParams), req.url));
-  if (leaving) res.cookies.set(OLD_SITE_COOKIE, "", { ...cookie, maxAge: 0 });
-  return res;
+  if (req.method !== "GET" && req.method !== "HEAD") return new NextResponse("Not Found", { status: 404 });
+  return NextResponse.redirect(new URL(newAddress(pathname, searchParams), req.url));
 }
 
 export const proxy = auth(async (req) => {

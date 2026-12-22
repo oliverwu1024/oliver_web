@@ -3,7 +3,8 @@
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { loadInsights } from "@/lib/analysis/load";
-import { radar, type BuyLevel, type RadarFlag, type RadarLabel } from "@/lib/analysis/radar";
+import { radar } from "@/lib/analysis/radar";
+import type { ConfirmState, ReviewState, StockInfo, Ticket } from "@/lib/desk/types";
 import { getDailyCandles } from "@/lib/market/daily";
 import { localStamp, zonedToUtc, ORDER_TZ } from "@/lib/market/zoned";
 import { isOwner } from "@/lib/portfolio/access";
@@ -11,7 +12,7 @@ import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
 import { getBrokerage } from "@/lib/schwab/brokerage";
 import { checkDraft, checkRunTime } from "@/lib/schwab/checks";
 import { accountHash } from "@/lib/schwab/oauth";
-import { parseDraft, parseSymbol, type Draft } from "@/lib/schwab/order";
+import { parseDraft, parseSymbol } from "@/lib/schwab/order";
 import { loadOrders, syncOrders } from "@/lib/schwab/orders";
 import { cancelAtSchwab } from "@/lib/schwab/place";
 import { addScheduled, MAX_SCHEDULED, takeScheduled } from "@/lib/schwab/scheduled-store";
@@ -28,18 +29,6 @@ const TICKET_DOC = "order-ticket";
 const TICKET_MS = 90_000;
 const MAX_PRICE_RISE = 1.005;
 
-interface Ticket {
-  id: string;
-  draft: Draft;
-  shares: number;
-  priceUsd: number;
-  amountUsd: number;
-  askUsd: number;
-  expires: number;
-}
-
-export type ReviewState = { step: "form"; message?: string } | { step: "review"; ticket: Ticket; notes: string[] };
-export type ConfirmState = { done: boolean; ok: boolean; message: string };
 
 const failed = (e: unknown) => {
   console.error("[order]", e instanceof Error ? e.message : e);
@@ -137,17 +126,6 @@ export async function cancelOrder(id: string): Promise<ConfirmState> {
   }
 }
 
-export interface StockInfo {
-  symbol: string;
-  name: string;
-  priceUsd: number;
-  changePct: number | null;
-  closes: number[];
-  dip: { score: number; label: RadarLabel; flags: RadarFlag[]; levels: BuyLevel[] } | null;
-  held: { shares: number; avgUsd: number | null; valueUsd: number } | null;
-  portfolioUsd: number;
-  targetPct: number | null;
-}
 
 /** Everything the buy screen shows about a stock. Owner only; places nothing. */
 export async function lookupStock(raw: string): Promise<StockInfo | { error: string }> {
