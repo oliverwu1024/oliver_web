@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import type { PositionRow } from "@/app/portfolio/stocks/PositionsTable";
 import { arrange, type StockOrder } from "@/lib/desk/stock-order";
-import type { DeskStocks, DeskStocksHistory } from "@/lib/desk/types";
+import type { DeskStocks, DeskStocksHistory, PositionRow } from "@/lib/desk/types";
 import { fmtMoney, fmtPct, fmtPrice, fmtQty } from "@/lib/portfolio/format";
 import { ORDER_TYPE_LABEL, type OrderStatus } from "@/lib/schwab/order";
 import { inDemo } from "../demo/mode";

@@ -1,6 +1,6 @@
 //! Everything the owner can change on the pages, apart from buying. Each
 //! change is checked here again, whatever the page already checked. The rules
-//! and messages are the website's own (`app/portfolio/*/actions.ts`).
+//! and messages are the website's own (`lib/desk/site/*.ts`).
 
 use crate::ai::{Unavailable, now_ms};
 use crate::alerts::{self, Settings};

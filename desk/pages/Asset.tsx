@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ComponentProps } from "react";
-import PriceChart, { type ChartLine, type ChartMarker } from "@/app/portfolio/_components/PriceChart";
+import PriceChart, { type ChartLine, type ChartMarker } from "@/desk/PriceChart";
 import type { DeskAsset } from "@/lib/desk/types";
 import { CHART_RANGE_LABEL, CHART_RANGES, INTERVAL_LABEL, INTERVALS, isInterval, RANGE_INTERVAL, type ChartRange, type Interval, type Market } from "@/lib/market/types";
 import { fmtPct, fmtPrice } from "@/lib/portfolio/format";

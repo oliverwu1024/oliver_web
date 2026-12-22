@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Markdown from "@/app/portfolio/_components/Markdown";
+import Markdown from "@/desk/Markdown";
 import type { DeskChat, DeskChatTurn, DeskStocks } from "@/lib/desk/types";
 import { ListCard } from "./OrderList";
 import { refresh, send, useData } from "./store";

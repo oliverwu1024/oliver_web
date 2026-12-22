@@ -20,7 +20,7 @@ vi.mock("@/lib/portfolio/secure-store", () => ({
 
 const connect = await import("@/app/api/schwab/connect/route");
 const callback = await import("@/app/api/schwab/callback/route");
-const { disconnectSchwab, finishSignIn } = await import("@/app/portfolio/stocks/actions");
+const { disconnectSchwab, finishSignIn } = await import("@/lib/desk/site/stocks");
 const { schwabGet, SchwabSignInNeeded } = await import("@/lib/schwab/oauth");
 const { getBrokerage } = await import("@/lib/schwab/brokerage");
 

@@ -1,5 +1,5 @@
 import "server-only";
-import type { ConfirmState, ReviewState } from "@/app/portfolio/stocks/order-actions";
+import type { ConfirmState, ReviewState } from "@/lib/desk/types";
 import { authorizeUrl, disconnect, exchangeCode } from "@/lib/schwab/oauth";
 import { forgetPositions } from "@/lib/schwab/brokerage";
 import { inRust, rustOnly, rustServer } from "./rust-server";

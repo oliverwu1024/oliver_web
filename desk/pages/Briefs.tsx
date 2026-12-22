@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Markdown from "@/app/portfolio/_components/Markdown";
+import Markdown from "@/desk/Markdown";
 import { BRIEF_KINDS, BRIEF_META, type Brief, type BriefKind } from "@/lib/ai/briefs-shared";
 import type { DeskBriefs, DeskRadar } from "@/lib/desk/types";
 import { fmtPrice } from "@/lib/portfolio/format";

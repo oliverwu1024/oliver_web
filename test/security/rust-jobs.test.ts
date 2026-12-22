@@ -10,8 +10,8 @@ vi.mock("@/lib/telegram/briefs", () => ({ runBriefJob: async () => (ran.push("si
 vi.mock("@/lib/telegram/api", () => ({ telegramConfigured: () => true }));
 vi.mock("@/lib/telegram/handler", () => ({ handleUpdate: async () => (ran.push("site telegram"), "ok"), ownerText: (u: { message?: { text?: string } }) => u.message?.text ?? null }));
 vi.mock("@/lib/portfolio/access", () => ({ isOwner: async () => owner }));
-vi.mock("@/app/portfolio/journal/actions", () => ({ saveBuy: async () => (ran.push("site journal"), { ok: true }), deleteBuy: async () => ({ ok: true }), watch: async () => ({ ok: true }), unwatch: async () => {} }));
-vi.mock("@/app/portfolio/stocks/actions", () => ({ disconnectSchwab: async () => void ran.push("site disconnect"), finishSignIn: async () => ({ ok: true }) }));
+vi.mock("@/lib/desk/site/journal", () => ({ saveBuy: async () => (ran.push("site journal"), { ok: true }), deleteBuy: async () => ({ ok: true }), watch: async () => ({ ok: true }), unwatch: async () => {} }));
+vi.mock("@/lib/desk/site/stocks", () => ({ disconnectSchwab: async () => void ran.push("site disconnect"), finishSignIn: async () => ({ ok: true }) }));
 vi.mock("@/lib/schwab/orders", () => ({ syncOrders: async () => void ran.push("follow up orders") }));
 vi.mock("@/lib/schwab/brokerage", () => ({ getBrokerage: async () => void ran.push("renew Schwab") }));
 vi.mock("@/lib/portfolio/maintenance", () => ({ rotateKeys: async () => ({}), sendBackup: async () => "sent" }));

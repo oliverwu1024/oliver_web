@@ -29,7 +29,7 @@ vi.mock("@/lib/portfolio/secure-store", () => ({
 vi.mock("@/lib/telegram/api", () => ({ SITE_URL: "https://x.test", telegramConfigured: () => true, sendToOwner: (...a: unknown[]) => sendToOwner(...a) }));
 vi.mock("@/lib/schwab/brokerage", () => ({ getBrokerage: async () => ({ status: "ok", data: { cashUsd, totalUsd: 1, positions: [] } }) }));
 
-const { cancelOrder, cancelScheduled, confirmBuy, lookupStock, reviewBuy } = await import("@/app/portfolio/stocks/order-actions");
+const { cancelOrder, cancelScheduled, confirmBuy, lookupStock, reviewBuy } = await import("@/lib/desk/site/orders");
 const { syncOrders } = await import("@/lib/schwab/orders");
 const { runScheduled } = await import("@/lib/schwab/scheduled");
 const { POST: runJob } = await import("@/app/api/jobs/[job]/route");
@@ -441,13 +441,13 @@ it("only orders the owner confirmed can reach the code that buys", () => {
     readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.name === "node_modules" ? [] : e.isDirectory() ? files(join(dir, e.name)) : /\.(ts|tsx|mjs)$/.test(e.name) && !/\.test\./.test(e.name) ? [join(dir, e.name)] : []));
   const all = ["app", "desk", "lib", "worker"].flatMap(files).map((f) => ({ f, src: readFileSync(f, "utf8").replace(/^import type .*$/gm, "") }));
   const using = (re: RegExp) => all.filter((x) => re.test(x.src)).map((x) => x.f).sort();
-  const actions = "app/portfolio/stocks/order-actions.ts";
+  const actions = "lib/desk/site/orders.ts";
   expect(using(/placeBuy\(/)).toEqual(["lib/schwab/place.ts", "lib/schwab/submit.ts"]);
   expect(using(/submitOrder\(/)).toEqual([actions, "lib/schwab/scheduled.ts", "lib/schwab/submit.ts"]);
   expect(using(/addScheduled/)).toEqual([actions, "lib/schwab/scheduled-store.ts"]); // only the owner can add to the list
   expect(using(/takeScheduled|cancelAtSchwab/)).toEqual([actions, "lib/schwab/place.ts", "lib/schwab/scheduled-store.ts", "lib/schwab/scheduled.ts"]); // the bot can't cancel
   expect(using(/schwab\/scheduled"/)).toEqual(["app/api/jobs/[job]/route.ts"]);
-  expect(using(/order-actions"/)).toEqual(["app/api/desk/orders/route.ts", "app/portfolio/stocks/OrderLists.tsx", "app/portfolio/stocks/buy/BuyScreen.tsx"]);
+  expect(using(/site\/orders"/)).toEqual(["app/api/desk/orders/route.ts"]); // no screen imports it, so it is no longer a server action the browser can call
   expect(using(/\("orders", \{/)).toEqual(["desk/OrderList.tsx", "desk/pages/Buy.tsx", "desk/pages/Orders.tsx"]); // the only screens that send orders or cancel them: the Buy page, the Stocks page, and the Confirm under an order list
   expect(using(/\/api\/desk\//)).toEqual(["app/api/desk/check/route.ts", "desk/source.ts", "lib/desk/rust-jobs.ts", "lib/desk/rust-pages.ts", "lib/desk/rust-stocks.ts"]); // no job, bot or AI code calls the desk's addresses
   expect(using(/from "[./@a-z]*\/source"/)).toEqual(["desk/store.ts"]); // and the screens only send through the store

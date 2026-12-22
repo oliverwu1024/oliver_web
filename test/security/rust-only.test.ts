@@ -23,8 +23,8 @@ vi.mock("@/lib/portfolio/maintenance", () => ({ sendBackup: own("backup"), rotat
 vi.mock("@/lib/portfolio/snapshots", () => ({ takeSnapshot: own("snapshot") }));
 vi.mock("@/lib/portfolio/refresh", () => ({ acquireRefreshSlot: async () => null }));
 vi.mock("@/lib/portfolio/secure-store", () => ({ keyFingerprintMatches: () => false, readEncrypted: async (k: string) => (k === "sessions" ? sessions : null), writeEncrypted: async () => {} }));
-vi.mock("@/app/portfolio/journal/actions", () => ({ watch: own("watch"), unwatch: own("unwatch"), saveBuy: own("journal"), deleteBuy: own("journal") }));
-vi.mock("@/app/portfolio/stocks/order-actions", () => ({ reviewBuy: own("review"), confirmBuy: own("confirm"), cancelOrder: own("cancel"), cancelScheduled: own("cancel"), lookupStock: own("lookup") }));
+vi.mock("@/lib/desk/site/journal", () => ({ watch: own("watch"), unwatch: own("unwatch"), saveBuy: own("journal"), deleteBuy: own("journal") }));
+vi.mock("@/lib/desk/site/orders", () => ({ reviewBuy: own("review"), confirmBuy: own("confirm"), cancelOrder: own("cancel"), cancelScheduled: own("cancel"), lookupStock: own("lookup") }));
 let sessions: unknown[] = [];
 
 const { POST: job } = await import("@/app/api/jobs/[job]/route");

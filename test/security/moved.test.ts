@@ -30,18 +30,17 @@ describe("the switch to the new pages", () => {
       expect([res.status, res.headers.get("location"), res.headers.get("set-cookie")]).toEqual([404, null, null]);
     }
   });
-  it("moves the owner, unless they asked for the old site", async () => {
+  it("moves the owner, old site or not", async () => {
     expect((await visit("/portfolio/cash")).headers.get("location")).toBe("https://x.test/desk?page=cash");
     expect((await visit("/desk")).headers.get("location")).toBeNull();
-    const back = await visit("/portfolio?old=1");
-    expect(back.headers.get("location")).toBe("https://x.test/portfolio");
-    expect(back.headers.get("set-cookie")).toMatch(/pf_old_site=1;.*HttpOnly/i);
-    expect((await visit("/portfolio/cash", { cookie: OLD })).headers.get("location")).toBeNull();
-    const leave = await visit("/portfolio?old=0", { cookie: OLD });
-    expect(leave.headers.get("location")).toBe("https://x.test/desk");
-    expect(leave.headers.get("set-cookie")).toMatch(/Max-Age=0/i);
+    for (const p of ["/portfolio?old=1", "/portfolio?old=0"]) {
+      const res = await visit(p, { cookie: OLD });
+      expect([res.headers.get("location"), res.headers.get("set-cookie")]).toEqual(["https://x.test/desk", null]);
+    }
+    expect((await visit("/portfolio/cash", { cookie: OLD })).headers.get("location")).toBe("https://x.test/desk?page=cash");
   });
-  it("never redirects a form, which could lose what was sent", async () => {
-    expect((await visit("/portfolio/cash", { method: "POST" })).headers.get("location")).toBeNull();
+  it("answers a form sent to an old page with a 404, since nothing is there to take it", async () => {
+    const res = await visit("/portfolio/cash", { method: "POST" });
+    expect([res.status, res.headers.get("location")]).toEqual([404, null]);
   });
 });

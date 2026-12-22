@@ -1,10 +1,7 @@
 /**
  * The portfolio moved from /portfolio to /desk. Old bookmarks, history and
  * Telegram buttons still work: each old address opens the page that replaced it.
- * The old pages stay reachable through /portfolio?old=1 until they are removed.
  */
-
-export const OLD_SITE_COOKIE = "pf_old_site";
 
 const PAGES: Record<string, string> = {
   crypto: "crypto", stocks: "orders", "stocks/buy": "buy", bot: "bot", cash: "cash", markets: "markets",

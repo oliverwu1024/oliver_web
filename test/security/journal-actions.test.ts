@@ -9,7 +9,7 @@ vi.mock("@/lib/portfolio/secure-store", () => ({
   readEncrypted: async (k: string) => structuredClone(docs.get(k) ?? null),
   writeEncrypted: async (k: string, v: unknown) => void docs.set(k, structuredClone(v)),
 }));
-const { deleteBuy, saveBuy, unwatch, watch } = await import("@/app/portfolio/journal/actions");
+const { deleteBuy, saveBuy, unwatch, watch } = await import("@/lib/desk/site/journal");
 
 const prev = { ok: false };
 const form = (o: Record<string, string> = {}) => {

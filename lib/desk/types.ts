@@ -7,7 +7,8 @@ import type { Holding, Range, SeriesPoint } from "@/lib/portfolio/types";
 import type { Brief } from "@/lib/ai/briefs-shared";
 import type { AllocationPosition, Targets } from "@/lib/analysis/allocation";
 import type { RiskReport } from "@/lib/analysis/risk";
-import type { PositionRow } from "@/app/portfolio/stocks/PositionsTable";
+import type { BuyLevel, RadarFlag, RadarLabel } from "@/lib/analysis/radar";
+import type { Draft } from "@/lib/schwab/order";
 import type { OrderRecord } from "@/lib/schwab/order";
 import type { Scheduled } from "@/lib/schwab/scheduled-store";
 import type { ChartRange, Candle, Interval, Market } from "@/lib/market/types";
@@ -380,4 +381,52 @@ export interface DeskCrypto {
   history: SeriesPoint[];
   range: Range;
   notices: string[];
+}
+
+/** Amounts in USD. null = Schwab didn't say. */
+export interface PositionRow {
+  symbol: string;
+  name: string;
+  chartable: boolean;
+  etf: boolean;
+  qty: number;
+  price: number | null;
+  lastUsd: number | null;
+  lastAt: number | null;
+  regularUsd: number | null;
+  priceChange: number | null;
+  priceChangePct: number | null;
+  value: number;
+  dayChange: number | null;
+  dayChangePct: number | null;
+  cost: number | null;
+  gain: number | null;
+  gainPct: number | null;
+}
+
+/** A buy the owner reviewed, kept on the server for a short time. The browser only holds its id. */
+export interface Ticket {
+  id: string;
+  draft: Draft;
+  shares: number;
+  priceUsd: number;
+  amountUsd: number;
+  askUsd: number;
+  expires: number;
+}
+
+export type ReviewState = { step: "form"; message?: string } | { step: "review"; ticket: Ticket; notes: string[] };
+export type ConfirmState = { done: boolean; ok: boolean; message: string };
+
+/** Everything the buy screen shows about a stock. */
+export interface StockInfo {
+  symbol: string;
+  name: string;
+  priceUsd: number;
+  changePct: number | null;
+  closes: number[];
+  dip: { score: number; label: RadarLabel; flags: RadarFlag[]; levels: BuyLevel[] } | null;
+  held: { shares: number; avgUsd: number | null; valueUsd: number } | null;
+  portfolioUsd: number;
+  targetPct: number | null;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import TokenIcon from "@/app/portfolio/_components/TokenIcon";
+import TokenIcon from "@/desk/TokenIcon";
 import type { DeskCrypto } from "@/lib/desk/types";
 import { chainName, fmtPrice, fmtQty, KIND_LABEL } from "@/lib/portfolio/format";
 import { cryptoTotals } from "@/lib/portfolio/totals";
