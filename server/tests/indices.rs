@@ -1,6 +1,6 @@
 //! Reading the exchanges' quotes for the Asia brief, from replies they really sent.
 
-use desk_server::indices::{IndexLevel, kospi, taiex};
+use desk_server::indices::{IndexLevel, hang_seng, kospi, taiex};
 use serde_json::{Value, json};
 
 fn twse(z: &str, t: &str) -> Value {
@@ -64,6 +64,28 @@ fn kospi_from_naver_finance() {
     for bad in [odd, json!({ "datas": [] }), json!({ "datas": [{ "itemCode": "KOSDAQ", "closePriceRaw": "900" }] })] {
         assert_eq!(kospi(&bad), None, "{bad}");
     }
+}
+
+#[test]
+fn hang_seng_from_naver_finance() {
+    let quote = json!({ "datas": [{
+        "reutersCode": ".HSI", "symbolCode": "HSI", "closePrice": "22,600.40", "closePriceRaw": "22600.40",
+        "compareToPreviousClosePriceRaw": "369.72", "fluctuationsRatioRaw": "1.66",
+        "marketStatus": "OPEN", "localTradedAt": "2026-12-23T14:11:02+08:00",
+    }] });
+    assert_eq!(
+        hang_seng(&quote),
+        Some(IndexLevel {
+            name: "Hang Seng",
+            level: 22600.4,
+            change: 369.72,
+            change_pct: 1.66,
+            as_of: "2026-12-23 14:11 Hong Kong".into(),
+            market_open: Some(true),
+            source: "Naver Finance",
+        })
+    );
+    assert_eq!(hang_seng(&naver("OPEN")), None);
 }
 
 #[test]
