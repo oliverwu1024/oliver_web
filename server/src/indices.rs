@@ -1,5 +1,5 @@
 //! Asian index levels read from the exchanges' own public quotes, for the Asia brief. Web search
-//! kept missing the TAIEX and KOSPI, so Claude gets these the way it gets the portfolio's numbers.
+//! kept missing the TAIEX, KOSPI and Hang Seng, so Claude gets these the way it gets the portfolio's numbers.
 
 use crate::net::Net;
 use serde::Serialize;
@@ -8,6 +8,7 @@ use std::time::Duration;
 
 const TWSE: &str = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=tse_t00.tw&json=1&delay=0";
 const NAVER: &str = "https://polling.finance.naver.com/api/realtime/domestic/index/KOSPI";
+const NAVER_HSI: &str = "https://polling.finance.naver.com/api/realtime/worldstock/index/.HSI";
 const FRESH: Duration = Duration::from_secs(60);
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -65,22 +66,32 @@ pub fn taiex(body: &Value) -> Option<IndexLevel> {
 
 /// KOSPI from Naver Finance's quote.
 pub fn kospi(body: &Value) -> Option<IndexLevel> {
-    let q = body["datas"].as_array()?.iter().find(|q| q["itemCode"] == "KOSPI")?;
+    naver(body, ("itemCode", "KOSPI"), "KOSPI", "Seoul")
+}
+
+/// The Hang Seng from Naver Finance's quote, which runs 15 minutes behind Hong Kong.
+pub fn hang_seng(body: &Value) -> Option<IndexLevel> {
+    naver(body, ("symbolCode", "HSI"), "Hang Seng", "Hong Kong")
+}
+
+/// Naver's quotes at home and abroad share a format, but name the index in different fields.
+fn naver(body: &Value, (field, code): (&str, &str), name: &'static str, city: &str) -> Option<IndexLevel> {
+    let q = body["datas"].as_array()?.iter().find(|q| q[field] == code)?;
     let level = number(&q["closePriceRaw"])?;
     let at = q["localTradedAt"].as_str()?;
     let at = at.get(..16).filter(|s| s.bytes().all(|b| b.is_ascii_digit() || b"-:T".contains(&b)))?;
     (level > 0.0).then(|| IndexLevel {
-        name: "KOSPI",
+        name,
         level,
         change: number(&q["compareToPreviousClosePriceRaw"]).unwrap_or(0.0),
         change_pct: number(&q["fluctuationsRatioRaw"]).unwrap_or(0.0),
-        as_of: format!("{} Seoul", at.replace('T', " ")),
+        as_of: format!("{} {city}", at.replace('T', " ")),
         market_open: q["marketStatus"].as_str().map(|s| s == "OPEN"),
         source: "Naver Finance",
     })
 }
 
-/// Whatever the two sources give within a few seconds. One that fails is left out, and the brief
+/// Whatever the sources give within a few seconds. One that fails is left out, and the brief
 /// then searches for that index as before.
 pub async fn asian(net: &Net) -> Vec<IndexLevel> {
     let ask = |url: &'static str, read: fn(&Value) -> Option<IndexLevel>, name: &'static str| async move {
@@ -99,6 +110,7 @@ pub async fn asian(net: &Net) -> Vec<IndexLevel> {
             }
         }
     };
-    let (t, k) = tokio::join!(ask(TWSE, taiex, "TAIEX"), ask(NAVER, kospi, "KOSPI"));
-    [t, k].into_iter().flatten().collect()
+    let (t, k, h) =
+        tokio::join!(ask(TWSE, taiex, "TAIEX"), ask(NAVER, kospi, "KOSPI"), ask(NAVER_HSI, hang_seng, "Hang Seng"));
+    [t, k, h].into_iter().flatten().collect()
 }
