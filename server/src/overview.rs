@@ -140,7 +140,9 @@ fn line<'a>(rows: &'a mut Vec<Row>, id: &str, kind: Line, name: &str) -> &'a mut
 fn crypto_rows(p: &Portfolio) -> Vec<Row> {
     let mut rows = Vec::new();
     for h in &p.holdings {
-        if h.kind == Kind::Loan || h.value < 0.0 {
+        if h.unclaimed() {
+            continue;
+        } else if h.kind == Kind::Loan || h.value < 0.0 {
             line(&mut rows, "debt", Line::Debt, "Loans").include(h);
         } else if h.symbol == BOT {
             line(&mut rows, "bot", Line::Bot, "Trading bot").include(h);

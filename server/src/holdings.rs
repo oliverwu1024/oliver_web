@@ -3,6 +3,7 @@
 use crate::bitcoin;
 use crate::hyperliquid;
 use crate::net::{Net, NetError};
+use crate::solana_defi::Tracker;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use futures_util::future::try_join_all;
@@ -46,6 +47,13 @@ pub struct Holding {
     pub value: f64,
     pub change24h_abs: Option<f64>,
     pub change24h_pct: Option<f64>,
+}
+
+impl Holding {
+    /// Listed so that it can be seen, but not part of any total.
+    pub fn unclaimed(&self) -> bool {
+        self.kind == Kind::Reward && self.value == 0.0
+    }
 }
 
 /// A value at a moment, in unix milliseconds.
@@ -97,6 +105,9 @@ pub struct Source {
     /// "defi" when only the DeFi positions are from `from`, and the rest is current.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<String>,
+    /// What is missing even though the source answered, in whole sentences.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -137,6 +148,10 @@ pub struct Settings {
     pub zerion_key: Option<String>,
     pub coingecko_key: Option<String>,
     pub solana_rpc: Option<String>,
+    /// Reads Solana's DeFi apps. Without it they are left out.
+    pub solana_tracker_key: Option<String>,
+    /// Jupiter answers without a key too, only less often.
+    pub jupiter_key: Option<String>,
     pub evm: Vec<Wallet>,
     pub solana: Vec<Wallet>,
     pub bitcoin: Vec<Wallet>,
@@ -152,6 +167,8 @@ impl Settings {
             zerion_key: get("ZERION_API_KEY"),
             coingecko_key: get("COINGECKO_API_KEY"),
             solana_rpc: get("SOLANA_RPC_URL"),
+            solana_tracker_key: get("SOLANA_TRACKER_API_KEY"),
+            jupiter_key: get("JUPITER_API_KEY"),
             evm: wallets("EVM_WALLETS"),
             solana: wallets("SOLANA_WALLETS"),
             bitcoin: wallets("BTC_XPUB"),
@@ -302,6 +319,8 @@ const TOKEN_PROGRAMS: [&str; 2] =
 const STAKE_PROGRAM: &str = "Stake11111111111111111111111111111111111111";
 const SOLANA_FRESH: Duration = Duration::from_secs(300);
 const SOLANA_WAIT: Duration = Duration::from_millis(1_500);
+/// Without a key, one question every two seconds is allowed.
+const JUPITER_WAIT: Duration = Duration::from_millis(2_500);
 /// Each wallet takes four requests, and the free server allows only so many at once.
 const SOLANA_WALLETS_AT_ONCE: usize = 2;
 /// What an unverified token must have behind it to count, in dollars.
@@ -401,34 +420,76 @@ async fn solana_ask(net: &Net, rpc: &str, method: &str, params: Value) -> Result
     }
 }
 
-async fn solana_wallet(net: &Net, rpc: &str, w: &Wallet) -> Result<Found, String> {
+/// What Jupiter knows about up to 100 tokens.
+async fn jupiter_tokens(net: &Net, key: Option<&str>, mints: &[&str]) -> Result<Vec<Value>, String> {
+    let url = format!("https://api.jup.ag/tokens/v2/search?query={}", mints.join(","));
+    let headers: Vec<(&str, &str)> = key.iter().map(|k| ("x-api-key", *k)).collect();
+    let mut found = net.json(&url, &headers, SOLANA_FRESH).await;
+    if matches!(found, Err(NetError::Status(_, 429))) {
+        tokio::time::sleep(JUPITER_WAIT).await;
+        found = net.json(&url, &headers, SOLANA_FRESH).await;
+    }
+    found.map_err(|e| match e {
+        NetError::Status(_, code) => format!("Jupiter responded {code}"),
+        other => other.to_string(),
+    })
+}
+
+/// What is staked straight from the wallet, whichever app was used. None if it couldn't be checked.
+async fn staked_lamports(net: &Net, rpc: &str, w: &Wallet) -> Option<f64> {
+    // Accounts this wallet may withdraw from. Some servers refuse the question.
+    let filter = json!({ "memcmp": { "offset": 44, "bytes": w.address } });
+    let options = json!({ "encoding": "base64", "dataSlice": { "offset": 0, "length": 0 }, "filters": [filter] });
+    let found = solana_ask(net, rpc, "getProgramAccounts", json!([STAKE_PROGRAM, options])).await;
+    let found = found.inspect_err(|e| eprintln!("[staking] {e}")).ok()?;
+    Some(found.as_array()?.iter().filter_map(|a| a["account"]["lamports"].as_f64()).sum())
+}
+
+async fn solana_wallet(net: &Net, rpc: &str, jupiter_key: Option<&str>, w: &Wallet) -> Result<Found, String> {
     let ask = |method: &'static str, params: Value| solana_ask(net, rpc, method, params);
-    let staked = async {
-        // Accounts this wallet may withdraw from. Some servers refuse the question; staking is then left out.
-        let filter = json!({ "memcmp": { "offset": 44, "bytes": w.address } });
-        let options = json!({ "encoding": "base64", "dataSlice": { "offset": 0, "length": 0 }, "filters": [filter] });
-        let found = ask("getProgramAccounts", json!([STAKE_PROGRAM, options])).await.unwrap_or_default();
-        found.as_array().into_iter().flatten().filter_map(|a| a["account"]["lamports"].as_f64()).sum::<f64>()
-    };
     let tokens = try_join_all(TOKEN_PROGRAMS.map(|program| {
         ask("getTokenAccountsByOwner", json!([w.address, { "programId": program }, { "encoding": "jsonParsed" }]))
     }));
-    let (lamports, staked, tokens) = tokio::join!(ask("getBalance", json!([w.address])), staked, tokens);
+    let (lamports, staked, tokens) =
+        tokio::join!(ask("getBalance", json!([w.address])), staked_lamports(net, rpc, w), tokens);
     let lamports = lamports?["value"].as_f64().ok_or("Solana RPC sent no balance")?;
-    let replies = SolanaReplies { lamports, staked, tokens: tokens? };
+    let replies = SolanaReplies { lamports, staked: staked.unwrap_or(0.0), tokens: tokens? };
 
     let balances = replies.balances();
     let mints: Vec<&str> = std::iter::once(SOL).chain(balances.iter().map(|(m, _)| m.as_str())).collect();
     let mut known: Vec<Value> = Vec::new();
     for hundred in mints.chunks(100) {
-        let url = format!("https://lite-api.jup.ag/tokens/v2/search?query={}", hundred.join(","));
-        let found: Vec<Value> = net.json(&url, &[], SOLANA_FRESH).await.map_err(|e| match e {
-            NetError::Status(_, code) => format!("Jupiter responded {code}"),
-            other => other.to_string(),
-        })?;
-        known.extend(found);
+        known.extend(jupiter_tokens(net, jupiter_key, hundred).await?);
     }
-    Ok(Found { holdings: replies.holdings(&w.label, &known), history: Vec::new(), defi_from: None, reused: false })
+    let mut found = Found { holdings: replies.holdings(&w.label, &known), ..Found::default() };
+    if staked.is_none() {
+        found.notes.push(format!("Staked SOL in {} couldn't be checked, so any you have is missing.", w.label));
+    }
+    Ok(found)
+}
+
+/// Adds what the wallet has in DeFi apps, and answers with a copy to save if it was just read.
+async fn add_solana_defi(
+    found: &mut Found,
+    tracker: &Tracker<'_>,
+    w: &Wallet,
+    saved: Option<Copy>,
+    keeps: bool,
+    now: i64,
+) -> Option<Copy> {
+    // Tokens in the wallet have ids that end in the token's own address.
+    let start = format!("{}:wallet:", w.label);
+    let held: Vec<&str> =
+        found.holdings.iter().filter_map(|h| h.id.strip_prefix(&start)).filter(|m| *m != SOL).collect();
+    let (copy, new) = tracker.read(&w.label, &w.address, &held, saved, keeps, now).await;
+    found.holdings.retain(|h| h.id.strip_prefix(&start).is_none_or(|m| !copy.receipts.iter().any(|r| r == m)));
+    found.holdings.extend(copy.holdings.iter().cloned());
+    if copy.at == 0 {
+        found.notes.push(format!("{}'s DeFi positions couldn't be read, so any you have are missing.", w.label));
+    } else {
+        found.defi_from = Some(copy.at);
+    }
+    new.then_some(copy)
 }
 
 // --- Bitcoin ---
@@ -479,8 +540,7 @@ async fn bitcoin_wallets(net: &Net, s: &Settings, range: Option<Range>) -> Resul
     Ok(Found {
         holdings: holdings.collect(),
         history: pairs(&past["prices"], 1.0, balances.iter().sum()),
-        defi_from: None,
-        reused: false,
+        ..Found::default()
     })
 }
 
@@ -509,7 +569,7 @@ async fn bot_account(net: &Net, w: &Wallet) -> Result<Found, String> {
         change24h_abs: Some(s.performance.day.pnl_usd),
         change24h_pct: s.performance.day.return_pct,
     };
-    Ok(Found { holdings: vec![holding], history: Vec::new(), defi_from: None, reused: false })
+    Ok(Found { holdings: vec![holding], ..Found::default() })
 }
 
 // --- All of it together ---
@@ -522,6 +582,8 @@ struct Found {
     defi_from: Option<i64>,
     /// Taken from a recent copy, not read just now.
     reused: bool,
+    /// What is missing, in whole sentences.
+    notes: Vec<String>,
 }
 
 /// Adds several lines up on one grid. It starts where every line has begun,
@@ -553,7 +615,7 @@ pub fn add_up(lines: &[Vec<Point>]) -> Vec<Point> {
         .collect()
 }
 
-/// Says which wallets show an earlier copy, because their source wouldn't answer.
+/// Says which wallets show an earlier copy because their source wouldn't answer, and what is missing.
 pub fn older_copies(p: &Portfolio) -> Vec<String> {
     let say = |s: &Source| {
         let minutes = ((p.updated_at - s.from?) as f64 / 60_000.0).round().max(1.0);
@@ -572,24 +634,30 @@ pub fn older_copies(p: &Portfolio) -> Vec<String> {
         }
         Some(format!("{} isn't answering right now, so it shows what was there {ago} ago.", s.label))
     };
-    p.sources.iter().filter_map(say).collect()
+    p.sources.iter().flat_map(|s| say(s).into_iter().chain(s.notes.iter().cloned())).collect()
 }
 
 /// A wallet as it was last read.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Copy {
     pub at: i64,
     /// When it was last asked for, even if that was refused. Only kept for DeFi.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tried: Option<i64>,
     pub holdings: Vec<Holding>,
+    /// Solana tokens in the wallet that stand for one of these positions, so they aren't counted again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub receipts: Vec<String>,
+    /// Solana tokens known to be only tokens.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plain: Vec<String>,
 }
 
 /// What the website saved, by wallet, like "evm:Main".
 #[derive(Default)]
 pub struct Saved {
     pub copies: HashMap<String, Copy>,
-    /// DeFi positions, read less often, by the wallet's name.
+    /// DeFi positions, read less often, by the wallet's name. Solana's start with "solana:".
     pub defi: HashMap<String, Copy>,
     /// The last complete portfolio, from before copies were kept.
     pub whole: Option<Portfolio>,
@@ -603,9 +671,15 @@ impl Saved {
             let chain = if ["solana", "bitcoin"].contains(&h.chain.as_str()) { h.chain.as_str() } else { "evm" };
             h.symbol != BOT && kind == chain && label.split(", ").any(|l| l == h.wallet_label)
         };
-        let whole = self.whole.as_ref().filter(|p| !p.demo && p.sources.iter().all(|s| s.from.is_none())).map(|p| {
-            Copy { at: p.updated_at, tried: None, holdings: p.holdings.iter().filter(mine).cloned().collect() }
-        });
+        let whole = self
+            .whole
+            .as_ref()
+            .filter(|p| !p.demo && p.sources.iter().all(|s| s.from.is_none() && s.notes.is_empty()))
+            .map(|p| Copy {
+                at: p.updated_at,
+                holdings: p.holdings.iter().filter(mine).cloned().collect(),
+                ..Copy::default()
+            });
         let copies = [self.copies.get(id).cloned(), whole.filter(|c| !c.holdings.is_empty())];
         copies.into_iter().flatten().max_by_key(|c| c.at).filter(|c| now - c.at < max_age_ms)
     }
@@ -625,7 +699,7 @@ fn defi_due(copy: &Copy, now: i64) -> bool {
 }
 
 const HOUR_MS: i64 = 3_600_000;
-/// The website reads DeFi this often. Older than this, Zerion must have refused.
+/// The website reads DeFi at least this often. Older than this, its source must have refused.
 const DEFI_EVERY_MS: i64 = 6 * HOUR_MS;
 const DEFI_GOOD_FOR_MS: i64 = 35 * 24 * HOUR_MS;
 /// Older than this, a wallet counts as missing.
@@ -668,7 +742,7 @@ pub async fn portfolio(
                 if defi.as_ref().is_none_or(|c| defi_due(c, now)) {
                     let asked = evm_positions(net, zerion_key.unwrap_or_default(), w, "only_complex").await;
                     defi = match asked {
-                        Ok(holdings) => Some(Copy { at: now, tried: Some(now), holdings }),
+                        Ok(holdings) => Some(Copy { at: now, tried: Some(now), holdings, ..Copy::default() }),
                         Err(e) => {
                             eprintln!("[wallets-defi] {e}");
                             defi.map(|c| Copy { tried: Some(now), ..c })
@@ -686,7 +760,20 @@ pub async fn portfolio(
         (out, fresh)
     };
     let rpc = s.solana_rpc.as_deref().unwrap_or("https://api.mainnet-beta.solana.com");
-    let each: Vec<_> = s.solana.iter().map(|w| solana_wallet(net, rpc, w)).collect();
+    let tracker = s.solana_tracker_key.as_deref().map(|key| Tracker::new(net, key));
+    let read_solana = async |w: &Wallet| {
+        let mut found = match solana_wallet(net, rpc, s.jupiter_key.as_deref(), w).await {
+            Ok(found) => found,
+            Err(e) => return (Err(e), None),
+        };
+        let Some(tracker) = &tracker else { return (Ok(found), None) };
+        // A copy from time zero only says when we last tried.
+        let before = saved.defi.get(&format!("solana:{}", w.label));
+        let before = before.filter(|c| c.at == 0 || now - c.at < GOOD_FOR_MS).cloned();
+        let copy = add_solana_defi(&mut found, tracker, w, before, keeps, now).await;
+        (Ok(found), copy)
+    };
+    let each: Vec<_> = s.solana.iter().map(read_solana).collect();
     let solana = stream::iter(each).buffered(SOLANA_WALLETS_AT_ONCE).collect::<Vec<_>>();
     let bitcoin = async {
         let labels: Vec<&str> = s.bitcoin.iter().map(|w| w.label.as_str()).collect();
@@ -703,7 +790,15 @@ pub async fn portfolio(
         }
     };
     let ((evm, mut fresh), solana, bitcoin, bot) = tokio::join!(evm, solana, bitcoin, bot);
-    let solana = s.solana.iter().map(|w| w.label.clone()).zip(solana).map(|(label, found)| ("solana", label, found));
+    let solana: Vec<_> = s
+        .solana
+        .iter()
+        .zip(solana)
+        .map(|(w, (found, copy))| {
+            fresh.defi.extend(copy.map(|c| (format!("solana:{}", w.label), c)));
+            ("solana", w.label.clone(), found)
+        })
+        .collect();
 
     let mut holdings = Vec::new();
     let mut lines = Vec::new();
@@ -712,15 +807,17 @@ pub async fn portfolio(
         let mut from = None;
         let mut part = None;
         let mut missing = false;
+        let mut notes = Vec::new();
         let message = match found {
             Ok(f) => {
-                let current = !f.reused && f.defi_from.is_none_or(|at| now - at < DEFI_EVERY_MS);
+                let current = !f.reused && f.notes.is_empty() && f.defi_from.is_none_or(|at| now - at < DEFI_EVERY_MS);
                 if current && kind != "bot" {
-                    let copy = Copy { at: now, tried: None, holdings: f.holdings.clone() };
+                    let copy = Copy { at: now, holdings: f.holdings.clone(), ..Copy::default() };
                     fresh.wallets.insert(format!("{kind}:{label}"), copy);
                 }
                 holdings.extend(f.holdings);
                 lines.push(f.history);
+                notes = f.notes;
                 if let Some(at) = f.defi_from.filter(|at| now - at >= DEFI_EVERY_MS) {
                     from = Some(at);
                     part = Some("defi".to_owned());
@@ -739,7 +836,7 @@ pub async fn portfolio(
                 Some(e)
             }
         };
-        sources.push(Source { label, ok: !missing, message, from, part });
+        sources.push(Source { label, ok: !missing, message, from, part, notes });
     }
     let found = Portfolio {
         holdings: tidy(holdings, s.bot().map(|w| w.label.as_str())),
@@ -839,6 +936,7 @@ pub fn demo(range: Range, now: i64) -> Portfolio {
             ok: true,
             message: Some("Placeholder values — add API keys to see real holdings".into()),
             from: None,
+            notes: Vec::new(),
         }],
         demo: true,
         updated_at: now,
@@ -885,9 +983,28 @@ mod tests {
         assert_eq!(symbols("bitcoin:Blue, Other", 3 * HOUR_MS), Some(1));
         assert_eq!(symbols("evm:Rabby 1", HOUR_MS), None); // too old
         // A newer copy wins, and placeholders never count.
-        let copy = Copy { at: now - HOUR_MS, tried: None, holdings: Vec::new() };
+        let copy = Copy { at: now - HOUR_MS, ..Copy::default() };
         let newer = Saved { copies: [("evm:Rabby 1".to_owned(), copy)].into(), whole: Some(whole), ..Saved::default() };
         assert_eq!(newer.copy("evm:Rabby 1", now, 24 * HOUR_MS).map(|c| c.at), Some(now - HOUR_MS));
         assert!(Saved { whole: Some(all), ..Saved::default() }.copy("evm:Rabby 1", now, 24 * HOUR_MS).is_none());
+    }
+
+    #[tokio::test]
+    async fn staking_that_cannot_be_checked_is_said_and_not_hidden() {
+        use axum::{Json, Router, http::StatusCode, routing::post};
+        let reply = async |Json(q): Json<Value>| match q["method"].as_str() {
+            Some("getProgramAccounts") => Err(StatusCode::FORBIDDEN),
+            _ => Ok(Json(json!({ "result": { "value": [] } }))),
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("port");
+        let rpc = format!("http://{}", listener.local_addr().expect("address"));
+        tokio::spawn(axum::serve(listener, Router::new().route("/", post(reply))).into_future());
+        let net = Net::new().expect("client");
+        let w = Wallet { label: "Main".into(), address: "abc".into() };
+        assert_eq!(staked_lamports(&net, &rpc, &w).await, None);
+
+        let mut p = demo(Range::Day, 1_797_330_600_000);
+        p.sources[0].notes.push("Staked SOL is missing.".into());
+        assert_eq!(older_copies(&p), ["Staked SOL is missing."]);
     }
 }

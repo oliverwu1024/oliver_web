@@ -64,7 +64,7 @@ flowchart LR
 | Sign-in | GitHub OAuth | One owner, and no passwords to store |
 | Tests | Vitest and `cargo test`, on GitHub Actions | Both languages must give the same answers |
 
-Data comes from Schwab (stocks), Zerion and public blockchain services (wallets), Hyperliquid (the trading bot), several
+Data comes from Schwab (stocks), Zerion, Solana Tracker and public blockchain services (wallets), Hyperliquid (the trading bot), several
 market price services, and public RSS feeds (news).
 
 ## The interesting parts

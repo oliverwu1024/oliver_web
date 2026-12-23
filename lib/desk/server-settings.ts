@@ -9,7 +9,7 @@ import { readEncrypted, writeEncrypted } from "@/lib/portfolio/secure-store";
  * app and of the only account that may sign in, the limits on orders, and the address Schwab
  * sends the owner back to: never the keys for Schwab, Telegram, Claude, sign-in or the encryption itself.
  */
-export const SHARED = ["ZERION_API_KEY", "COINGECKO_API_KEY", "TWELVEDATA_API_KEY", "SOLANA_RPC_URL", "EVM_WALLETS", "SOLANA_WALLETS", "BTC_XPUB", "HYPERLIQUID_WALLET", "ALLOWED_TELEGRAM_USER_ID", "AI_MONTHLY_BUDGET_USD", "AUTH_GITHUB_ID", "ALLOWED_GITHUB_ID", "ORDER_MAX_USD", "ORDER_DAILY_MAX_USD", "SCHWAB_CALLBACK_URL"] as const;
+export const SHARED = ["ZERION_API_KEY", "COINGECKO_API_KEY", "TWELVEDATA_API_KEY", "SOLANA_RPC_URL", "SOLANA_TRACKER_API_KEY", "JUPITER_API_KEY", "EVM_WALLETS", "SOLANA_WALLETS", "BTC_XPUB", "HYPERLIQUID_WALLET", "ALLOWED_TELEGRAM_USER_ID", "AI_MONTHLY_BUDGET_USD", "AUTH_GITHUB_ID", "ALLOWED_GITHUB_ID", "ORDER_MAX_USD", "ORDER_DAILY_MAX_USD", "SCHWAB_CALLBACK_URL"] as const;
 const DOC = "server-settings";
 
 export async function shareSettings(): Promise<void> {

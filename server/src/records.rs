@@ -33,7 +33,8 @@ pub enum Taken {
 pub fn today(p: &Portfolio, cash: &Bank, stocks: &Brokerage, rates: HashMap<String, f64>, now: i64) -> Snapshot {
     let crypto: f64 = p.holdings.iter().map(|h| h.value).sum();
     let in_stocks = stocks.data.as_ref().map(|a| a.total_usd);
-    let old = |s: &crate::holdings::Source| !s.ok || s.from.is_some_and(|from| now - from > OLD_COPY);
+    let old =
+        |s: &crate::holdings::Source| !s.ok || !s.notes.is_empty() || s.from.is_some_and(|from| now - from > OLD_COPY);
     Snapshot {
         date: melbourne_date(now),
         t: now,

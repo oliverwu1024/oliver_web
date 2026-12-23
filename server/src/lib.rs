@@ -42,6 +42,7 @@ pub mod records;
 pub mod risk;
 pub mod schedule;
 pub mod schwab;
+pub mod solana_defi;
 pub mod stock_history;
 pub mod stocks;
 pub mod store;
