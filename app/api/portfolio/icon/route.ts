@@ -20,6 +20,8 @@ const ALLOWED_HOSTS = [
   // Jupiter / Solana token lists
   "static.datapi.jup.ag",
   "static.jup.ag",
+  // Solana Tracker
+  "image.solanatracker.io",
   "raw.githubusercontent.com",
   "arweave.net",
   "ipfs.io",

@@ -63,7 +63,9 @@ A second service from this repo with root directory `/server`. `Dockerfile` and 
 
 Wallets, price sources, order limits and the owner's ids (`lib/desk/server-settings.ts` has the list) stay on Vercel and
 aren't copied: the site shares them through the encrypted storage before each job, sign-in and order review. A variable set
-here wins over a shared one. Vercel also needs `DESK_SERVER_URL` and `DESK_SERVER_SECRET`.
+here wins over a shared one. `SOLANA_TRACKER_API_KEY` (free at solanatracker.io)
+adds what Solana wallets have in DeFi apps, asked for at most once an hour. `JUPITER_API_KEY` is optional: prices work
+without it, with a lower limit. Vercel also needs `DESK_SERVER_URL` and `DESK_SERVER_SECRET`.
 
 ## Running it with the site
 

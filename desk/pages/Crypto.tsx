@@ -109,7 +109,7 @@ function Wallets({ d, range, setRange }: { d: DeskCrypto; range: Range; setRange
             <div className="dk-split">{defi.map((g) => (
               <div key={g.name}>
                 <div className="dk-item"><b>{g.name}</b><b>{cash(g.net)}</b></div>
-                {g.items.map((h) => <div key={h.id} className="dk-pair"><span className="dk-coin"><TokenIcon src={h.iconUrl} symbol={h.symbol} chain={h.chain} /><span>{fmtQty(h.quantity)} {h.symbol}<small className="dk-soft">{KIND_LABEL[h.kind]}, {chainName(h.chain)}, {h.walletLabel}</small></span></span><span className={h.value < 0 ? "dk-down" : undefined}>{cash(h.value)}</span></div>)}
+                {g.items.map((h) => <div key={h.id} className="dk-pair"><span className="dk-coin"><TokenIcon src={h.iconUrl} symbol={h.symbol} chain={h.chain} /><span>{fmtQty(h.quantity)} {h.symbol}<small className="dk-soft">{KIND_LABEL[h.kind]}, {chainName(h.chain)}, {h.walletLabel}</small></span></span>{h.kind === "reward" && h.value === 0 && h.price ? <span className="dk-soft">{cash(h.quantity * h.price)}, not in total</span> : <span className={h.value < 0 ? "dk-down" : undefined}>{cash(h.value)}</span>}</div>)}
               </div>
             ))}</div>
           </section>

@@ -210,7 +210,9 @@ impl Plan {
         let (mut stables, mut debt_usd) = (0.0, 0.0);
         let mut coins: Vec<(String, f64, Option<f64>)> = Vec::new();
         for h in &inputs.crypto.holdings {
-            if h.kind == Kind::Loan || h.value < 0.0 {
+            if h.unclaimed() {
+                continue;
+            } else if h.kind == Kind::Loan || h.value < 0.0 {
                 debt_usd += h.value.min(0.0);
             } else if is_stablecoin(&h.symbol) {
                 stables += h.value;
@@ -466,7 +468,8 @@ async fn wallets(app: &App, max_age_ms: i64) -> Portfolio {
     }
     let fresh = read_wallets(app, Range::Day, false).await;
     // Never keep placeholders or an incomplete set of wallets.
-    let complete = !fresh.demo && fresh.sources.iter().all(|s| s.ok && (s.from.is_none() || s.part.is_some()));
+    let complete = !fresh.demo
+        && fresh.sources.iter().all(|s| s.ok && s.notes.is_empty() && (s.from.is_none() || s.part.is_some()));
     if max_age_ms > 0
         && complete
         && app.store.writable()
